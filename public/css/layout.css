@@ -1,0 +1,64 @@
+/* A bar on top, then steps, the open step, and the simulator side by side. */
+.topbar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 20px; height: var(--header); padding: 0 20px; background: var(--panel); border-bottom: 1px solid var(--edge); }
+.topbar h1 { flex: none; font-size: 18px; }
+.language { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding-left: 20px; border-left: 1px solid var(--edge); }
+.badge-name { min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.badge-name:hover { text-decoration: underline; text-underline-offset: 4px; }
+.badge-ext { font-family: var(--mono); font-size: 14px; }
+.badge-ext, .save-state { flex: none; color: var(--muted); }
+.save-state { font-size: 14px; }
+.actions { flex: none; display: flex; align-items: center; gap: 8px; }
+
+.workspace { display: grid; grid-template-columns: 232px minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+.pane-switch { display: none; }
+
+.sidebar { position: sticky; top: var(--header); height: calc(100dvh - var(--header)); overflow-y: auto; padding: 20px 12px; }
+.contents { display: grid; gap: 2px; counter-reset: step; }
+.step-pill { counter-increment: step; display: flex; gap: 12px; min-height: 36px; padding: 5px 12px; border-radius: var(--radius); }
+.step-pill::before { content: counter(step); min-width: 20px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.step-pill:hover { background: var(--raised); }
+.step-pill[aria-current] { background: var(--selected); font-weight: 600; }
+.step-pill[aria-current]::before { color: var(--accent); }
+
+.dna { margin: 22px 12px 0; padding-top: 18px; border-top: 1px solid var(--edge); }
+.dna h2 { font-size: 14px; }
+.dna ul { margin-top: 6px; }
+.dna button { display: grid; width: 100%; padding: 3px 0; font-size: 14px; line-height: 1.35; }
+.dna button span { color: var(--muted); }
+.dna button:hover strong { text-decoration: underline; text-underline-offset: 3px; }
+.dna strong { font-weight: 500; }
+
+.pane { min-width: 0; }
+.pane-wizard { padding: 28px 36px 64px; }
+.pane-wizard > * { max-width: 680px; margin-inline: auto; }
+.pane-simulator { position: sticky; top: var(--header); background: var(--panel); border-left: 1px solid var(--edge); outline: none; }
+.simulator { height: calc(100dvh - var(--header)); display: flex; flex-direction: column; }
+
+@media (max-width: 1240px) {
+  .workspace { grid-template-columns: 190px minmax(0, 1fr) minmax(0, 1fr); }
+  .pane-wizard { padding-inline: 20px; }
+}
+
+@media (max-width: 1023px) {
+  :root { --header: 0px; }
+  .topbar { position: static; height: auto; flex-wrap: wrap; gap: 8px 16px; padding: 12px 16px; }
+  .actions { flex: 1 0 100%; flex-wrap: wrap; gap: 4px; margin-left: -14px; }
+  .workspace { display: flex; flex-direction: column; align-items: stretch; }
+  .sidebar { display: contents; }
+  .pane-switch { order: 1; display: grid; grid-template-columns: 1fr 1fr; position: sticky; top: 0; z-index: 5; background: var(--panel); border-bottom: 1px solid var(--edge); }
+  .pane-switch button { min-height: 46px; text-align: center; color: var(--muted); border-bottom: 2px solid transparent; }
+  .pane-switch [aria-selected="true"] { color: var(--text); font-weight: 600; border-color: var(--accent); }
+  .pane-switch :focus-visible { outline-offset: -4px; }
+  #progress { order: 2; min-width: 0; }
+  .pane { order: 3; }
+  #dna { order: 4; }
+  .contents { display: flex; overflow-x: auto; padding: 10px 12px; scrollbar-width: none; border-bottom: 1px solid var(--edge); }
+  .step-pill { flex: none; gap: 8px; min-height: 40px; align-items: center; }
+  .step-pill::before { min-width: 0; }
+  [data-pane="simulator"] #progress, [data-pane="wizard"] .pane-simulator, [data-pane="simulator"] .pane-wizard { display: none; }
+  .pane-wizard { padding: 24px 16px 40px; }
+  .pane-simulator { position: static; border-left: 0; }
+  .simulator { height: calc(100dvh - 46px); min-height: 520px; }
+  .dna { margin: 0; padding: 20px 16px 28px; }
+  .dna ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 16px; }
+}

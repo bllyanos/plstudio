@@ -1,0 +1,178 @@
+import { applies, callsMessages, checksMessages, hasPatterns, hasProtocols, hasTraits, hasTypes } from './schema.js';
+import { callsRegistries, concatSign, constructStyle, declaresMessages, hasChars, hasRegistries, hasSupervisors, isServerLanguage, lambdaExample, listsTypes, recordWord, templateMark, traitWord, variantWord } from './lexer.js';
+import { BUILTINS, builtin, homesOf, inModules, libraryModules, onlyFunctions, packageOf } from './builtins.js';
+import { convertName } from './naming.js';
+import { printType } from './printer.js';
+
+/**
+ * What a design settles without asking: rules with one sensible answer, the same in every
+ * language made here. The simulator follows them, so the export only has to say so.
+ */
+const RULES = [
+  ['Values and types', [
+    [(c) => !byIdentity(c), '`==` compares contents, never identity.'],
+    [byIdentity, (c) => `\`==\` compares contents, except for values of a ${recordWord(c)}: those are equal if they are the same one. That also counts inside lists, and for the keys of a map.`],
+    [(c) => hasTypes(c) && c.typing === 'static', 'Comparing two types that can never be equal does not compile.'],
+    [(c) => c.numberMix === 'auto', (c) => `Only Int turns into Float${c.decimals === 'builtin' ? ' or Decimal' : ''} by itself, and they are compared by value. Every other conversion is written out, as in \`toInt(x)\` or \`str(x)\`.`],
+    [(c) => c.numberMix === 'explicit', 'No value turns into another type by itself: write `toFloat(x)`, `toInt(x)` or `str(x)`. A whole number in the source fits every type of number, so `x * 2` always works.'],
+    [(c) => c.intOverflow !== 'big', 'Int has 64 bits and a sign. Float is a 64-bit IEEE 754 number.'],
+    [(c) => c.intOverflow === 'big', 'Int has no limit. Float is a 64-bit IEEE 754 number.'],
+    [(c) => c.intSizes === 'sized', (c) => `I8 to I64 and U8 to U64 have exactly that many bits. ${c.intOverflow === 'wrap' ? 'They wrap around like Int' : 'A result that does not fit is a crash'}, and converting a number that does not fit is always one. They mix neither with Int nor with each other.`],
+    [(c) => c.decimals === 'builtin', 'Decimal keeps every digit, so 1.10 stays 1.10 and equals 1.1. Only a division that never ends is cut off, after 28 digits. It is made from a text or a whole number, never from a Float in passing.'],
+    [(c) => c.floatZero === 'crash', 'Dividing by zero is a crash.'],
+    [(c) => c.floatZero === 'infinity', 'Dividing a whole number by zero is a crash, and dividing a Float gives `inf`. `0.0 / 0.0` gives `nan`, which is not even equal to itself.'],
+    [() => true, (c) => `\`%\` takes the sign of the ${c.intRounding === 'down' ? 'right' : 'left'} side.`],
+    [() => true, 'Text is UTF-8 and never changes. Positions start at 0.'],
+    [(c) => c.concat !== 'plus', (c) => `\`+\` only adds numbers. \`${concatSign(c)}\` joins two texts, two lists${c.bytesType === 'own' ? ' or two Bytes' : ''}.`],
+    [hasChars, 'A Char is no text: `str(c)` makes one. Double quotes always make a text, single quotes a Char.'],
+    [(c) => c.bytesType === 'own', 'Bytes never change. An item is an Int from 0 to 255, and `\\xff` writes one that is no letter.'],
+    [(c) => templateMark(c), (c) => `A backslash before \`${templateMark(c)}\` makes it ordinary text. Text over several lines stands between \`"""\` and loses its indentation.`],
+    [(c) => !templateMark(c), 'Text over several lines stands between `"""` and loses its indentation.'],
+    [() => true, (c) => `Maps${c.sets === 'builtin' ? ' and sets' : ''} keep the order in which ${c.sets === 'builtin' ? 'things' : 'keys'} were added, and are equal without it. Any value can be a key.`],
+    [() => true, 'A condition has to be Bool. Nothing else counts as true or false.'],
+    [(c) => hasTypes(c) && c.generics !== 'none', (c) => `Type parameters are found out from the arguments and never written in a call. \`${printType(LIST_INT, c)}\` is not a \`${printType(LIST_FLOAT, c)}\`.`],
+  ]],
+  ['Data types', [
+    [variantWord, 'Fields that every variant has can be read directly. Others need a look at the variant first.'],
+    [listsTypes, (c) => `A value knows its own type at run time, so a pattern can tell ${c.dataModel === 'class_oop' ? 'classes' : 'structs'} apart without an extra field. Wherever \`Shape\` is expected, each type it lists fits. Numbers and texts cannot be listed: they need a shape around them.`],
+    [(c) => c.ordering === 'none', (c) => `Only numbers${hasChars(c) ? ', texts and characters' : ' and texts'} have an order. Sorting anything else needs \`sortBy\`.`],
+    [(c) => c.ordering === 'fields', 'Lists and tuples have an order as well, and a type has one if everything in it does.'],
+    [(c) => c.fieldDefaults === 'on', 'A default value is worked out again for every value that needs it. It can use constants and functions, but not the other fields.'],
+    [(c) => constructStyle(c) !== 'order', 'Fields can be given in any order.'],
+    [(c) => constructStyle(c) !== 'order' && c.concurrency === 'actors', 'What a message carries is given and taken apart in order, like the arguments of a function.'],
+    [hasPatterns, 'A binding can take a value apart if its type has one shape. Several shapes need branches.'],
+    [(c) => applies('copying', c) && c.copying === 'copy', 'Lists and maps are copied like everything else, and so is what a function gets or gives back. A compiler may leave out a copy nobody can notice.'],
+    [(c) => applies('copying', c) && c.copying === 'share', 'Lists and maps are shared like everything else, also between a function and its caller.'],
+    [(c) => applies('typeAlias', c) && ['distinct', 'both'].includes(c.typeAlias), 'A new type can do nothing its inner type can: no adding, no joining. `UserId(5)` makes one, and `.value` or a pattern takes it out. It costs nothing at run time.'],
+    [(c) => c.dataModel === 'class_oop' && c.inheritance !== 'none', 'A class extends one class at most and can have any number of interfaces. A function with the same name replaces the inherited one.'],
+    [hasTraits, (c) => `A trait lists functions without their bodies. \`Self\` stands for the type that has the trait, and every function takes at least one value of it: that value decides which impl runs.`],
+    [hasTraits, (c) => `An impl has all functions of one trait for one type, and nothing else. It can leave out the types, because the trait has them. There is one impl for every trait and type, and nothing has a trait without one.`],
+    [hasTraits, (c) => `A function of a trait is called by the name of the trait: \`${c.blocks === 'sexpr' ? '(Shape/area circle)' : 'Shape.area(circle)'}\`. Values still have no methods, and \`area\` alone means nothing.`],
+    [hasTraits, 'An impl stands in the module of its trait or in the module of its type. Types that come with the language, like Int and List, get theirs next to the trait.'],
+    [hasTraits, 'A module that imports the one with the trait can use the trait by its own name, without the name of the module.'],
+    [(c) => hasTraits(c) && c.generics !== 'none' && c.bounds === 'named', (c) => `A bound asks for a trait: \`${{ angle: 'T: Shape', square: 'T: Shape' }[c.generics]}\` takes every type with an impl. An impl for a type that holds others can ask for one too, so a list has a trait if what it holds has it.`],
+    [hasTraits, 'A trait is no type of a value, so a list cannot hold different types that have it. A type with several shapes does that.'],
+    [(c) => !hasTraits(c) && traitWord(c) && c.compatibility === 'nominal', (c) => `Where a ${traitWord(c)} is expected, every type fits that names it. ${traitWord(c) === 'trait' ? 'A trait' : 'An interface'} holds no code of its own.`],
+    [(c) => c.fieldPrivacy === 'type', 'Other modules can pass an opaque value on, compare it and print it. They cannot make one, read its fields or take it apart.'],
+    [(c) => c.fieldPrivacy === 'each', 'A type with a private field can only be made in its own module.'],
+  ]],
+  ['Names and order', [
+    [() => true, 'Functions and types can be used before the line that declares them. Variables cannot.'],
+    [(c) => applies('rebinding', c) && c.rebinding === 'shadow', 'A new binding counts until the end of its block. After that, the name means what it meant before.'],
+    [(c) => applies('rebinding', c) && c.rebinding === 'block', 'A name can get a new value in the block it belongs to, also if it is a parameter. A block inside of that cannot use the name for something else.'],
+    [inModules, 'Functions of the library stand in modules that are always there, without an import. A module of the program cannot have the name of one, and a variable with such a name hides it.'],
+    [(c) => inModules(c) && !onlyFunctions(c), 'A value finds the module of its type by itself: `value.length()`.'],
+    [onlyFunctions, (c) => `Values have no methods from the library. A dot stands before a field${inModules(c) ? ', or after a module' : ''}.`],
+    [(c) => c.pipeOp === 'enabled', '`|>` hands a value to the function after it, as the first argument: `x |> f(y)` is `f(x, y)`.'],
+    [(c) => c.pipeOp === 'enabled' && c.errors === 'result', '`?` after a step of `|>` counts for the whole step: `x |> f(y)?` is `f(x, y)?`.'],
+    [(c) => c.unusedName !== 'allow', 'Parameters may stay unused, and so may names that start with `_`. `_` alone is a place for a value nobody needs.'],
+    [(c) => c.fnClauses === 'one', 'One name stands for one function. There is no overloading, and operators have a fixed meaning.'],
+    [(c) => c.fnClauses === 'clauses', 'The versions of a function stand together and are tried from top to bottom. They differ in their patterns, never in their types.'],
+    [(c) => c.fnClauses === 'clauses' && hasTypes(c), 'The types of a function with versions are written once, in a line above them. Modifiers like visibility go there too.'],
+    [(c) => c.fnClauses === 'clauses' && c.typing !== 'dynamic', 'Versions that miss a case do not compile, and neither does one that can never run.'],
+    [(c) => c.fnClauses === 'clauses' && c.typing === 'dynamic', 'Arguments that fit no version are a crash.'],
+    [(c) => c.fnClauses === 'clauses', 'The same name with another number of parameters is a function of its own. Methods and messages always have one number.'],
+    [(c) => c.fnClauses === 'clauses' && isServerLanguage(c), 'Handlers can have versions as well, one for each kind of content a message can have.'],
+    [(c) => hasPatterns(c) && c.armGuard !== 'none', 'A branch with a condition may not apply, so it covers nothing.'],
+    [hasPatterns, (c) => `\`${c.listPattern === 'bar' ? '[first | rest]' : c.blocks === 'sexpr' ? '[first ..rest]' : '[first, ..rest]'}\` takes a list apart in a pattern, and puts one together anywhere else.`],
+    [(c) => c.blocks !== 'sexpr' && c.shortFn !== 'none', (c) => ((c.shortFn === 'block' ? 'A function on one line holds one statement.' : 'A function on one line is one value, so it needs no `return`.') + (c.shortFn === 'block' && c.returnStyle === 'explicit' ? ' It needs `return` like any other block.' : ''))],
+    [(c) => c.blocks !== 'sexpr' && c.lambda === 'named', (c) => `Without a name, a function always has parentheses: \`${lambdaExample(c)}\`.`],
+    [() => true, 'A function without a name holds one value or a whole block. `return` leaves that function, and not the one around it.'],
+    [(c) => c.errors === 'result', '`?` leaves the function it stands in as well, with or without a name.'],
+    [(c) => c.typing !== 'dynamic', 'A function without a name has no types written in it. They follow from the function it is given to.'],
+    [() => true, 'Arguments and operands are evaluated from left to right. `and` and `or` stop as soon as the answer is known.'],
+    [(c) => c.blocks !== 'sexpr', '`&&`, `||` and `!` can be written for `and`, `or` and `not`. A formatter picks one.'],
+    [(c) => c.semicolons === 'optional' && c.blocks !== 'sexpr', 'A new line ends a statement, except inside ( ) and [ ], after an operator or a comma, and before `|>` or `.`.'],
+    [(c) => c.entryPoint === 'main', 'Constants outside functions are computed before `main` runs, imported files first.'],
+    [(c) => c.entryPoint === 'top', 'Only the file that is started runs statements. Imported files bring in their declarations and constants.'],
+    [(c) => c.matching !== 'if_only', 'Branches are tried from top to bottom, and the first that fits is taken.'],
+    [(c) => c.matching === 'match' && c.typing !== 'dynamic', 'A `match` that misses a case does not compile.'],
+  ]],
+  ['When something goes wrong', [
+    [(c) => c.concurrency === 'actors' && c.onCrash !== 'escalate', 'A crash ends the actor it happens in. In `main` it ends the program with exit code 1.'],
+    [(c) => c.concurrency !== 'actors' || c.onCrash === 'escalate', 'A crash ends the program with exit code 1.'],
+    [(c) => c.errors === 'exceptions', 'A crash can be caught like any other exception, except running out of memory or stack.'],
+    [(c) => c.errors !== 'exceptions', 'A crash cannot be caught. It is for mistakes in the program, and errors are for everything that can be expected.'],
+    [(c) => c.errors === 'result', '`?` works in functions that return a Result with the same kind of error, or an Option. `mapErr` turns one error into another.'],
+    [(c) => c.cleanup !== 'manual', 'Files are also closed when a function leaves early, fails or crashes.'],
+    [(c) => c.cleanup === 'defer', 'What was put off last runs first.'],
+  ]],
+  ['Tasks and messages', [
+    [(c) => c.concurrency === 'actors', 'Messages from one actor to another arrive in the order they were sent. Between different senders there is no order.'],
+    [(c) => c.concurrency === 'actors', 'An actor handles one message at a time.'],
+    [callsMessages, '`actors.cast(to, Message())` is `to ! Message()` and gives the address back, and `actors.call(to, Message())` is `to !? Message()`. A third argument is the time for `after` or `within`. The message is written right there, as it is no value of its own.'],
+    [checksMessages, 'A message is checked where it is sent: the actor has to accept it, with values of the right types. An actor whose kind is unknown can be compared and watched, but gets no messages.'],
+    [(c) => checksMessages(c) && isServerLanguage(c), 'The handlers of a server are all it accepts, so no message arrives that nobody handles.'],
+    [hasProtocols, 'A protocol names messages, with their values and answers. Every server that accepts them all in the same way keeps it, without saying so, and it may accept more. Its address then goes wherever one of the protocol is expected. Through that only the messages of the protocol can be sent. A registry may hold a protocol as well, and then takes every server that keeps it.'],
+    [hasProtocols, 'A protocol starts nothing and has no state. It is no type of a value either: only addresses lead to it.'],
+    [declaresMessages, 'An actor lists its messages first. Every `receive` in it covers all of them, and `Down` if it monitors others. Outside actors, only `Down` arrives.'],
+    [callsRegistries, (c) => `A registry is a function from names to addresses, and works wherever a function does. ${c.blocks === 'sexpr' ? '`(.name address)`' : '`address.name`'} gives the name back. Two addresses are equal if registry and name are.`],
+    [(c) => checksMessages(c) && hasRegistries(c), (c) => { const type = c.generics === 'none' ? 'User' : printType(T('Address', T('User')), c); return c.addressForm === 'call' ? `A registry holds one kind of actor, so whatever \`users\` gives is of the type \`${type}\`.` : `A registry holds one kind of actor. A text has the type \`${type}\` when the compiler can see its registry, as in \`${c.addressForm === 'path' ? '"users/" + name' : 'name + "@users"'}\`. It is still a text, but a text is not always an address.`; }],
+    [(c) => checksMessages(c) && c.monitoring !== 'none', 'An actor that monitors others has to handle `Down`.'],
+    [(c) => hasSupervisors(c) || (c.concurrency === 'actors' && c.onCrash === 'restart'), 'After a restart an actor has its first state again. The message that crashed it is gone, and the others are still waiting.'],
+    [(c) => c.concurrency === 'actors' && c.mailbox === 'bounded', 'A mailbox holds 16 messages. Whoever sends to a full one waits.'],
+    [(c) => isServerLanguage(c) && c.askTimeout === 'limit', 'A call gives up after 5 seconds. The answer is dropped if it still comes.'],
+    [(c) => hasSupervisors(c), 'A supervisor starts its actors in the order they are listed, and stops them in reverse.'],
+    [(c) => hasSupervisors(c), 'It gives up after more than 3 restarts in 5 seconds, unless it says otherwise. An actor is always restarted, unless its line says otherwise.'],
+    [(c) => c.concurrency === 'actors' && c.onCrash === 'restart', 'An actor is restarted 3 times, then it stays stopped.'],
+    [(c) => hasRegistries(c), 'An address belongs to one actor at a time. Taking one that is in use is a crash.'],
+    [(c) => c.concurrency === 'csp_channels', 'A channel hands values over in the order they were sent, each to one receiver.'],
+    [() => true, 'When every task waits for another one, the program stops and says so.'],
+    [(c) => c.programEnd === 'exit', '`sleep(infinity)` never comes back. At the end of `main` it keeps a service running until somebody stops the program.'],
+    [(c) => c.concurrency === 'actors', (c) => `\`infinity\` goes wherever a number of milliseconds goes${isServerLanguage(c) ? ', so it also takes the limit off a call' : ''}. It is no number, so nothing can be calculated with it.`],
+  ]],
+  ['Tests', [
+    [(c) => c.testing === 'functions', 'A test is a function without parameters whose name starts with `test`.'],
+    [(c) => c.testing !== 'none', 'Every test runs in a program of its own, so none depends on what another one did. It fails if it crashes.'],
+    [(c) => c.testing !== 'none' && c.testPlace === 'beside', 'Tests can use private functions. They are left out of the program itself.'],
+    [(c) => c.testing !== 'none' && c.testPlace !== 'beside' && !(c.testPlace === 'file' && c.moduleUnit === 'directory'), 'A file with tests is a module of its own. It imports what it tests and sees only what is public.'],
+    [(c) => c.testing !== 'none' && c.testPlace === 'file' && c.moduleUnit === 'directory', 'A file with tests belongs to the module it stands in, so it can use private functions.'],
+    [(c) => c.testing === 'blocks' && c.testPlace !== 'beside', (c) => `A test in any other file does not compile. ${c.testPlace === 'folder' ? 'Everything in `tests` is for tests only' : 'The names of files with tests end in `_test`'}, and never becomes part of the program.`],
+  ]],
+];
+/** Values of a struct or class are only equal to themselves. */
+function byIdentity(c) { return applies('equality', c) && c.equality === 'identity'; }
+const T = (name, ...args) => ({ name, args });
+const LIST_INT = T('List', T('Int')), LIST_FLOAT = T('List', T('Float'));
+
+/** Function names follow the naming style of the language. */
+const spell = (text, cfg) => text.replace(/`[^`]+`/g, (code) => code.replace(/\b(toInt|toFloat|sortBy|mapErr|okOr|str|sleep|infinity)\b/g, (name) => {
+  const [home] = homesOf(name, cfg);
+  return home ? `${home.module}.${convertName(home.name, cfg.naming)}` : convertName(name, cfg.naming);
+}));
+
+/** @returns {{title: string, rules: string[]}[]} */
+export const fixedRules = (cfg) => RULES
+  .map(([title, rules]) => ({ title, rules: rules.filter(([fits]) => fits(cfg)).map(([, text]) => spell(typeof text === 'function' ? text(cfg) : text, cfg)) }))
+  .filter((g) => g.rules.length);
+
+// ---- standard library -----------------------------------------------------
+const WORDS = { List: 'list', Map: 'map', Function: 'function', String: 'text', Set: 'set', Char: 'character', Bytes: 'bytes', Decimal: 'decimal', Int: 'number', Float: 'number', Bool: 'condition', File: 'file', Result: 'result', Option: 'option', Tuple: 'pair' };
+const named = (t) => (/^[a-z]$/.test(t.name) ? { ...t, name: t.name.toUpperCase() } : { ...t, args: (t.args ?? []).map((a) => (a ? named(a) : T('Unit'))) });
+
+/** Every function of the standard library that this design has, by subject. */
+export function standardLibrary(cfg) {
+  const typed = hasTypes(cfg);
+  const maybe = (t) => (cfg.nullSafety === 'option' ? T('Option', t) : cfg.nullSafety === 'nullable' ? { ...t, nullable: true } : t);
+  const fallible = (t) => ({ result: T('Result', t, T('String')), exceptions: t, multi_return: T('Tuple', maybe(t), maybe(T('Error'))) }[cfg.errors]);
+  const exists = (b) => !b.wants || (b.wants !== 'Result' && cfg.nullSafety === 'option') || (b.wants !== 'Option' && cfg.errors === 'result');
+  const groups = new Map();
+  const modules = libraryModules(cfg);
+  const names = [...Object.keys(BUILTINS).filter((key) => BUILTINS[key].group && !homesOf(key, cfg).length), ...modules.flatMap((m) => m.names)];
+  for (const key of names) {
+    const b = builtin(key, cfg);
+    if (!b?.about || !exists(b)) continue;
+    const group = key.includes('.') ? key.split('.')[0] : modules.length && !b.part ? 'Without a module' : b.group;
+    const [params, result] = b.shown?.(cfg) ?? b.t ?? [[T(b.wants === 'Result' || cfg.nullSafety !== 'option' ? 'Result' : 'Option', T('a'), ...(b.wants === 'Result' || cfg.nullSafety !== 'option' ? [T('b')] : [])), ...(b.max === 2 ? [T('a')] : [])], T('a')];
+    const name = /^\p{Lu}/u.test(b.name) ? b.name : convertName(b.name, cfg.naming);
+    const inputs = params.map((t) => (typed ? printType(named(t), cfg) : WORDS[t.name] ?? 'value'));
+    const returned = result?.maybe ? maybe(result.maybe) : result?.fallible ? fallible(result.fallible) : result;
+    const value = b.waits && cfg.concurrency === 'async_await' ? T('Future', returned) : returned;
+    const gives = typed && value && value.name !== 'Unit' ? ` ${{ arrow: '->', colon: ':', space: '->', none: '->' }[cfg.returnArrow]} ${printType(named(value), cfg)}` : '';
+    const text = b.constant ? name : cfg.blocks === 'sexpr' ? `(${[name, ...inputs].join(' ')})${gives}` : `${name}(${inputs.join(', ')})${gives}`;
+    const pack = packageOf(key, cfg);
+    if (!groups.has(group)) groups.set(group, { title: group, pack, rows: [] });
+    groups.get(group).rows.push({ text, about: b.about });
+  }
+  return [...groups.values()];
+}

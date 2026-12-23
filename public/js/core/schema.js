@@ -1,0 +1,1139 @@
+/**
+ * The single source of truth for every design decision the wizard offers.
+ * UI, server validation, randomizer and exporters all read from here.
+ */
+
+export const DEFAULT_CONFIG = Object.freeze({
+  name: 'Aether', ext: 'ae',
+  paradigm: 'multi', execution: 'aot', backend: 'llvm', target: 'js', domain: 'general',
+  blocks: 'braces', semicolons: 'optional', comments: 'slash', naming: 'camel',
+  varKeyword: 'let', mutability: 'immutable_default', rebinding: 'shadow', unusedName: 'warn', assignOp: '=', nullSafety: 'option',
+  typing: 'static', inference: 'local', typeSyntax: 'colon_suffix', compatibility: 'nominal', generics: 'angle', bounds: 'named',
+  intSizes: 'one', intOverflow: 'checked', division: 'float', intRounding: 'zero', numberMix: 'auto', floatZero: 'crash', decimals: 'none',
+  interpolation: 'none', concat: 'plus', textUnit: 'codepoint', charType: 'text', textAccess: 'direct', bytesType: 'list',
+  fnKeyword: 'fn', fnClauses: 'clauses', shortFn: 'block', lambda: 'fat', returnStyle: 'implicit', returnArrow: 'arrow', callStyle: 'positional', pipeOp: 'enabled',
+  matching: 'match', matchArrow: 'fat', armGuard: 'when', listPattern: 'bar', elseIf: 'else_if', conditional: 'if_expr', guards: 'none',
+  loops: 'for_in', rangeSyntax: 'inclusive', indexed: 'pair', comprehension: 'none', forever: 'loop', loopExit: 'plain',
+  dataModel: 'struct_trait', productForm: 'variant', traits: 'none', shapeForm: 'own', methodPlace: 'apart', inheritance: 'open', newWord: 'word', variants: 'enum',
+  construct: 'braces', fieldShorthand: 'on', fieldRest: 'marked', fieldDefaults: 'on', update: 'spread', typeAlias: 'alias',
+  equality: 'content', ordering: 'none', copying: 'share', fieldChange: 'variable', visibility: 'pub_keyword', fieldPrivacy: 'all',
+  maps: 'call', sets: 'none', indexing: 'crash',
+  moduleUnit: 'file', importStyle: 'qualified', resolution: 'relative', cycles: 'forbid', entryPoint: 'main',
+  memory: 'gc', cleanup: 'defer', errors: 'result', unusedResult: 'error',
+  concurrency: 'async_await', awaitStyle: 'prefix', channelOps: 'arrow',
+  actorForm: 'server', handlers: 'split', protocol: 'checked', protocols: 'none', messageSyntax: 'operator', messageCalls: 'none', actorAddress: 'ref', actorState: 'next', replyStyle: 'value', addressForm: 'call', mailbox: 'unbounded', onCrash: 'supervisor', superviseStyle: 'otp',
+  monitoring: 'both', downStyle: 'message', askResult: 'crash', askTimeout: 'limit', lostMessage: 'drop', unknownMessage: 'crash',
+  sharing: 'copy', scheduling: 'preempt', programEnd: 'wait',
+  manifest: 'toml', registry: 'central', depStore: 'project', versioning: 'newest', lockfile: 'lock',
+  toolchain: 'single', testing: 'blocks', testPlace: 'beside', formatter: 'canonical', editor: 'lsp', docComments: 'lines',
+  stdlib: 'large', stdlibNames: 'global', libraryCalls: 'value', ffi: 'extern', metaprogramming: 'none', evolution: 'edition',
+});
+
+const opt = (value, label, desc) => ({ value, label, desc });
+
+const isActors = (c) => c.concurrency === 'actors';
+const isServer = (c) => isActors(c) && c.actorForm === 'server';
+/** The compiler knows which messages every actor accepts, and which actor an address leads to. */
+export const checksMessages = (c) => isActors(c) && c.typing !== 'dynamic' && c.protocol === 'checked';
+const canPromise = (c) => isServer(c) && checksMessages(c) && hasTypes(c) && c.inference !== 'full';
+/** A list of messages can have a name, and every server that accepts them all fits. */
+export const hasProtocols = (c) => canPromise(c) && c.protocols === 'shape';
+const canShare = (c) => c.dataModel === 'adt' && hasTypes(c) && c.inference !== 'full';
+/** Functions that every type can have its own version of: a trait lists them, and an `impl` has them for one type. */
+export const hasTraits = (c) => canShare(c) && c.traits === 'impl';
+const canCallMessages = (c) => isServer(c) && c.messageSyntax === 'operator' && c.stdlibNames === 'modules' && c.blocks !== 'sexpr';
+/** Messages can also be sent with `actors.cast` and `actors.call`, which take the address first. */
+export const callsMessages = (c) => canCallMessages(c) && c.messageCalls === 'module';
+/** Tasks that run side by side and pass values to each other. */
+const hasTasks = (c) => isActors(c) || c.concurrency === 'csp_channels';
+const isMonitored = (c) => isActors(c) && c.monitoring !== 'none';
+/** Patterns with results appear in `match`, and where a bare process receives messages. */
+const hasArms = (c) => c.matching === 'match' || (isActors(c) && c.actorForm === 'process');
+
+/** Something in this language takes values apart. */
+export const hasPatterns = (c) => c.matching !== 'if_only' || c.fnClauses === 'clauses' || isActors(c);
+
+/** Values are made and taken apart by the names of their fields. */
+export const usesFieldNames = (c) => c.construct !== 'order';
+/** A type with one shape is declared with fields of its own, so a type with several shapes can list it by its name. */
+const listsShapes = (c) => (c.dataModel === 'adt' ? c.productForm !== 'variant' : c.variants === 'type');
+/** Fields can get a new value after the value was made. */
+const canChangeFields = (c) => c.mutability !== 'pure_immutable';
+
+/** A field with `when` only exists in designs where it decides something. One with `under` refines an option of another field. */
+export const STEPS = [
+  {
+    id: 'identity', short: 'Identity', title: 'Identity & Core Philosophy',
+    desc: 'Name the language and decide what it is for. Everything after this should serve these choices.',
+    fields: [
+      { key: 'name', kind: 'text', label: 'Language name', placeholder: 'Aether', maxLength: 32 },
+      { key: 'ext', kind: 'text', label: 'File extension', placeholder: 'ae', maxLength: 8, prefix: '.' },
+      {
+        key: 'paradigm', label: 'Primary paradigm', options: [
+          opt('multi', 'Multi-Paradigm', 'Mix functional, procedural and object styles freely.'),
+          opt('imperative', 'Imperative / Procedural', 'Explicit statements and state, close to the machine.'),
+          opt('oop', 'Object-Oriented', 'Behaviour lives with data in classes and interfaces.'),
+          opt('functional', 'Functional-First', 'Expressions, composition and immutable data.'),
+        ],
+      },
+      {
+        key: 'execution', label: 'Execution model', options: [
+          opt('aot', 'Compiled Native (AOT)', 'Machine code ahead of time. Fastest runtime, slowest build.'),
+          opt('vm', 'Bytecode VM', 'Portable bytecode on a virtual machine, JIT-ready.'),
+          opt('interpreted', 'Tree-Walk Interpreter', 'Runs the AST directly. Simplest to build.'),
+          opt('transpiled', 'Transpiled', 'Emits another language and borrows its ecosystem. TypeScript, Gleam.'),
+        ],
+      },
+      {
+        key: 'backend', label: 'What writes the machine code', under: ['execution', 'aot'], when: (c) => c.execution === 'aot', options: [
+          opt('llvm', 'LLVM', 'Fastest programs, slowest builds. Rust, Swift'),
+          opt('cranelift', 'Cranelift', 'Quicker builds, slower programs. Wasmtime'),
+          opt('both', 'Cranelift + LLVM', 'Quick debug builds, fast releases'),
+          opt('qbe', 'QBE', 'Small and simple, basic optimization. Hare'),
+          opt('own', 'Your own', 'Full control, but every processor is extra work. Go'),
+        ],
+      },
+      {
+        key: 'target', label: 'Which language comes out', under: ['execution', 'transpiled'], when: (c) => c.execution === 'transpiled', options: [
+          opt('js', 'JavaScript', 'Runs in every browser, on one thread. TypeScript, Elm'),
+          opt('go', 'Go', 'Brings goroutines, a collector and a network library. Borgo'),
+          opt('rust', 'Rust', 'Fast and without a collector, but its borrow checker reads the output too'),
+          opt('c', 'C', 'Runs everywhere, and brings almost nothing along. Nim'),
+          opt('erlang', 'Erlang', 'Brings processes, mailboxes and supervisors. Gleam'),
+        ],
+      },
+      {
+        key: 'domain', label: 'Target domain', options: [
+          opt('general', 'General Purpose', 'Balanced defaults for most software.'),
+          opt('systems', 'Systems & Embedded', 'Predictable latency and control over memory.'),
+          opt('web', 'Web & Application', 'Services, UIs and network-heavy code.'),
+          opt('data', 'Data & Scripting', 'Short programs, pipelines and exploration.'),
+        ],
+      },
+    ],
+  },
+  {
+    id: 'syntax', short: 'Syntax', title: 'Syntax & Lexical Grammar',
+    desc: 'The surface people see first: how blocks, statements, comments and names look.',
+    fields: [
+      {
+        key: 'blocks', label: 'Block structure', options: [
+          opt('braces', 'Curly braces', 'Familiar, and layout does not matter.'),
+          opt('indent', 'Indentation (off-side)', 'Layout defines structure, no closing token.'),
+          opt('keywords', 'Keyword blocks', 'Reads like prose, as in Ruby and Lua.'),
+          opt('sexpr', 'S-Expressions', 'Code is data, ideal for macros.'),
+        ],
+      },
+      {
+        key: 'semicolons', label: 'Statement terminator', options: [
+          opt('optional', 'Newline / optional', 'A line break ends the statement.'),
+          opt('required', 'Required ;', 'Every statement ends explicitly.'),
+        ],
+      },
+      {
+        key: 'comments', label: 'Line comments', options: [
+          opt('slash', '//', 'C, Rust, Go, JavaScript.'),
+          opt('hash', '#', 'Python, Ruby, shell.'),
+          opt('dash', '--', 'Haskell, Lua, SQL.'),
+          opt('semi', ';;', 'Lisp family.'),
+        ],
+      },
+      {
+        key: 'naming', label: 'Identifier convention', options: [
+          opt('camel', 'camelCase', 'JavaScript, Java, Swift.'),
+          opt('snake', 'snake_case', 'Python, Rust, C.'),
+          opt('kebab', 'kebab-case', 'Lisp family. Minus needs spaces around it.'),
+        ],
+      },
+    ],
+  },
+  {
+    id: 'variables', short: 'Variables', title: 'Bindings, Mutability & Nullability',
+    desc: 'How values get names, whether they may change, and how absence is expressed.',
+    fields: [
+      {
+        key: 'varKeyword', label: 'Binding keyword', options: [
+          opt('let', 'let', 'Rust, Swift, JavaScript.'),
+          opt('var', 'var', 'Go, C#.'),
+          opt('val', 'val', 'Scala, Kotlin. Bindings that change use var.'),
+          opt('def', 'def', 'Clojure, Groovy.'),
+          opt('none', 'Implicit', 'The first assignment declares, as in Python.'),
+        ],
+      },
+      {
+        key: 'mutability', label: 'Mutability', options: [
+          opt('immutable_default', 'Immutable by default', 'Opt in to change with an extra keyword.'),
+          opt('mutable_default', 'Mutable by default', 'Any binding can be reassigned.'),
+          opt('pure_immutable', 'Purely immutable', 'No reassignment anywhere in the language.'),
+        ],
+      },
+      {
+        key: 'rebinding', label: 'Shadowing: a second value for a name', when: (c) => !(c.varKeyword === 'none' && c.mutability === 'mutable_default'), options: [
+          opt('shadow', 'Anywhere', 'Also in an inner block, where it is gone at the end. The old value itself never changes. Rust, Elixir, Gleam.'),
+          opt('block', 'In the same block', 'Step by step a name can get a new value, but a loop or an if cannot hide one from outside.'),
+          opt('forbid', 'Not allowed', 'Inside a function, a name means one thing. Zig, Erlang.'),
+        ],
+      },
+      {
+        key: 'unusedName', label: 'A value nobody uses', options: [
+          opt('warn', 'A warning', 'The program still runs. This is how Rust and Elixir notice a name that was hidden by mistake.'),
+          opt('error', 'Does not compile', 'Strict, also while trying something out. Go, Zig.'),
+          opt('allow', 'Nothing', 'Left to a separate tool. Python, JavaScript.'),
+        ],
+      },
+      {
+        key: 'assignOp', label: 'Assignment operator', options: [
+          opt('=', '=', 'Universal, easy to confuse with ==.'),
+          opt(':=', ':=', 'Go, Pascal. Visually distinct from equality.'),
+          opt('<-', '<-', 'R, OCaml refs. Reads as “gets”.'),
+        ],
+      },
+      {
+        key: 'nullSafety', label: 'Absence of a value', options: [
+          opt('option', 'Option<T>', 'Some / None, unwrapped explicitly.'),
+          opt('nullable', 'T?', 'Nullable types with ?? and ?. operators.'),
+          opt('classic_null', 'null / nil', 'Any reference may be null.'),
+        ],
+      },
+    ],
+  },
+  {
+    id: 'types', short: 'Types', title: 'Type System Design',
+    desc: 'What the compiler knows before the program runs, and how much the author has to write.',
+    fields: [
+      {
+        key: 'typing', label: 'Typing discipline', options: [
+          opt('static', 'Static', 'Checked before the program runs.'),
+          opt('dynamic', 'Dynamic', 'Checked while the program runs.'),
+          opt('gradual', 'Gradual', 'Annotate the boundaries, leave the rest open.'),
+        ],
+      },
+      {
+        key: 'inference', label: 'Type inference', options: [
+          opt('full', 'Full (global)', 'Hindley–Milner style. Private signatures are inferred.'),
+          opt('local', 'Local', 'Signatures annotated, bodies inferred.'),
+          opt('explicit', 'Explicit required', 'Every binding states its type.'),
+        ],
+      },
+      {
+        key: 'typeSyntax', label: 'Annotation syntax', options: [
+          opt('colon_suffix', 'x: Int', 'Name first, type after a colon.'),
+          opt('prefix', 'Int x', 'Type first, C-style.'),
+          opt('none', 'No annotations', 'Types never appear in source.'),
+        ],
+      },
+      {
+        key: 'compatibility', label: 'Type compatibility', options: [
+          opt('nominal', 'Nominal', 'Types match by declared name.'),
+          opt('structural', 'Structural', 'Types match by shape.'),
+        ],
+      },
+      {
+        key: 'generics', label: 'Generics', options: [
+          opt('angle', 'List<T>', 'Familiar, needs parser care around <.'),
+          opt('square', 'List[T]', 'Unambiguous to parse.'),
+          opt('none', 'No generics', 'Smaller compiler, less reuse.'),
+        ],
+      },
+      {
+        key: 'bounds', label: 'What generic code may do with a value', under: ['generics'], when: (c) => hasTypes(c) && c.generics !== 'none', options: [
+          opt('named', 'What its signature asks for', 'T: Ord can be compared, T: Num can be added. Rust, Haskell, Swift.'),
+          opt('none', 'Nothing by itself', 'The caller passes in the functions it needs. Gleam, OCaml.'),
+          opt('late', 'Anything', 'Checked again for every type it is used with. C++, Zig.'),
+        ],
+      },
+    ],
+  },
+  {
+    id: 'values', short: 'Basic types', title: 'Basic Types: Numbers & Text', sample: 'values',
+    desc: 'Which types come with the language, and what they do at their edges. Programs rely on these answers, so they are hard to change later.',
+    fields: [
+      {
+        key: 'intSizes', group: 'Numbers', label: 'Types for whole numbers', options: [
+          opt('one', 'Only Int', 'One type for everything. Python, Gleam, Elixir.'),
+          opt('sized', 'Int and fixed sizes', 'Also I8 to I64 and U8 to U64, for files, networks and C. Rust, Go, Swift.'),
+        ],
+      },
+      {
+        key: 'intOverflow', group: 'Numbers', label: 'When a whole number gets too big', options: [
+          opt('checked', 'The program stops', 'Int has 64 bits, and leaving that range is a crash. Swift.'),
+          opt('wrap', 'It wraps around', 'Int has 64 bits, and the largest is followed by the smallest. Java, Go.'),
+          opt('big', 'It grows', 'Int has no limit, at the cost of speed. Python, Erlang.'),
+        ],
+      },
+      {
+        key: 'division', group: 'Numbers', label: 'Dividing whole numbers', options: [
+          opt('int', 'Gives a whole number', 'Int stays Int, and the rest is dropped. C, Rust, Go.'),
+          opt('float', 'Gives a decimal number', 'div(7, 2) drops the rest. Python, JavaScript.'),
+        ],
+      },
+      {
+        key: 'intRounding', label: 'Below zero, the rest is dropped', under: ['division'], options: [
+          opt('zero', 'Towards zero', 'As if the sign was not there, so -7 % 2 is -1. C, Rust, Go, Java.'),
+          opt('down', 'Downwards', 'Always to the smaller number, so -7 % 2 is 1. Python, Ruby.'),
+        ],
+      },
+      {
+        key: 'numberMix', group: 'Numbers', label: 'Int and Float in one calculation', options: [
+          opt('auto', 'Int becomes Float', 'Works without a word, but large numbers may lose digits. C, Java, Python.'),
+          opt('explicit', 'Only when written out', 'A written 2 still fits anywhere, a variable has to be converted. Rust, Go, Swift.'),
+        ],
+      },
+      {
+        key: 'floatZero', group: 'Numbers', label: 'Dividing a Float by zero', options: [
+          opt('crash', 'The program stops', 'The mistake shows where it happens. Python, Erlang.'),
+          opt('infinity', 'Gives infinity', 'The rule of the hardware, IEEE 754. 0.0 / 0.0 is not a number. C, Rust, Go.'),
+        ],
+      },
+      {
+        key: 'decimals', group: 'Numbers', label: 'Exact decimal numbers', options: [
+          opt('none', 'Not built in', 'Money is counted in cents, or comes from a package. C, Go, Rust.'),
+          opt('builtin', 'A Decimal type', 'Slower than Float, and right to the last digit. C#, Swift, SQL.'),
+        ],
+      },
+      {
+        key: 'interpolation', group: 'Text', label: 'Values inside text', options: [
+          opt('none', 'Joined piece by piece', 'No extra syntax, but values that are not text need str(...). Gleam, Go.'),
+          opt('dollar', 'Dollar and braces', 'JavaScript, Kotlin, Dart.'),
+          opt('hash', 'Hash and braces', 'Ruby, Elixir.'),
+          opt('braces', 'Only braces', 'Shortest, but a plain brace needs a backslash. Python, C#.'),
+        ],
+      },
+      {
+        key: 'concat', group: 'Text', label: 'Joining two texts or lists', options: [
+          opt('plus', 'a + b', 'The sign for adding does both. Java, Python, Rust.'),
+          opt('angle', 'a <> b', '+ is only for numbers. Elixir, Gleam.'),
+          opt('double', 'a ++ b', '+ is only for numbers. Haskell, Zig.'),
+        ],
+      },
+      {
+        key: 'textUnit', group: 'Text', label: 'What counts as one character', options: [
+          opt('grapheme', 'What a reader sees', 'An emoji is one, however it is built. Swift, Elixir.'),
+          opt('codepoint', 'A Unicode code point', 'Simple and quick, but some emoji count as several. Python.'),
+          opt('byte', 'A byte', 'Fastest, and only right for English. C, Go, Rust.'),
+        ],
+      },
+      {
+        key: 'charType', label: 'The type of one character', under: ['textUnit'], when: (c) => c.textUnit !== 'byte', options: [
+          opt('text', 'A short text', 'One type less to learn, and both quotes mean the same. Python, JavaScript, Gleam.'),
+          opt('char', 'Char', "'a' is one character and \"a\" is a text. Rust, Java, Haskell."),
+        ],
+      },
+      {
+        key: 'textAccess', group: 'Text', label: 'Looking into a text', options: [
+          opt('direct', 'Like a list', 'Positions and loops work on text as well. Python, Go, Swift.'),
+          opt('functions', 'As a list of characters', 'chars(...) makes the list, so nobody expects it to be free. Rust, Gleam, Elixir.'),
+        ],
+      },
+      {
+        key: 'bytesType', group: 'Text', label: 'Raw bytes', options: [
+          opt('own', 'A Bytes type', 'Compact, with b"..." in source. Python, Elixir, C#.'),
+          opt('list', 'A list of numbers', 'No new type. Every number is from 0 to 255. Go, Rust.'),
+        ],
+      },
+    ],
+  },
+  {
+    id: 'functions', short: 'Functions', title: 'Functions',
+    desc: 'How functions are declared, what they give back and how calls are combined.',
+    fields: [
+      {
+        key: 'fnKeyword', label: 'Function keyword', options: [
+          opt('fn', 'fn', 'Rust, Zig.'),
+          opt('func', 'func', 'Go, Swift.'),
+          opt('def', 'def', 'Python, Ruby, Scala.'),
+          opt('function', 'function', 'JavaScript, Lua.'),
+          opt('defn', 'defn', 'Clojure.'),
+        ],
+      },
+      {
+        key: 'fnClauses', label: 'Different cases', options: [
+          opt('clauses', 'One version per case', 'Versions have patterns for parameters and are tried from top to bottom. Elixir, Haskell.'),
+          opt('one', 'One body', 'The function looks at its arguments itself. Rust, Go, Python.'),
+        ],
+      },
+      {
+        key: 'shortFn', label: 'Functions on one line', options: [
+          opt('block', 'Like a block', 'The usual block, opened and closed on one line. Elixir, Python.'),
+          opt('equals', 'Like a binding', 'A name for a value, with the same sign as a variable. Kotlin, Scala, Haskell.'),
+          opt('arrow', 'After an arrow', 'The value stands behind `=>`. C#, Dart.'),
+          opt('none', 'No short form', 'Every function has a block over several lines. Go, Rust.'),
+        ],
+      },
+      {
+        key: 'lambda', label: 'Functions without a name', options: [
+          opt('fat', 'x => …', 'A fat arrow. JavaScript, C#, Scala.'),
+          opt('thin', 'x -> …', 'A thin arrow. Java, Haskell, Julia.'),
+          opt('bars', '|x| …', 'Parameters between bars. Rust, Ruby.'),
+          opt('named', 'Like any function', 'The usual function, only without its name. Go, Erlang, Gleam.'),
+        ],
+      },
+      {
+        key: 'returnStyle', label: 'Return style', options: [
+          opt('implicit', 'Last expression', 'The final expression is the result.'),
+          opt('explicit', 'return keyword', 'Results are always spelled out.'),
+        ],
+      },
+      {
+        key: 'returnArrow', label: 'Return type notation', options: [
+          opt('arrow', '-> Type', 'Rust, Swift, Python.'),
+          opt('colon', ': Type', 'TypeScript, Kotlin, Scala.'),
+          opt('space', 'Type', 'Go.'),
+          opt('none', 'Omitted', 'Return types are never written.'),
+        ],
+      },
+      {
+        key: 'callStyle', label: 'Passing arguments', options: [
+          opt('positional', 'By position', 'One way to call a function. C, Go, Erlang.'),
+          opt('named', 'By position or by name', 'Parameters can also have default values. Python, Kotlin, C#.'),
+        ],
+      },
+      {
+        key: 'pipeOp', label: 'Pipeline operator', options: [
+          opt('enabled', '|> enabled', 'Elixir, F#, Gleam. Steps read in order.'),
+          opt('disabled', 'Method chaining', 'Java, Rust, Kotlin. Steps are methods.'),
+        ],
+      },
+    ],
+  },
+  {
+    id: 'control', short: 'Control flow', title: 'Control Flow', sample: 'flow',
+    desc: 'How a program decides what to do next.',
+    fields: [
+      {
+        key: 'matching', label: 'Branching', options: [
+          opt('match', 'match', 'Exhaustive pattern matching, usable as an expression.'),
+          opt('switch', 'switch / case', 'Statement-style branching, no fallthrough.'),
+          opt('if_only', 'if / else only', 'One way to branch, smallest grammar.'),
+        ],
+      },
+      {
+        key: 'matchArrow', label: 'Between pattern and result', under: ['matching', 'match'], when: hasArms, options: [
+          opt('fat', '=>', 'Rust, C#'),
+          opt('thin', '->', 'OCaml, Kotlin'),
+          opt('colon', ':', 'Dart'),
+        ],
+      },
+      {
+        key: 'armGuard', label: 'Condition on a pattern', when: hasPatterns, options: [
+          opt('when', 'n when n > 0', 'A word of its own. Elixir, C#, OCaml.'),
+          opt('if', 'n if n > 0', 'No new keyword. Rust, Python, Scala.'),
+          opt('none', 'Not possible', 'A pattern is all there is, and the branch tests the rest.'),
+        ],
+      },
+      {
+        key: 'listPattern', label: 'First item and the rest', when: hasPatterns, options: [
+          opt('bar', '[first | rest]', 'Elixir, Erlang, Prolog.'),
+          opt('spread', '[first, ..rest]', 'Gleam. JavaScript and Rust look similar.'),
+        ],
+      },
+      {
+        key: 'elseIf', label: 'Further conditions', options: [
+          opt('else_if', 'else if', 'Two words, no new keyword. C, Rust, Go.'),
+          opt('elif', 'elif', 'One short keyword. Python, shell.'),
+          opt('elsif', 'elsif', 'Reads almost like English. Ruby, Perl, Ada.'),
+        ],
+      },
+      {
+        key: 'conditional', label: 'Choosing a value', options: [
+          opt('if_expr', 'if is an expression', 'One construct for both uses. Rust, Kotlin.'),
+          opt('ternary', 'c ? a : b', 'Compact, hard to read when nested. C, JavaScript.'),
+          opt('postfix', 'a if c else b', 'The usual value comes first. Python.'),
+        ],
+      },
+      {
+        key: 'guards', label: 'Leaving early', options: [
+          opt('none', 'A plain if', 'Test for the bad case and return.'),
+          opt('guard', 'guard', 'States what must hold, and has to leave otherwise. Swift.'),
+          opt('unless', 'unless', 'An if that runs when the condition is false. Ruby.'),
+        ],
+      },
+    ],
+  },
+  {
+    id: 'iteration', short: 'Iteration', title: 'Iteration Style', sample: 'flow',
+    desc: 'How a program repeats work, and how it walks through a collection.',
+    fields: [
+      {
+        key: 'loops', label: 'Main way to loop', options: [
+          opt('for_in', 'for x in iter', 'Iterate any collection.'),
+          opt('c_for', 'for (i = 0; ...)', 'Explicit counter, C-style.'),
+          opt('functional', 'Higher-order functions', 'map, filter, reduce and recursion.'),
+        ],
+      },
+      {
+        key: 'rangeSyntax', label: 'Ranges', options: [
+          opt('inclusive', '1..3', 'Both ends count. Ruby, Kotlin.'),
+          opt('exclusive', '1..<4', 'The end does not count, and it shows. Swift.'),
+          opt('call', 'range(1, 4)', 'An ordinary function, no new syntax. Python.'),
+        ],
+      },
+      {
+        key: 'indexed', label: 'Looping with an index', under: ['loops', 'for_in'], when: (c) => c.loops === 'for_in', options: [
+          opt('pair', 'for i, x in items', 'The loop counts by itself. Go, Odin.'),
+          opt('enumerate', 'enumerate(items)', 'A function pairs each item with its index. Python, Rust.'),
+        ],
+      },
+      {
+        key: 'comprehension', label: 'Building lists', options: [
+          opt('none', 'map and filter', 'No extra syntax.'),
+          opt('for', '[x for x in items]', 'Reads like a loop inside a list. Python.'),
+          opt('bar', '[x | x <- items]', 'Set notation from mathematics. Haskell, Erlang.'),
+        ],
+      },
+      {
+        key: 'forever', label: 'Endless loops', when: (c) => c.loops !== 'functional', options: [
+          opt('while_true', 'while true', 'Nothing new to learn.'),
+          opt('loop', 'loop', 'Says it on purpose, and the compiler knows. Rust.'),
+        ],
+      },
+      {
+        key: 'loopExit', label: 'Leaving nested loops', when: (c) => c.loops !== 'functional', options: [
+          opt('plain', 'break the inner loop', 'For more, move the loops into a function. C, Python.'),
+          opt('labeled', 'Labeled loops', 'A break can name the loop it ends. Java, Rust, Go.'),
+        ],
+      },
+    ],
+  },
+  {
+    id: 'data', short: 'Data types', title: 'Data Types: Structs, Classes & Variants', sample: 'data',
+    desc: 'How a program describes its own data, how such values are made and compared, and who can look inside.',
+    fields: [
+      {
+        key: 'dataModel', group: 'Declaring a type', label: 'Types with several fields', options: [
+          opt('struct_trait', 'Structs + Traits', 'Plain data, and traits for what types have in common. Rust, Go, Swift.'),
+          opt('class_oop', 'Classes + Interfaces', 'Data and behaviour in one place. Java, C#, Python.'),
+          opt('adt', 'Types + Functions', 'Only data. Behaviour is in ordinary functions. Haskell, OCaml, Gleam.'),
+        ],
+      },
+      {
+        key: 'methodPlace', label: 'Where its functions stand', under: ['dataModel', 'struct_trait'], when: (c) => c.dataModel === 'struct_trait', options: [
+          opt('apart', 'In an impl block', 'Can be added later, also in another file. Rust, Swift.'),
+          opt('inside', 'In the struct', 'Everything about a type is in one place. Zig, C#.'),
+        ],
+      },
+      {
+        key: 'inheritance', label: 'Which classes can be extended', under: ['dataModel', 'class_oop'], when: (c) => c.dataModel === 'class_oop', options: [
+          opt('open', 'All of them', 'Java, Python, Ruby.'),
+          opt('marked', 'Those marked open', 'Kotlin, Swift.'),
+          opt('none', 'None', 'Only interfaces are shared.'),
+        ],
+      },
+      {
+        key: 'newWord', label: 'Making an object', under: ['dataModel', 'class_oop'], when: (c) => c.dataModel === 'class_oop', options: [
+          opt('word', 'new Point(1, 2)', 'Java, C#, JavaScript.'),
+          opt('method', 'Point.new(1, 2)', 'Ruby, Crystal.'),
+          opt('none', 'Point(1, 2)', 'Kotlin, Python, Swift.'),
+        ],
+      },
+      {
+        key: 'productForm', label: 'A type with one shape', under: ['dataModel', 'adt'], when: (c) => c.dataModel === 'adt', options: [
+          opt('variant', 'One variant', 'The only variant repeats the name. Haskell, OCaml.'),
+          opt('short', 'Fields after the name', 'Nothing is repeated. Scala, Kotlin records.'),
+          opt('struct', 'A struct', 'Tells one shape and several apart at first sight. Rust, Zig.'),
+        ],
+      },
+      {
+        key: 'traits', label: 'One function for many types', under: ['dataModel', 'adt'], when: canShare, options: [
+          opt('none', 'Written for each type', 'Every function takes one type, or takes a function as a parameter. Gleam, OCaml.'),
+          opt('impl', 'trait and impl', 'A trait lists functions, and an impl has them for one type. Values still have no methods. Haskell classes, Elixir protocols.'),
+        ],
+      },
+      {
+        key: 'variants', group: 'Declaring a type', label: 'Types with several shapes', when: (c) => c.dataModel !== 'adt', options: [
+          opt('type', 'type', 'The shapes in a row, with bars between them. F#, TypeScript.'),
+          opt('enum', 'enum', 'A block with one shape per line. Rust, Swift, Scala.'),
+          opt('none', 'No variants', 'A shared trait or class takes their place. Go, C, older Java.'),
+        ],
+      },
+      {
+        key: 'shapeForm', group: 'Declaring a type', label: 'What such a shape can be', when: listsShapes, options: [
+          opt('own', 'Only fields of its own', 'A type that exists goes inside, as one of the fields. Rust, Haskell, Gleam.'),
+          opt('types', 'Also a type that exists', 'It is a shape itself, and can be one in several types. Like a union in TypeScript or Scala.'),
+        ],
+      },
+      {
+        key: 'typeAlias', group: 'Declaring a type', label: 'A new name for a type', when: (c) => hasTypes(c), options: [
+          opt('alias', 'Another name', 'Shorter to write, and still the same type. Python, Gleam.'),
+          opt('distinct', 'A type of its own', 'An order number is no user number, even if both are Int. Ada, Haskell newtype.'),
+          opt('both', 'Both', 'Two words, so everyone sees which is meant. Rust, Go, Kotlin.'),
+          opt('none', 'Neither', 'Every type has one name.'),
+        ],
+      },
+      {
+        key: 'construct', group: 'Making and reading values', label: 'Making a value, and taking it apart', options: [
+          opt('order', 'In order', 'Short, but the reader has to know the order. Haskell, Java, Python.'),
+          opt('names', 'By name', 'Like a call with named arguments. Kotlin, Swift, Gleam.'),
+          opt('braces', 'By name, in braces', 'Looks different from a call. Rust, Go, Elixir.'),
+        ],
+      },
+      {
+        key: 'fieldShorthand', label: 'A variable with the name of the field', under: ['construct'], when: usesFieldNames, options: [
+          opt('on', 'Is written once', 'Rust, JavaScript.'),
+          opt('off', 'Is written twice', 'Go, Python.'),
+        ],
+      },
+      {
+        key: 'fieldRest', label: 'Fields a pattern leaves out', under: ['construct'], when: (c) => usesFieldNames(c) && hasPatterns(c), options: [
+          opt('marked', 'Shown with ..', 'Rust, Gleam.'),
+          opt('free', 'Simply left out', 'Elixir, JavaScript.'),
+        ],
+      },
+      {
+        key: 'fieldDefaults', group: 'Making and reading values', label: 'Fields with a default value', options: [
+          opt('on', 'In the declaration', 'A value can leave them out. Kotlin, Swift, Python, Elixir.'),
+          opt('off', 'None', 'Every value names every field, so a new field shows up everywhere. Rust, Haskell, Gleam.'),
+        ],
+      },
+      {
+        key: 'update', group: 'Making and reading values', label: 'Changing one field', when: (c) => c.mutability !== 'mutable_default', options: [
+          opt('spread', 'Spread', 'A new value that starts from an old one. Rust, Gleam.'),
+          opt('with', 'With', 'The old value comes first. C#, F#, OCaml.'),
+          opt('copy', 'Copy method', 'Every type has one. Kotlin, Scala.'),
+          opt('none', 'No shortcut', 'Every field is written out again.'),
+        ],
+      },
+      {
+        key: 'fieldChange', group: 'Making and reading values', label: 'Which fields can get a new value', when: (c) => c.mutability === 'immutable_default', options: [
+          opt('variable', 'All, if the variable can change', 'One word on the variable decides about everything in it. Rust, Swift.'),
+          opt('field', 'Those that are marked', 'The type decides, wherever the value is. Kotlin, OCaml.'),
+        ],
+      },
+      {
+        key: 'copying', group: 'Making and reading values', label: 'Giving a value to another variable', when: (c) => canChangeFields(c) && c.memory !== 'ownership', options: [
+          opt('share', 'Both mean the same value', 'A change through one shows in the other. Java, Python, classes in Swift.'),
+          opt('copy', 'The other gets a copy', 'Nobody else can change what you hold. C, Go, structs in Swift.'),
+        ],
+      },
+      {
+        key: 'equality', group: 'Comparing', label: 'When two values are equal', when: (c) => c.dataModel !== 'adt', options: [
+          opt('content', 'When all fields are', 'Two points at the same place are equal. Rust, Go, Elixir.'),
+          opt('identity', 'When they are the same one', 'Two objects are two things, whatever is in them. Java, JavaScript.'),
+        ],
+      },
+      {
+        key: 'ordering', group: 'Comparing', label: 'Which of two values is smaller', options: [
+          opt('none', 'Nobody knows', 'Sorting needs a function that says what counts. Go, Kotlin, Gleam.'),
+          opt('fields', 'The first field that differs decides', 'Variants count in the order they are declared. Haskell, Elixir, Rust with derive.'),
+        ],
+      },
+      {
+        key: 'visibility', group: 'What others see', label: 'Visibility', options: [
+          opt('pub_keyword', 'pub', 'Private unless marked pub.'),
+          opt('access_modifiers', 'public / private', 'Both sides are spelled out.'),
+          opt('capitalized', 'Capitalized', 'Uppercase names are exported, Go-style.'),
+          opt('underscore', '_private', 'A leading underscore marks internals.'),
+        ],
+      },
+      {
+        key: 'fieldPrivacy', group: 'What others see', label: 'Fields seen from another module', options: [
+          opt('all', 'All of them', 'Whoever knows the type knows its fields. Elixir, C, TypeScript.'),
+          opt('each', 'Every field decides', 'Marked like functions are. Rust, Go, Java.'),
+          opt('type', 'All or none', 'An opaque type keeps everything to its module. Gleam, Haskell, Elm.'),
+        ],
+      },
+    ],
+  },
+  {
+    id: 'collections', short: 'Collections', title: 'Lists, Maps & Sets', sample: 'values',
+    desc: 'How values are kept together, and what happens when one is not there.',
+    fields: [
+      {
+        key: 'maps', label: 'Writing a map', options: [
+          opt('brackets', 'Square brackets', 'Like a list, with keys. Swift.'),
+          opt('braces', 'Braces', 'Familiar from JSON. Python, JavaScript.'),
+          opt('call', 'A function', 'No new syntax. Gleam.'),
+        ],
+      },
+      {
+        key: 'sets', label: 'Sets, where every value is there once', options: [
+          opt('builtin', 'A Set type', 'set([1, 2]) says what is meant and finds values quickly. Python, Swift, Rust.'),
+          opt('none', 'Not built in', 'A map does the same with an unused value. Go, C.'),
+        ],
+      },
+      {
+        key: 'indexing', label: 'An index or key that does not exist', options: [
+          opt('crash', 'The program stops', 'items[9] is a mistake. get(items, 9) asks first. Rust, Go, Python.'),
+          opt('optional', 'It gives no value', 'items[9] is always checked, also where you know it exists. Gleam, Elixir.'),
+        ],
+      },
+    ],
+  },
+  {
+    id: 'modules', short: 'Modules', title: 'Modules & File Resolution', sample: 'project',
+    desc: 'How a program is split over files, and how an import finds the file it means.',
+    fields: [
+      {
+        key: 'moduleUnit', label: 'What is a module', options: [
+          opt('file', 'Each file', 'The file name is the module name. Python, JavaScript.'),
+          opt('directory', 'Each folder', 'Files in a folder share one namespace. Go.'),
+          opt('declared', 'Declared in the file', 'The first line names the module. Haskell, Java.'),
+        ],
+      },
+      {
+        key: 'importStyle', label: 'What an import brings in', options: [
+          opt('qualified', 'The module', 'Every use says where it comes from. Go, Elixir.'),
+          opt('named', 'Chosen names', 'The import lists what is used. JavaScript, Rust.'),
+          opt('open', 'Everything', 'Shortest to use, hardest to trace. F#, Ruby.'),
+        ],
+      },
+      {
+        key: 'resolution', label: 'How imports find files', options: [
+          opt('relative', 'Relative path', 'Starts from the importing file. JavaScript, Zig.'),
+          opt('root', 'From the project root', 'The same path everywhere. Go, Rust.'),
+          opt('search', 'Search path', 'Looks in src, then lib, then packages. Python, C.'),
+        ],
+      },
+      {
+        key: 'cycles', label: 'Import cycles', options: [
+          opt('forbid', 'Not allowed', 'Two modules cannot import each other. Go, Elm.'),
+          opt('allow', 'Allowed', 'Convenient, but load order starts to matter.'),
+        ],
+      },
+      {
+        key: 'entryPoint', label: 'Where a program starts', options: [
+          opt('main', 'In main', 'Outside functions there are only declarations and constants. C, Go, Rust.'),
+          opt('top', 'At the top of the file', 'Statements run in order, good for scripts. Python, Ruby.'),
+        ],
+      },
+    ],
+  },
+  {
+    id: 'runtime', short: 'Runtime', title: 'Memory & Errors',
+    desc: 'The expensive decisions. These shape the compiler, the runtime and every library.',
+    fields: [
+      {
+        key: 'memory', label: 'Memory management', options: [
+          opt('gc', 'Tracing GC', 'Automatic, with occasional pauses.'),
+          opt('ownership', 'Ownership & borrowing', 'Checked at compile time, no runtime cost.'),
+          opt('arc', 'Automatic ref counting', 'Deterministic, cycles need weak references.'),
+          opt('manual', 'Manual alloc / free', 'Full control, full responsibility.'),
+        ],
+      },
+      {
+        key: 'cleanup', label: 'Closing files and connections', options: [
+          opt('defer', 'Defer', 'Says right after opening what runs when the function ends. Go, Zig, Swift.'),
+          opt('block', 'Using block', 'Closed at the end of its block. C#, Python with, Java try.'),
+          opt('scope', 'By itself', 'Closed when the function that opened it ends. C++, Rust.'),
+          opt('manual', 'By hand', 'Nothing helps, and nothing is hidden. C.'),
+        ],
+      },
+      {
+        key: 'errors', label: 'Error handling', options: [
+          opt('result', 'Result<T, E> + ?', 'Errors are values, propagated with ?.'),
+          opt('exceptions', 'try / catch', 'Errors unwind the stack.'),
+          opt('multi_return', 'value, err', 'Errors are returned next to the value.'),
+        ],
+      },
+      {
+        key: 'unusedResult', label: 'A Result nobody looks at', under: ['errors', 'result'], when: (c) => c.errors === 'result' && c.typing !== 'dynamic', options: [
+          opt('error', 'Does not compile', 'Give it to _ to ignore it on purpose. Zig, close to Rust.'),
+          opt('allow', 'Ignored', 'Less to write, and failures can go unnoticed.'),
+        ],
+      },
+    ],
+  },
+  {
+    id: 'concurrency', short: 'Concurrency', title: 'Concurrency', sample: 'async',
+    desc: 'How a program does several things at once, and how those parts talk to each other.',
+    fields: [
+      {
+        key: 'concurrency', label: 'Concurrency model', options: [
+          opt('async_await', 'async / await', 'Futures on an event loop.'),
+          opt('csp_channels', 'Tasks & channels', 'spawn tasks that talk through channels.'),
+          opt('actors', 'Actors', 'Isolated state, talking only through messages.'),
+        ],
+      },
+      {
+        key: 'awaitStyle', label: 'Waiting for a result', under: ['concurrency', 'async_await'], when: (c) => c.concurrency === 'async_await', options: [
+          opt('prefix', 'await load()', 'JavaScript'),
+          opt('postfix', 'load().await', 'Rust'),
+        ],
+      },
+      {
+        key: 'channelOps', label: 'Using a channel', under: ['concurrency', 'csp_channels'], when: (c) => c.concurrency === 'csp_channels', options: [
+          opt('arrow', '<-', 'Go'),
+          opt('method', 'send, recv', 'Rust, Kotlin'),
+        ],
+      },
+      {
+        key: 'actorForm', group: 'Actors', label: 'What an actor is', when: isActors, options: [
+          opt('server', 'A server', 'State plus handlers; the loop is built in. This is GenServer as syntax.'),
+          opt('process', 'A bare process', 'A body that receives messages in a loop. Erlang spawn.'),
+        ],
+      },
+      {
+        key: 'handlers', label: 'Kinds of messages', under: ['actorForm', 'server'], when: isServer, options: [
+          opt('split', 'call and cast', 'The server says which messages get a reply. GenServer.'),
+          opt('shared', 'One kind: on', 'The sender decides whether to wait. Akka.'),
+        ],
+      },
+      {
+        key: 'actorState', label: 'Changing the state', under: ['actorForm', 'server'], when: isServer, options: [
+          opt('next', 'Set the next state', 'The current state never changes while a message is handled. GenServer.'),
+          opt('assign', 'Assign to it', 'State behaves like variables. Akka, Pony, Swift.'),
+        ],
+      },
+      {
+        key: 'replyStyle', label: 'Answering a call', under: ['actorForm', 'server'], when: isServer, options: [
+          opt('value', 'The result is the reply', 'A handler answers like a function returns.'),
+          opt('explicit', 'reply', 'Answer early and keep working afterwards. GenServer.reply.'),
+        ],
+      },
+      {
+        key: 'actorAddress', group: 'Actors', label: 'How an actor is addressed', when: isActors, options: [
+          opt('pid', 'Process id', 'A new id after every restart, so old ids go stale. Erlang.'),
+          opt('ref', 'Reference', 'Leads to the actor, and survives restarts. Akka, Gleam.'),
+          opt('name', 'Registered name', 'Found by name from anywhere, survives restarts. Elixir.'),
+          opt('registry', 'Name in a registry', 'Registries are global, and each holds its own names. Names are plain strings, so programs can build them. Elixir Registry.'),
+        ],
+      },
+      {
+        key: 'addressForm', label: 'Writing the address', under: ['actorAddress', 'registry'], when: (c) => isActors(c) && c.actorAddress === 'registry', options: [
+          opt('call', 'users("user:1")', 'The registry turns a name into an address, so it always shows which actor is meant.'),
+          opt('at', '"user:1@users"', 'One text for everything, like an email address.'),
+          opt('path', '"users/user:1"', 'One text for everything, like a path.'),
+        ],
+      },
+      {
+        key: 'protocol', group: 'Messages', label: 'What can be sent to an actor', when: (c) => isActors(c) && c.typing !== 'dynamic', options: [
+          opt('checked', 'Only what it accepts', 'Every message, address and registry has a type, and receiving has to cover everything that can arrive. Gleam, Akka Typed.'),
+          opt('open', 'Anything', 'A wrong message is only found when it arrives. Erlang, Elixir.'),
+        ],
+      },
+      {
+        key: 'protocols', label: 'An address of more than one kind of server', under: ['protocol', 'checked'], when: canPromise, options: [
+          opt('none', 'No', 'An address always leads to one kind of server.'),
+          opt('shape', 'protocol', 'A protocol names some messages. Every server that accepts them fits, without saying so. TypeScript interfaces, for messages.'),
+        ],
+      },
+      {
+        key: 'messageSyntax', group: 'Messages', label: 'Sending a message', when: isActors, options: [
+          opt('operator', 'Operators', '! sends and moves on, !? waits for the reply. Erlang, Scala.'),
+          opt('method', 'Methods', 'Looks like any other call. Akka Typed, Swift.'),
+          opt('function', 'Functions', 'cast and call take the address first. Elixir.'),
+        ],
+      },
+      {
+        key: 'messageCalls', group: 'Messages', label: 'Sending with a function too', when: canCallMessages, options: [
+          opt('none', 'Only operators', 'One way to send, which stands out from every call.'),
+          opt('module', 'actors.cast, actors.call', 'Take the address first, so they stand in a chain of |>. The operators stay as short forms. GenServer.'),
+        ],
+      },
+      {
+        key: 'askTimeout', group: 'Messages', label: 'How long a call waits', when: isServer, options: [
+          opt('limit', 'Five seconds', 'A single call can set its own limit. GenServer.'),
+          opt('none', 'As long as it takes', 'A server that never answers keeps its callers waiting forever.'),
+        ],
+      },
+      {
+        key: 'askResult', group: 'Messages', label: 'When a call gets no answer', when: (c) => isServer(c) && c.errors !== 'exceptions', options: [
+          opt('crash', 'The caller crashes too', 'Its own supervisor deals with it. GenServer.'),
+          opt('value', 'The caller gets an error', 'Every call returns an error that has to be handled. Akka, Gleam.'),
+        ],
+      },
+      {
+        key: 'unknownMessage', group: 'Messages', label: 'A message nobody handles', when: (c) => isActors(c) && !checksMessages(c), options: [
+          opt('crash', 'The receiver crashes', 'A mistake is a mistake, but any sender can cause it. GenServer.'),
+          opt('skip', 'The receiver skips it', 'It is logged, and the actor keeps its state.'),
+        ],
+      },
+      {
+        key: 'lostMessage', group: 'Messages', label: 'A message to an actor that is gone', when: isActors, options: [
+          opt('drop', 'Disappears', 'The sender never knows, as on a network. Erlang, Akka.'),
+          opt('crash', 'Is an error for the sender', 'Mistakes surface early, but every send can fail.'),
+        ],
+      },
+      {
+        key: 'mailbox', group: 'Messages', label: 'Mailbox', when: isActors, options: [
+          opt('unbounded', 'Unbounded', 'Sending never waits; a slow actor fills memory. Erlang.'),
+          opt('bounded', 'Bounded', 'Holds 16 messages, then senders wait.'),
+        ],
+      },
+      {
+        key: 'onCrash', group: 'Crashes', label: 'When an actor crashes', when: isActors, options: [
+          opt('supervisor', 'Its supervisor decides', 'Supervisors are part of the language: they start actors and know which ones to restart. Erlang, Elixir.'),
+          opt('restart', 'It restarts itself', 'Every actor starts over with its first state, three times at most.'),
+          opt('stop', 'It stops alone', 'The others keep running, and callers get an error.'),
+          opt('escalate', 'Everything stops', 'A crash ends the program. Nothing is hidden.'),
+        ],
+      },
+      {
+        key: 'superviseStyle', label: 'Words in a supervisor', under: ['onCrash', 'supervisor'], when: (c) => isActors(c) && c.onCrash === 'supervisor', options: [
+          opt('otp', 'one_for_one, transient', 'As in Erlang and Elixir'),
+          opt('plain', 'one, on_crash', 'Everyday words'),
+        ],
+      },
+      {
+        key: 'monitoring', group: 'Crashes', label: 'Watching another actor', when: isActors, options: [
+          opt('both', 'monitor and link', 'monitor hears that an actor ended. link makes two actors end together. Erlang, Elixir.'),
+          opt('monitor', 'Only monitor', 'Actors can hear about each other, but never take each other down. Akka watch.'),
+          opt('none', 'Neither', 'Others only notice when a call fails.'),
+        ],
+      },
+      {
+        key: 'downStyle', label: 'How a server hears it', under: ['monitoring'], when: (c) => isServer(c) && isMonitored(c), options: [
+          opt('message', 'As a message', 'Down is handled like any other message. Akka.'),
+          opt('handler', 'In its own handler', 'down stands apart from what callers may send, like handle_info.'),
+        ],
+      },
+      {
+        key: 'sharing', group: 'Running tasks', label: 'Data sent to another task', when: hasTasks, options: [
+          opt('copy', 'Copied', 'Every task has its own memory, collected on its own. Erlang.'),
+          opt('share', 'Shared', 'No copying, but reference counts or the collector must work across threads. Go, Akka.'),
+          opt('move', 'Handed over', 'The sender cannot use it afterwards. Rust, Pony.'),
+        ],
+      },
+      {
+        key: 'scheduling', group: 'Running tasks', label: 'How tasks share the processor', when: hasTasks, options: [
+          opt('preempt', 'Everyone gets a turn', 'The compiler adds checks to loops and calls, so nobody can hog a core. Erlang, Go.'),
+          opt('cooperate', 'Until they wait', 'Cheaper, but one endless loop blocks the others. Tokio, Lua.'),
+          opt('threads', 'One system thread each', 'Nothing to build, but thousands of tasks get expensive. Java, C.'),
+        ],
+      },
+      {
+        key: 'programEnd', group: 'Running tasks', label: 'When main is done', options: [
+          opt('exit', 'The program ends', 'Whatever still runs is cut off. Go, Rust, C.'),
+          opt('wait', 'It waits for the rest', 'Until no task has anything left to do. JavaScript, Java.'),
+        ],
+      },
+    ],
+  },
+  {
+    id: 'packages', short: 'Packages', title: 'Package Management', sample: 'project',
+    desc: 'Where other people\u2019s code comes from, which version you get, and where it is kept.',
+    fields: [
+      {
+        key: 'manifest', label: 'Where dependencies are listed', options: [
+          opt('toml', 'TOML file', 'Easy to read and edit by hand. Rust, Python.'),
+          opt('json', 'JSON file', 'Easy for tools, no comments. JavaScript.'),
+          opt('code', 'Build script', 'Written in the language itself. Zig, Swift.'),
+          opt('none', 'In the import', 'No list: each import carries its version. Deno.'),
+        ],
+      },
+      {
+        key: 'registry', label: 'Where packages come from', options: [
+          opt('central', 'Central registry', 'Short names, one place to search and to secure.'),
+          opt('git', 'Git repositories', 'No server to run. Names are repository URLs.'),
+        ],
+      },
+      {
+        key: 'versioning', label: 'Which version is chosen', options: [
+          opt('newest', 'Newest compatible', 'Picks up fixes by itself. Needs a lockfile. Cargo, npm.'),
+          opt('minimal', 'Lowest that works', 'The same answer on every machine. Go.'),
+          opt('exact', 'Exactly what was asked', 'Two versions can end up side by side.'),
+        ],
+      },
+      {
+        key: 'lockfile', label: 'Lockfile', options: [
+          opt('lock', 'Written automatically', 'Records exact versions and checksums.'),
+          opt('none', 'No lockfile', 'One file less, builds may differ over time.'),
+        ],
+      },
+      {
+        key: 'depStore', label: 'Where packages are stored', options: [
+          opt('cache', 'Shared cache', 'One copy per machine. Cargo, Go.'),
+          opt('project', 'Inside the project', 'Easy to inspect, uses more disk. npm.'),
+          opt('vendor', 'Committed to the repository', 'Builds offline, makes the repository larger.'),
+        ],
+      },
+    ],
+  },
+  {
+    id: 'tooling', short: 'Tooling', title: 'Tooling', sample: 'project',
+    desc: 'What people use every day around the compiler: commands, tests, formatting and editors.',
+    fields: [
+      {
+        key: 'toolchain', label: 'Command line', options: [
+          opt('single', 'One command', 'Build, test and format in one install. Go, Cargo.'),
+          opt('separate', 'Separate tools', 'Each part can be replaced. C, Python.'),
+        ],
+      },
+      {
+        key: 'testing', label: 'Tests', options: [
+          opt('blocks', 'test blocks', 'A word of its own, and a sentence says what is tested. Zig, Elixir.'),
+          opt('functions', 'Test functions', 'Nothing new to learn: their name starts with test. Go, pytest.'),
+          opt('none', 'Left to libraries', 'Smaller language, several competing frameworks.'),
+        ],
+      },
+      {
+        key: 'testPlace', label: 'Where tests stand', under: ['testing'], when: (c) => c.testing !== 'none', options: [
+          opt('beside', 'Next to the code', 'Private functions can be tested too. Zig, Rust.'),
+          opt('file', 'In a file next to it', 'users_test stands beside users, and the code has no tests in it. Go.'),
+          opt('folder', 'In a tests folder', 'src holds only the program. Elixir, Gleam, Python.'),
+        ],
+      },
+      {
+        key: 'formatter', label: 'Formatter', options: [
+          opt('canonical', 'One style, no options', 'Ends style debates. gofmt, Black.'),
+          opt('configurable', 'Configurable', 'Each team picks its own style. rustfmt, Prettier.'),
+          opt('none', 'Not included', 'Formatting is left to the community.'),
+        ],
+      },
+      {
+        key: 'editor', label: 'Editor support', options: [
+          opt('lsp', 'Language server', 'Completion, errors and renames in every editor.'),
+          opt('grammar', 'Highlighting only', 'A syntax file. Cheap, but no code intelligence.'),
+        ],
+      },
+      {
+        key: 'docComments', label: 'Documentation', options: [
+          opt('lines', 'Doc comments', 'A comment with one more sign goes into the manual and the editor. Rust, Gleam.'),
+          opt('none', 'Ordinary comments', 'Nothing to learn, and nothing for tools to read.'),
+        ],
+      },
+    ],
+  },
+  {
+    id: 'library', short: 'Library', title: 'Standard Library & Evolution', sample: 'async',
+    desc: 'What comes with the language, what it can reach outside, and how it may change later.',
+    fields: [
+      {
+        key: 'stdlib', label: 'What comes with the language', options: [
+          opt('large', 'Files and network too', 'Most programs need no packages. Go, Python.'),
+          opt('small', 'Only the basics', 'Files and network are packages, which can improve on their own. Rust, Gleam, Lua.'),
+        ],
+      },
+      {
+        key: 'stdlibNames', label: 'Where its functions stand', when: (c) => c.blocks !== 'sexpr', options: [
+          opt('global', 'Everywhere, by their own name', 'print(x), map(list, f). Short, but every name is taken in every program. Python, PHP.'),
+          opt('modules', 'In modules that are always there', 'io.print(x), lists.map(list, f). Only what makes a value or crashes stands on its own. Elixir, Erlang.'),
+        ],
+      },
+      {
+        key: 'libraryCalls', label: 'Calling them on a value', when: (c) => c.blocks !== 'sexpr', options: [
+          opt('value', 'Also as list.length()', 'A chain reads from left to right, but looks like methods, and there are two ways to say the same. D, Nim, JavaScript.'),
+          opt('function', 'Only as functions', 'length(list), or list |> length(). A dot stands before a field or after a module, and nowhere else. Elixir, Gleam, F#.'),
+        ],
+      },
+      {
+        key: 'ffi', label: 'Calling C', options: [
+          opt('extern', 'Declared with extern', 'Then a C function is called like any other. Rust, Zig.'),
+          opt('none', 'Not possible', 'Safe and portable, but everything has to be written again.'),
+        ],
+      },
+      {
+        key: 'metaprogramming', label: 'Code that writes code', options: [
+          opt('none', 'Not possible', 'Code does what it says. Go, Gleam.'),
+          opt('macros', 'Macros', 'Programs can add their own syntax. Lisp, Rust, Elixir.'),
+          opt('comptime', 'Ordinary code, run while compiling', 'Results are part of the finished program. Zig.'),
+        ],
+      },
+      {
+        key: 'evolution', label: 'When the language changes', options: [
+          opt('edition', 'Editions', 'Each project names the year it was written for, and old ones keep working. Rust.'),
+          opt('stable', 'Never breaks', 'Whatever compiles today always will. Go, C.'),
+          opt('semver', 'Major versions', 'Mistakes can be fixed, and projects have to migrate. Python, Swift.'),
+        ],
+      },
+    ],
+  },
+  {
+    id: 'blueprint', short: 'Blueprint', title: 'Language Blueprint & Next Steps',
+    desc: 'Every decision on one page, and the order to build them in.',
+    fields: [],
+  },
+];
+
+export const FIELDS = STEPS.flatMap((s) => s.fields.map((f) => ({ ...f, step: s.id })));
+export const CHOICE_FIELDS = FIELDS.filter((f) => f.options);
+const FIELD_BY_KEY = new Map(FIELDS.map((f) => [f.key, f]));
+
+export const DNA_KEYS = ['paradigm', 'execution', 'blocks', 'typing', 'memory', 'errors', 'nullSafety', 'concurrency'];
+
+export const fieldOf = (key) => FIELD_BY_KEY.get(key);
+/** False for decisions that do not exist in this design, like mailboxes without actors. */
+export const applies = (key, cfg) => fieldOf(key).when?.(cfg) ?? true;
+
+export function labelOf(key, cfg) {
+  const field = FIELD_BY_KEY.get(key);
+  if (!field?.options) return String(cfg[key] ?? '');
+  return field.options.find((o) => o.value === cfg[key])?.label ?? String(cfg[key]);
+}
+
+export const cleanName = (v) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 32);
+export const cleanExt = (v) => String(v ?? '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8);
+
+/** What an option means in this design. Handing data over changes little where nothing can change. */
+export const meaningOf = (key, cfg) => (key === 'sharing' && cfg.mutability === 'pure_immutable'
+  ? { copy: 'Every task has its own memory, collected on its own. Programs cannot tell, because nothing ever changes.', share: 'Every task reads the same data. That is safe, because nothing ever changes.', move: 'The data moves without being copied, and is copied only if the sender still needs it. Programs cannot tell, because nothing ever changes.' }[cfg.sharing]
+  : fieldOf(key).options.find((o) => o.value === cfg[key])?.desc ?? '');
+
+/** Something worth knowing about a setting that does have an effect. */
+export const remarkOn = (key, cfg) => (key === 'sharing' && cfg.mutability === 'pure_immutable' ? 'Nothing ever changes here, so programs cannot tell the difference. This decides how the runtime manages memory.' : null);
+
+/** Accepts anything, returns a complete valid config. Unknown keys and values are dropped. */
+export function normalizeConfig(raw) {
+  const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const out = {
+    name: cleanName(src.name) || DEFAULT_CONFIG.name,
+    ext: cleanExt(src.ext) || DEFAULT_CONFIG.ext,
+  };
+  for (const f of CHOICE_FIELDS) {
+    out[f.key] = f.options.some((o) => o.value === src[f.key]) ? src[f.key] : DEFAULT_CONFIG[f.key];
+  }
+  // Designs from before this was a choice started at the top where that is customary.
+  if (!src.entryPoint) out.entryPoint = out.execution === 'interpreted' || out.typing === 'dynamic' ? 'top' : 'main';
+  // The same for data: how values were made followed from the data model, and only one model had variants.
+  if (src.dataModel) {
+    if (!src.construct) out.construct = out.dataModel !== 'struct_trait' ? 'order' : out.blocks === 'braces' ? 'braces' : 'names';
+    if (!src.newWord) out.newWord = { braces: 'word', keywords: 'method' }[out.blocks] ?? 'none';
+    if (!src.variants) out.variants = 'none';
+  }
+  // Test functions always had files of their own.
+  if (src.testing === 'functions' && !src.testPlace) out.testPlace = 'file';
+  return out;
+}
+
+/** True if type annotations appear anywhere in this language's source. */
+export const hasTypes = (cfg) => cfg.typing !== 'dynamic' && cfg.typeSyntax !== 'none';
+
+/** Explains why a field currently changes nothing, or null when it is live. */
+export function inactiveReason(key, cfg) {
+  const lisp = cfg.blocks === 'sexpr';
+  switch (key) {
+    case 'semicolons':
+      return lisp ? 'No effect: S-expressions end with a parenthesis.' : null;
+    case 'assignOp':
+      return lisp ? 'No effect: S-expressions bind with a form, not an operator.' : null;
+    case 'shortFn':
+      return lisp ? 'No effect: S-expressions have one form for every function.' : null;
+    case 'lambda':
+      return lisp ? 'No effect: S-expressions always write (fn [x] ...).' : null;
+    case 'matchArrow':
+      return lisp ? 'No effect: S-expressions put each pattern and result in one list.' : null;
+    case 'elseIf':
+      return lisp ? 'No effect: S-expressions use one cond form.' : null;
+    case 'conditional':
+      return lisp ? 'No effect: in S-expressions, if always has a value.' : null;
+    case 'awaitStyle':
+      return lisp ? 'No effect: S-expressions always write (await x).' : null;
+    case 'channelOps':
+      return cfg.channelOps === 'arrow' && cfg.assignOp === '<-' && !lisp ? 'The arrow already assigns, so channels use methods instead.' : null;
+    case 'update':
+      return lisp && cfg.update !== 'none' ? 'S-expressions always write (assoc tea :price 5).' : null;
+    case 'maps':
+      return lisp ? 'No effect: S-expressions always write (dict "tea" 3).' : null;
+    case 'newWord':
+      return lisp ? 'No effect: in S-expressions, making an object looks like any call.' : null;
+    case 'variants':
+      return lisp && cfg.variants !== 'none' ? 'S-expressions always write (deftype Shape ...).' : null;
+    case 'construct':
+      if (lisp && cfg.construct === 'braces') return 'S-expressions have no braces, so this is (Point :x 1 :y 2).';
+      return cfg.construct === 'braces' && cfg.dataModel === 'class_oop' && cfg.newWord === 'method' && !lisp ? 'Point.new(...) has its own parentheses, so the names go in there.' : null;
+    case 'evolution':
+      return cfg.manifest === 'none' && cfg.evolution !== 'stable' ? 'There is no project file here to write it in.' : null;
+    case 'actorState':
+      return cfg.mutability === 'pure_immutable' ? 'Nothing can be reassigned here, so handlers always set the next state.' : null;
+    case 'inference':
+    case 'typeSyntax':
+      return cfg.typing === 'dynamic' ? 'No effect: dynamic typing has no annotations.' : null;
+    case 'returnArrow':
+    case 'generics':
+      return hasTypes(cfg) ? null : 'No effect: this language writes no types in source.';
+    case 'compatibility':
+      return cfg.typing === 'dynamic' ? 'No effect on checking: dynamic typing decides at run time.' : null;
+    default:
+      return null;
+  }
+}

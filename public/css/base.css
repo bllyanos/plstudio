@@ -1,0 +1,85 @@
+/* Atkinson Hyperlegible is drawn so that letters are hard to mix up. */
+@font-face { font-family: "Atkinson"; src: url("/fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2") format("woff2"); font-weight: 200 800; font-display: swap; }
+@font-face { font-family: "Atkinson"; src: url("/fonts/atkinson-hyperlegible-next-latin-ext-wght-normal.woff2") format("woff2"); font-weight: 200 800; font-display: swap; unicode-range: U+0100-02BA, U+1E00-1E9F, U+1EF2-1EFF, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "Atkinson Mono"; src: url("/fonts/atkinson-hyperlegible-mono-latin-wght-normal.woff2") format("woff2"); font-weight: 200 800; font-display: swap; }
+@font-face { font-family: "Atkinson Mono"; src: url("/fonts/atkinson-hyperlegible-mono-latin-wght-italic.woff2") format("woff2"); font-weight: 200 800; font-style: italic; font-display: swap; }
+@font-face { font-family: "Atkinson Mono"; src: url("/fonts/atkinson-hyperlegible-mono-latin-ext-wght-normal.woff2") format("woff2"); font-weight: 200 800; font-display: swap; unicode-range: U+0100-02BA, U+1E00-1E9F, U+1EF2-1EFF, U+2C60-2C7F, U+A720-A7FF; }
+
+/* The language's own color. js/ui/tint.js sets it; registering it lets a change animate.
+   Only the accent uses it. Everything people read stays neutral. */
+@property --h { syntax: "<number>"; inherits: true; initial-value: 160; }
+@property --c { syntax: "<number>"; inherits: true; initial-value: .15; }
+
+:root[data-theme="dark"], [data-theme="dark"] .tinted {
+  color-scheme: dark;
+  --page: oklch(.215 .008 260);
+  --panel: oklch(.245 .009 260);
+  --raised: oklch(.285 .01 260);
+  --edge: oklch(.36 .012 260);
+  --control: oklch(.56 .014 260);
+  --text: oklch(.93 .005 260);
+  --muted: oklch(.765 .01 260);
+  --accent: oklch(.8 calc(var(--c) * .62) var(--h));
+  --on-accent: oklch(.21 .02 var(--h));
+  --selected: oklch(.28 .016 var(--h));
+  --bad: oklch(.77 .12 25);
+  --warn: oklch(.83 .1 80);
+  --good: oklch(.81 .1 155);
+  --blue: oklch(.79 .1 250);
+  --teal: oklch(.83 .08 195);
+  --green: oklch(.82 .1 145);
+  --orange: oklch(.81 .1 60);
+}
+
+:root[data-theme="light"], [data-theme="light"] .tinted {
+  color-scheme: light;
+  --page: oklch(.995 .001 260);
+  --panel: oklch(.972 .003 260);
+  --raised: oklch(.945 .005 260);
+  --edge: oklch(.875 .008 260);
+  --control: oklch(.6 .015 260);
+  --text: oklch(.27 .012 260);
+  --muted: oklch(.46 .014 260);
+  --accent: oklch(.49 .1 var(--h));
+  --on-accent: oklch(.99 .005 var(--h));
+  --selected: oklch(.96 .014 var(--h));
+  --bad: oklch(.51 .17 27);
+  --warn: oklch(.5 .1 70);
+  --good: oklch(.47 .1 155);
+  --blue: oklch(.47 .14 258);
+  --teal: oklch(.47 .08 205);
+  --green: oklch(.46 .1 148);
+  --orange: oklch(.5 .13 48);
+}
+
+:root { --radius: 6px; --header: 60px; --mono: "Atkinson Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; }
+:root.ready { transition: --h .4s ease-out, --c .4s ease-out; }
+
+*, *::before, *::after { box-sizing: border-box; }
+* { margin: 0; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
+
+body { background: var(--page); color: var(--text); font: 400 16px/1.55 "Atkinson", system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
+button, input, textarea { font: inherit; color: inherit; letter-spacing: inherit; }
+button { cursor: pointer; background: none; border: 0; padding: 0; text-align: inherit; }
+ul, ol { list-style: none; padding: 0; }
+fieldset { border: 0; padding: 0; min-width: 0; }
+legend { padding: 0; }
+[hidden] { display: none !important; }
+/* Ligatures would draw -> and |> as other glyphs, and here the exact characters matter. */
+code, pre, textarea, .code { font-family: var(--mono); font-variant-ligatures: none; }
+
+h1, h2, h3, h4 { line-height: 1.3; font-weight: 650; text-wrap: balance; }
+h2 { font-size: 24px; }
+h3 { font-size: 17px; }
+h4 { font-size: 16px; }
+
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+h2:focus-visible { outline: none; }
+::selection { background: color-mix(in oklch, var(--accent) 35%, transparent); }
+
+.skip-link { position: fixed; top: 8px; left: 8px; z-index: 40; padding: 10px 14px; background: var(--text); color: var(--page); border-radius: var(--radius); transform: translateY(-200%); }
+.skip-link:focus { transform: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after, :root.ready { transition: none !important; animation: none !important; }
+}

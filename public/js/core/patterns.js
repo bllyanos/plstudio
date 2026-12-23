@@ -1,0 +1,151 @@
+/**
+ * Patterns, apart from how they are written: the versions of a function become one function
+ * that looks at its arguments, and a set of patterns can be asked what it leaves out.
+ */
+
+/** The versions inside a function or handler, or null if it has one body for everything. */
+export const versionsOf = (node) => (node?.body?.[0]?.type === 'Versions' ? node.body[0].arms : null);
+
+const WILD = Object.freeze({ type: 'PWild' });
+const takes = (node) => node.params.filter((p) => p.name !== 'self');
+const isFunction = (node) => node.type === 'Fn' || node.type === 'Handler';
+const same = (a, b) => a.type === b.type && a.name === b.name && a.params.length === b.params.length && takes(a).length === takes(b).length;
+
+/**
+ * Joins neighbours with the same name and number of parameters. A line without a body comes
+ * first and holds the types. `fail(message, loc)` throws.
+ */
+export function joinVersions(nodes, fail, { counts = true, empty = false } = {}) {
+  const out = [];
+  for (let i = 0; i < nodes.length;) {
+    const group = [nodes[i++]];
+    if (isFunction(group[0])) while (i < nodes.length && isFunction(nodes[i]) && same(group[0], nodes[i])) group.push(nodes[i++]);
+    out.push(isFunction(group[0]) ? join(group, fail, empty) : group[0]);
+  }
+  out.filter(isFunction).forEach((node, i, all) => {
+    const before = all.slice(0, i).find((other) => other.name === node.name);
+    if (before && same(before, node)) fail(`the versions of \`${node.name}\` have to stand together`, node.loc);
+    if (before && !counts) fail(`every version of \`${node.name}\` takes the same number of values`, node.loc);
+  });
+  return out;
+}
+
+function join(group, fail, empty) {
+  const [first] = group;
+  const { name } = first;
+  const head = first.body ? null : first;
+  const versions = head ? group.slice(1) : group;
+  if (!versions.length && empty) return { ...head, body: [] };
+  if (!versions.length) fail(`\`${name}\` only has a line with its types. Give it a body, or put its versions below`, head.loc);
+  const { when, ...only } = first;
+  if (!head && versions.length === 1 && !when && first.params.every((p) => !p.pattern)) return only;
+  for (const v of versions) {
+    if (!v.body) fail(`the line with the types of \`${name}\` goes above its first version`, v.loc);
+    if (v.ret || v.typeParams || v.params.some((p) => p.ann || p.default)) fail(`${head ? `\`${name}\` has its types in the line above, so its versions only have patterns` : `\`${name}\` ${versions.length > 1 ? 'has several versions' : 'has a pattern'}, so its types go in a line of their own above`}`, v.loc);
+    if (head ? (v.vis && v.vis !== head.vis) || (v.async && !head.async) : v.vis !== first.vis || v.async !== first.async) fail(`every version of \`${name}\` has to start the same way`, v.loc);
+  }
+  const params = first.params.map((p, i) => {
+    if (p.name === 'self' || head) return p;
+    const names = new Set(versions.map((v) => v.params[i].name).filter((n) => n && n !== '_'));
+    // Nobody can write this name, so it only shows up in messages.
+    return { name: names.size === 1 ? [...names][0] : `argument ${takes(first).indexOf(p) + 1}`, ann: null };
+  });
+  const arms = versions.map((v) => ({
+    patterns: takes(v).map((p) => p.pattern ?? (p.name === '_' ? { type: 'PWild', loc: p.loc } : { type: 'PBind', name: p.name, loc: p.loc })),
+    when: v.when ?? null, body: v.body, loc: v.loc,
+  }));
+  for (const arm of arms) namedOnce(arm.patterns, fail);
+  return { ...(head ?? only), params, body: [{ type: 'Versions', name, arms, loc: first.loc }] };
+}
+
+/** Every name a pattern gives to a part of the value. */
+export const patternNames = (p) => (p.type === 'PBind' ? [p.name] : partsOf(p).flatMap(patternNames));
+
+/** The patterns inside a pattern. Fields are in `fields` while they still have their names, and in `args` once they are in order. */
+const partsOf = (p) => [...(p.args ?? []), ...(p.fields ?? []).map((f) => f.pattern), ...(p.items ?? []), ...(p.rest ? [p.rest] : [])];
+
+/** The same pattern with every part inside it, and then itself, replaced by what `change` makes of it. */
+export function mapPattern(p, change) {
+  const into = (x) => mapPattern(x, change);
+  return change({
+    ...p, ...(p.args && { args: p.args.map(into) }), ...(p.items && { items: p.items.map(into) }), ...(p.rest && { rest: into(p.rest) }),
+    ...(p.fields && { fields: p.fields.map((f) => ({ ...f, pattern: into(f.pattern) })) }),
+  });
+}
+
+/** Fails if a name stands for two parts. `(x, x)` looks like a test for equal parts, and would not be one. */
+export function namedOnce(patterns, fail) {
+  const seen = new Set();
+  const walk = (p) => {
+    if (p.type === 'PBind') { if (seen.has(p.name)) fail(`\`${p.name}\` stands for two parts of this pattern. Give them different names, and compare those`, p.loc); seen.add(p.name); }
+    partsOf(p).forEach(walk);
+  };
+  patterns.forEach(walk);
+}
+
+// ---- coverage -------------------------------------------------------------
+const literalKey = (value) => (typeof value === 'string' ? JSON.stringify(value) : value?.k === 'char' ? `'${value.v}'` : String(value?.k === 'float' ? value.v : value));
+
+/** What the outside of a pattern asks for, and the patterns inside. Null if anything fits. */
+function outside(p) {
+  switch (p.type) {
+    case 'PLiteral': return { key: literalKey(p.value), parts: [] };
+    case 'PCtor': return { key: p.name, parts: p.args };
+    case 'PTuple': return { key: 'tuple', parts: p.items };
+    case 'PList':
+      if (p.items.length) return { key: 'item', parts: [p.items[0], { ...p, items: p.items.slice(1) }] };
+      return p.rest ? outside(p.rest) : { key: 'empty', parts: [] };
+    default: return null;
+  }
+}
+
+/** The pattern for one shape of a value. */
+function inside(key, parts) {
+  if (key === 'empty') return { type: 'PList', items: [], rest: null };
+  if (key === 'item') return parts[1].type === 'PList' ? { ...parts[1], items: [parts[0], ...parts[1].items] } : { type: 'PList', items: [parts[0]], rest: parts[1] };
+  if (key === 'tuple') return { type: 'PTuple', items: parts };
+  if (key === 'true' || key === 'false' || key === 'null') return { type: 'PLiteral', value: { true: true, false: false, null: null }[key] };
+  return { type: 'PCtor', name: key, args: parts.every((p) => p.type === 'PWild') ? [] : parts };
+}
+
+/** What a row still has to match once its first value is known to have this shape. */
+function narrowed(row, { key, types }) {
+  const own = outside(row[0]);
+  if (own && own.key !== key) return null;
+  return [...types.map((_, i) => own?.parts[i] ?? WILD), ...row.slice(1)];
+}
+const narrow = (rows, shape) => rows.map((r) => narrowed(r, shape)).filter(Boolean);
+const open = (rows) => rows.filter((r) => !outside(r[0])).map((r) => r.slice(1));
+const heads = (rows) => rows.map((r) => outside(r[0])).filter(Boolean);
+
+/**
+ * Examples of values that no row matches. A row has one pattern per value. `shapes(type, heads)`
+ * lists every shape a value of that type can have as `{ key, types }`, or gives null if there is no end to them or
+ * no pattern in `heads` asks for one.
+ */
+export function uncovered(rows, types, shapes, limit = 4) {
+  if (!types.length) return rows.length ? [] : [[]];
+  const [type, ...rest] = types;
+  const found = heads(rows);
+  const all = shapes(type, found);
+  if (!all) return uncovered(open(rows), rest, shapes, limit).map((left) => [WILD, ...left]);
+  const out = [];
+  for (const shape of all) {
+    if (out.length >= limit) break;
+    const n = shape.types.length;
+    for (const left of uncovered(narrow(rows, shape), [...shape.types, ...rest], shapes, limit - out.length)) out.push([inside(shape.key, left.slice(0, n)), ...left.slice(n)]);
+  }
+  return out;
+}
+
+/** Whether anything is left for `row` after all the rows above it. */
+export function reachable(rows, row, types, shapes) {
+  if (!row.length) return !rows.length;
+  const [type, ...rest] = types;
+  const own = outside(row[0]);
+  const found = heads(own ? [row, ...rows] : rows);
+  const all = shapes(type, found);
+  const into = (shape) => reachable(narrow(rows, shape), narrowed(row, shape), [...shape.types, ...rest], shapes);
+  if (own) return into(all?.find((s) => s.key === own.key) ?? { key: own.key, types: own.parts.map(() => null) });
+  return all ? all.some(into) : reachable(open(rows), row.slice(1), rest, shapes);
+}

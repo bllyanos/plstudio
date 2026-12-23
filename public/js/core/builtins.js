@@ -1,0 +1,355 @@
+import { callsRegistries, constructStyle, hasChars, sizedTypes } from './lexer.js';
+import { leadsTo } from './nodes.js';
+import { PLError } from './errors.js';
+import { canonicalName } from './naming.js';
+import { applies } from './schema.js';
+import { Bytes, Char, Decimal, Float, INFINITY, characters, dict, equal, errorValue, float, format, inspect, isInt, isNumeric, isWhole, keyOf, parseDecimal, plainNumber, setOf, struct, toDecimal, tuple, typeName, variant } from './values.js';
+import { FILES } from './library.js';
+
+/**
+ * The standard library every generated language shares. Keys are canonical names
+ * (letters only), so forEach / for_each / for-each all resolve here. Functions take
+ * (interpreter, args, loc) and may be generators when they call back into user code.
+ *
+ * `t` is the signature as [parameters, result]. Lowercase names stand for any type, and
+ * null for a type the language cannot write down. The checker and the exported
+ * specification both read it. The arguments of a function that is `alike` are one type of number.
+ * `about` says what a function does, in the words of the export.
+ */
+const need = (ok, message, loc) => { if (!ok) throw new PLError(message, loc); };
+const listArg = (v, name, loc) => { need(Array.isArray(v), `${name} works on lists, not ${typeName(v)}`, loc); return v; };
+const mapArg = (v, name, loc) => { need(v?.k === 'map', `${name} works on maps, not ${typeName(v)}`, loc); return v; };
+const textArg = (v, name, loc) => { need(typeof v === 'string', `${name} works on text, not ${typeName(v)}`, loc); return v; };
+const setArg = (v, name, loc) => { need(v?.k === 'set', `${name} works on sets, not ${typeName(v)}`, loc); return v; };
+const numArg = (v, name, loc) => { need(isNumeric(v) || v instanceof Decimal, `${name} works on numbers, not ${typeName(v)}`, loc); return v; };
+const fileArg = (v, loc) => { need(v?.k === 'file', `this needs an open file, not ${typeName(v)}`, loc); need(!v.closed, `${v.path} is already closed`, loc); return v; };
+const isVariant = (v, name) => v?.k === 'variant' && v.name === name;
+const isFull = (v) => isVariant(v, 'Some') || isVariant(v, 'Ok');
+const fail = (v, loc) => { throw new PLError(`called unwrap on ${format(v, 'null', true)}`, loc); };
+/** Any number as a JS number, which may lose digits. */
+const near = (v) => (v instanceof Decimal ? Number(format(v)) : Number(plainNumber(v)));
+/** A whole number made from a decimal one. */
+const whole = (rt, x, loc) => { need(Number.isFinite(x), `${format(float(x))} has no whole number`, loc); return rt.fit(BigInt(Math.trunc(x)), loc); };
+
+/** Deterministic fake latency so runs are reproducible. */
+const latencyOf = (url) => 12 + ([...url].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % 40);
+
+const response = (url) => struct('Response', [['status', url.startsWith('/api/') ? 200 : 404], ['url', url], ['body', url.startsWith('/api/') ? 'healthy' : 'not found']]);
+
+const T = (name, ...args) => ({ name, args });
+const [A, B, K, V] = ['a', 'b', 'k', 'v'].map((n) => T(n));
+const INT = T('Int'), FLOAT = T('Float'), STRING = T('String'), BOOL = T('Bool'), UNIT = T('Unit'), FILE = T('File');
+const DECIMAL = T('Decimal'), CHAR = T('Char'), BYTES = T('Bytes');
+const List = (t) => T('List', t), Group = T('Set', A), Dict = T('Map', K, V), Fn = (...types) => T('Function', ...types);
+const Maybe = (t) => ({ maybe: t }), Fallible = (t) => ({ fallible: t });
+
+/** What a text is made of. */
+/** What bytes are counted in: U8 where the language has it. */
+export const byteType = (cfg) => (sizedTypes(cfg).includes('U8') ? T('U8') : INT);
+export const characterType = (cfg) => (cfg.textUnit === 'byte' ? byteType(cfg) : hasChars(cfg) ? CHAR : STRING);
+export const bytesOf = (cfg) => (cfg.bytesType === 'own' ? BYTES : List(byteType(cfg)));
+/** Every type of number that toFloat and toInt take. */
+const NUMBERS = (cfg) => ['Int', 'Float', ...sizedTypes(cfg), ...(cfg.decimals === 'builtin' ? ['Decimal'] : [])];
+/** Halves go up, as they do for Float. */
+const roundHalf = ({ n, scale }) => { const unit = 10n ** BigInt(scale); const x = n * 2n + unit; return x / (unit * 2n) - (x < 0n && x % (unit * 2n) !== 0n ? 1n : 0n); };
+
+export const BUILTINS = {
+  // ---- output and conversion
+  print: { group: 'Basics', name: 'print', about: 'Writes its arguments on one line, with spaces between them', min: 0, t: [[A], UNIT], many: true, fn: (rt, args) => rt.print(args.map((a) => format(a, rt.nil)).join(' ')) },
+  inspect: { group: 'Basics', name: 'inspect', about: 'Writes a value as it is made, maybe after a label, and gives it back', min: 1, max: 2, t: [[A, STRING], A], shown: () => [[A], A], fn: (rt, [v, label]) => {
+    const start = label === undefined ? '' : `${label}: `;
+    rt.print(start + inspect(v, { nil: rt.nil, braces: constructStyle(rt.cfg) === 'braces' }, [...start].length));
+    return v;
+  } },
+  str: { group: 'Basics', name: 'str', about: 'Any value as text', min: 1, max: 1, t: [[A], STRING], fn: (rt, [v]) => format(v, rt.nil) },
+  tostring: { min: 1, max: 1, t: [[A], STRING], fn: (rt, [v]) => format(v, rt.nil) },
+  typeof: { min: 1, max: 1, t: [[A], STRING], fn: (rt, [v]) => typeName(v) },
+  assert: { group: 'Basics', name: 'assert', about: 'Crashes if it is false', min: 1, max: 1, t: [[BOOL], UNIT], fn: (rt, [v], loc) => need(rt.bool(v, loc), 'assertion failed', loc) },
+  assertequal: { group: 'Basics', name: 'assertEqual', about: 'Crashes if the values differ', min: 2, max: 2, t: [[A, A], UNIT], fn: (rt, [got, want], loc) => need(equal(got, want, rt.how), `expected ${format(want, rt.nil, true)}, got ${format(got, rt.nil, true)}`, loc) },
+  panic: { group: 'Basics', name: 'panic', about: 'Crashes with a message', min: 1, max: 1, t: [[A], null], fn: (rt, [v], loc) => { throw new PLError(format(v, rt.nil), loc); } },
+
+  // ---- numbers
+  div: { group: 'Numbers', name: 'div', alike: true, about: 'Divides and drops the rest', min: 2, max: 2, only: ['division', 'float'], t: [[INT, INT], INT], fn: (rt, [a, b], loc) => {
+    need(isWhole(a) && isWhole(b), 'div needs two whole numbers', loc);
+    need(typeName(a) === typeName(b), rt.mixes(a, b), loc);
+    need(Number(plainNumber(b)) !== 0, 'division by zero', loc);
+    return isInt(a) ? rt.whole('/', a, b, loc) : rt.sized(a.type, rt.exact('/', BigInt(a.v), BigInt(b.v)), loc);
+  } },
+  tofloat: { group: 'Numbers', name: 'toFloat', about: 'The same number with a decimal point', min: 1, max: 1, t: [[INT], FLOAT], from: NUMBERS, fn: (rt, [n], loc) => float(near(numArg(n, 'toFloat', loc))) },
+  toint: { group: 'Numbers', name: 'toInt', about: 'Drops everything after the decimal point', min: 1, max: 1, t: [[FLOAT], INT], from: (cfg) => [...NUMBERS(cfg), ...(hasChars(cfg) ? ['Char'] : [])], fn: (rt, [x], loc) => (x instanceof Char ? x.v.codePointAt(0) : numArg(x, 'toInt', loc) instanceof Decimal ? rt.fit(x.n / 10n ** BigInt(x.scale), loc) : isWhole(x) ? plainNumber(x) : whole(rt, x.v, loc)) },
+  round: { group: 'Numbers', name: 'round', about: 'The nearest whole number', min: 1, max: 1, t: [[FLOAT], INT], from: (cfg) => (cfg.decimals === 'builtin' ? ['Decimal'] : []), fn: (rt, [x], loc) => (isInt(numArg(x, 'round', loc)) ? x : x instanceof Decimal ? rt.fit(BigInt(x.scale ? roundHalf(x) : x.n), loc) : whole(rt, Math.round(x.v), loc)) },
+  sqrt: { group: 'Numbers', name: 'sqrt', about: 'The square root', min: 1, max: 1, t: [[FLOAT], FLOAT], fn: (rt, [x], loc) => float(Math.sqrt(near(numArg(x, 'sqrt', loc)))) },
+  parseint: { group: 'Numbers', name: 'parseInt', about: 'The number a text spells, if it does', min: 1, max: 1, t: [[STRING], Maybe(INT)], fn: (rt, [s], loc) => { const ok = /^[+-]?\d+$/.test(textArg(s, 'parseInt', loc).trim()); return rt.optional(ok, ok ? rt.fit(BigInt(s.trim()), loc) : null); } },
+  abs: { group: 'Numbers', name: 'abs', about: 'A number without its sign', min: 1, max: 1, t: [[A], A], of: 'Num', fn: (rt, [n], loc) => (numArg(n, 'abs', loc) instanceof Float ? float(Math.abs(n.v)) : n instanceof Decimal ? new Decimal(n.n < 0n ? -n.n : n.n, n.scale) : plainNumber(n) >= 0 ? n : isInt(n) ? rt.whole('-', 0, n, loc) : rt.sized(n.type, -BigInt(n.v), loc)) },
+  min: { group: 'Numbers', name: 'min', alike: true, about: 'The smaller of two values', min: 2, max: 2, t: [[A, A], A], of: 'Ord', fn: (rt, [a, b], loc) => (rt.compare(a, b, loc) <= 0 ? a : b) },
+  max: { group: 'Numbers', name: 'max', alike: true, about: 'The larger of two values', min: 2, max: 2, t: [[A, A], A], of: 'Ord', fn: (rt, [a, b], loc) => (rt.compare(a, b, loc) >= 0 ? a : b) },
+  range: {
+    group: 'Lists', name: 'range', about: 'Whole numbers from the first up to, but without, the second', only: ['rangeSyntax', 'call'], min: 1, max: 2, t: [[INT, INT], List(INT)], fn: (rt, args, loc) => {
+      const [from, to] = args.length === 1 ? [0, args[0]] : args;
+      need(Number.isInteger(from) && Number.isInteger(to), 'range needs whole numbers', loc);
+      need(to - from <= 100_000, 'range is limited to 100,000 items here', loc);
+      return Array.from({ length: Math.max(0, to - from) }, (_, i) => from + i);
+    },
+  },
+
+  // ---- lists
+  length: { group: 'Lists', name: 'length', about: 'How many items there are. Also counts entries and characters', shown: () => [[List(A)], INT], min: 1, max: 1, t: [[A], INT], fn: (rt, [v], loc) => {
+    need(Array.isArray(v) || typeof v === 'string' || ['map', 'set', 'bytes'].includes(v?.k), `${typeName(v)} has no length`, loc);
+    return typeof v === 'string' ? characters(v, rt.cfg).length : v.entries?.size ?? v.data?.length ?? v.length;
+  } },
+  len: { min: 1, max: 1, t: [[A], INT], fn: (rt, args, loc) => BUILTINS.length.fn(rt, args, loc) },
+  isempty: { group: 'Lists', name: 'isEmpty', about: 'Whether there are no items, entries or characters', shown: () => [[List(A)], BOOL], min: 1, max: 1, t: [[A], BOOL], fn: (rt, args, loc) => BUILTINS.length.fn(rt, args, loc) === 0 },
+  enumerate: { min: 1, max: 1, group: 'Lists', name: 'enumerate', about: 'Pairs of a position and an item', t: [[List(A)], List(T('Tuple', INT, A))], fn: (rt, [xs], loc) => listArg(xs, 'enumerate', loc).map((x, i) => tuple([i, x])) },
+  map: { group: 'Lists', name: 'map', about: 'Applies a function to every item', min: 2, max: 2, t: [[List(A), Fn(A, B)], List(B)], fn: function* (rt, [xs, f], loc) { const out = []; for (const x of listArg(xs, 'map', loc)) out.push(yield* rt.call(f, [x], loc)); return out; } },
+  filter: { group: 'Lists', name: 'filter', about: 'Keeps the items for which the function is true', min: 2, max: 2, t: [[List(A), Fn(A, BOOL)], List(A)], fn: function* (rt, [xs, f], loc) { const out = []; for (const x of listArg(xs, 'filter', loc)) if (rt.bool(yield* rt.call(f, [x], loc), loc)) out.push(x); return out; } },
+  reduce: { group: 'Lists', name: 'reduce', about: 'Combines all items into one value, starting with the second argument', min: 3, max: 3, t: [[List(A), B, Fn(B, A, B)], B], fn: function* (rt, [xs, init, f], loc) { let acc = init; for (const x of listArg(xs, 'reduce', loc)) acc = yield* rt.call(f, [acc, x], loc); return acc; } },
+  foreach: { group: 'Lists', name: 'forEach', about: 'Calls a function for every item', min: 2, max: 2, t: [[List(A), Fn(A, null)], UNIT], fn: function* (rt, [xs, f], loc) { for (const x of listArg(xs, 'forEach', loc)) yield* rt.call(f, [x], loc); } },
+  sum: { group: 'Lists', name: 'sum', about: 'All items added up', min: 1, max: 1, t: [[List(A)], A], of: 'Num', fn: (rt, [xs], loc) => listArg(xs, 'sum', loc).reduce((a, b) => (a === null ? b : rt.arithmetic('+', a, b, loc)), null) ?? 0 },
+  sort: { group: 'Lists', name: 'sort', about: 'From small to large. Equal items keep their order', min: 1, max: 1, t: [[List(A)], List(A)], of: 'Ord', fn: (rt, [xs], loc) => [...listArg(xs, 'sort', loc)].sort((a, b) => rt.compare(a, b, loc)) },
+  sortby: { group: 'Lists', name: 'sortBy', about: 'Sorts by what the function returns for each item', min: 2, max: 2, t: [[List(A), Fn(A, B)], List(A)], fn: function* (rt, [xs, f], loc) { const keyed = []; for (const x of listArg(xs, 'sortBy', loc)) keyed.push([yield* rt.call(f, [x], loc), x]); return keyed.sort((a, b) => rt.compare(a[0], b[0], loc)).map(([, x]) => x); } },
+  reverse: { group: 'Lists', name: 'reverse', about: 'The other way round', min: 1, max: 1, t: [[List(A)], List(A)], fn: (rt, [xs], loc) => [...listArg(xs, 'reverse', loc)].reverse() },
+  append: { group: 'Lists', name: 'append', about: 'A new list with one more item', min: 2, max: 2, t: [[List(A), A], List(A)], fn: (rt, [xs, x], loc) => [...listArg(xs, 'append', loc), rt.own(x)] },
+  contains: { group: 'Lists', name: 'contains', about: 'Whether an item is in a list. Also finds a text in a text', shown: () => [[List(A), A], BOOL], min: 2, max: 2, t: [[A, B], BOOL], fn: (rt, [xs, x], loc) => { need(Array.isArray(xs) || typeof xs === 'string' || xs?.k === 'set', `cannot search in ${typeName(xs)}`, loc); return Array.isArray(xs) ? xs.some((y) => equal(x, y, rt.how)) : xs.k === 'set' ? xs.entries.has(keyOf(x, rt.how)) : xs.includes(x instanceof Char ? x.v : textArg(x, 'contains', loc)); } },
+
+  // ---- maps
+  dict: { group: 'Maps', name: 'dict', about: 'A map made from a list of pairs', min: 0, max: 1, t: [[List(T('Tuple', K, V))], Dict], fn: (rt, [pairs = []], loc) => dict(listArg(pairs, 'dict', loc).map((p) => { need(p?.k === 'tuple' && p.items.length === 2, `dict needs pairs of a key and a value, not ${typeName(p)}`, loc); return p.items; }), rt.how) },
+  get: { group: 'Maps', name: 'get', about: 'The value at a key, if there is one. Works on lists with a position', shown: () => [[Dict, K], Maybe(V)], min: 2, max: 2, t: [[A, B], Maybe(V)], fn: (rt, [xs, key], loc) => { const { found, value } = rt.element(xs, key, loc); return rt.optional(found, value); } },
+  put: { group: 'Maps', name: 'put', about: 'A new map with one entry added or replaced', min: 3, max: 3, t: [[Dict, K, V], Dict], fn: (rt, [m, key, value], loc) => ({ ...mapArg(m, 'put', loc), entries: new Map(m.entries).set(keyOf(key, rt.how), [key, rt.own(value)]) }) },
+  remove: { group: 'Maps', name: 'remove', about: (cfg) => `A new map without this key${cfg.sets === 'builtin' ? '. Also takes a value out of a set' : ''}`, shown: () => [[Dict, K], Dict], min: 2, max: 2, t: [[Dict, K], Dict], fn: (rt, [m, key], loc) => { need(m?.k === 'map' || m?.k === 'set', `remove works on maps${rt.cfg.sets === 'builtin' ? ' and sets' : ''}, not ${typeName(m)}`, loc); const entries = new Map(m.entries); entries.delete(keyOf(key, rt.how)); return { ...m, entries }; } },
+  haskey: { group: 'Maps', name: 'hasKey', about: 'Whether the key is there', min: 2, max: 2, t: [[Dict, K], BOOL], fn: (rt, [m, key], loc) => mapArg(m, 'hasKey', loc).entries.has(keyOf(key, rt.how)) },
+  keys: { group: 'Maps', name: 'keys', about: 'All keys, in the order they were added', min: 1, max: 1, t: [[Dict], List(K)], fn: (rt, [m], loc) => [...mapArg(m, 'keys', loc).entries.values()].map(([key]) => key) },
+  values: { group: 'Maps', name: 'values', about: 'All values, in the same order', min: 1, max: 1, t: [[Dict], List(V)], fn: (rt, [m], loc) => [...mapArg(m, 'values', loc).entries.values()].map(([, v]) => v) },
+
+  // ---- sets
+  set: { group: 'Sets', name: 'set', about: 'A set with every item of a list once', only: ['sets', 'builtin'], min: 0, max: 1, t: [[List(A)], Group], fn: (rt, [xs = []], loc) => setOf(listArg(xs, 'set', loc).map((x) => rt.own(x)), rt.how) },
+  add: { group: 'Sets', name: 'add', about: 'A new set with this value in it', only: ['sets', 'builtin'], min: 2, max: 2, t: [[Group, A], Group], fn: (rt, [s, x], loc) => setOf([...setArg(s, 'add', loc).entries.values(), rt.own(x)], rt.how) },
+  union: { group: 'Sets', name: 'union', about: 'What is in one of two sets or in both', only: ['sets', 'builtin'], min: 2, max: 2, t: [[Group, Group], Group], fn: (rt, [a, b], loc) => setOf([...setArg(a, 'union', loc).entries.values(), ...setArg(b, 'union', loc).entries.values()], rt.how) },
+  intersection: { group: 'Sets', name: 'intersection', about: 'What is in both sets', only: ['sets', 'builtin'], min: 2, max: 2, t: [[Group, Group], Group], fn: (rt, [a, b], loc) => { setArg(b, 'intersection', loc); return { k: 'set', entries: new Map([...setArg(a, 'intersection', loc).entries].filter(([key]) => b.entries.has(key))) }; } },
+  difference: { group: 'Sets', name: 'difference', about: 'What is in the first set and not in the second', only: ['sets', 'builtin'], min: 2, max: 2, t: [[Group, Group], Group], fn: (rt, [a, b], loc) => { setArg(b, 'difference', loc); return { k: 'set', entries: new Map([...setArg(a, 'difference', loc).entries].filter(([key]) => !b.entries.has(key))) }; } },
+  items: { group: 'Sets', name: 'items', about: 'All values of a set as a list, in the order they were added', only: ['sets', 'builtin'], min: 1, max: 1, t: [[Group], List(A)], fn: (rt, [s], loc) => [...setArg(s, 'items', loc).entries.values()] },
+
+  // ---- text
+  join: { group: 'Text', name: 'join', about: 'One text from a list, with a separator', min: 2, max: 2, t: [[List(A), STRING], STRING], fn: (rt, [xs, sep], loc) => listArg(xs, 'join', loc).map((x) => format(x, rt.nil)).join(textArg(sep, 'join', loc)) },
+  split: { group: 'Text', name: 'split', about: 'Cuts a text at every separator', min: 2, max: 2, t: [[STRING, STRING], List(STRING)], fn: (rt, [s, sep], loc) => { need(typeof s === 'string' && typeof sep === 'string', 'split needs two strings', loc); return s.split(sep); } },
+  trim: { group: 'Text', name: 'trim', about: 'Without spaces at both ends', min: 1, max: 1, t: [[STRING], STRING], fn: (rt, [s], loc) => textArg(s, 'trim', loc).trim() },
+  replace: { group: 'Text', name: 'replace', about: 'Replaces every occurrence', min: 3, max: 3, t: [[STRING, STRING, STRING], STRING], fn: (rt, [s, from, to], loc) => textArg(s, 'replace', loc).replaceAll(textArg(from, 'replace', loc), () => textArg(to, 'replace', loc)) },
+  startswith: { group: 'Text', name: 'startsWith', about: 'Whether a text begins with another', min: 2, max: 2, t: [[STRING, STRING], BOOL], fn: (rt, [s, start], loc) => textArg(s, 'startsWith', loc).startsWith(textArg(start, 'startsWith', loc)) },
+  upper: { group: 'Text', name: 'upper', about: 'In capital letters', min: 1, max: 1, t: [[STRING], STRING], fn: (rt, [s], loc) => textArg(s, 'upper', loc).toUpperCase() },
+  lower: { group: 'Text', name: 'lower', about: 'In small letters', min: 1, max: 1, t: [[STRING], STRING], fn: (rt, [s], loc) => textArg(s, 'lower', loc).toLowerCase() },
+
+  chars: { group: 'Text', name: 'chars', about: (cfg) => `The ${cfg.textUnit === 'byte' ? 'bytes' : 'characters'} of a text as a list`, min: 1, max: 1, t: (cfg) => [[STRING], List(characterType(cfg))], fn: (rt, [s], loc) => rt.characters(textArg(s, 'chars', loc)) },
+  char: { group: 'Text', name: 'char', about: 'The character with this code point', only: ['charType', 'char'], min: 1, max: 1, t: [[INT], CHAR], fn: (rt, [n], loc) => { need(isInt(n) && n >= 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff), `there is no character ${format(n)}`, loc); return new Char(String.fromCodePoint(Number(n))); } },
+  bytes: { group: 'Bytes', name: 'bytes', about: 'The bytes of a text in UTF-8', min: 1, max: 1, t: (cfg) => [[STRING], bytesOf(cfg)], fn: (rt, [s], loc) => { const data = [...new TextEncoder().encode(textArg(s, 'bytes', loc))]; return rt.cfg.bytesType === 'own' ? new Bytes(data) : rt.octets(data); } },
+  frombytes: {
+    group: 'Bytes', name: 'fromBytes', about: 'The text in some bytes. Crashes if they are no text', min: 1, max: 1, t: (cfg) => [[bytesOf(cfg)], STRING], fn: (rt, [b], loc) => {
+      const data = b instanceof Bytes ? b.data : listArg(b, 'fromBytes', loc);
+      need(data.every((n) => isWhole(n) && plainNumber(n) >= 0 && plainNumber(n) <= 255), 'a byte is a number from 0 to 255', loc);
+      try { return new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array(data.map((n) => Number(plainNumber(n))))); } catch { throw new PLError('these bytes are no text in UTF-8', loc); }
+    },
+  },
+
+  // ---- absence and errors
+  some: { min: 1, max: 1, fn: (rt, [v]) => variant('Some', v) },
+  ok: { min: 1, max: 1, fn: (rt, [v]) => variant('Ok', v) },
+  err: { min: 1, max: 1, fn: (rt, [v]) => variant('Err', v) },
+  error: { min: 1, max: 1, t: [[A], T('Error')], fn: (rt, [v]) => errorValue(v) },
+  issome: { group: 'Absence and errors', name: 'isSome', about: 'Whether there is a value', wants: 'Option', min: 1, max: 1, t: [[T('Option', A)], BOOL], fn: (rt, [v]) => isVariant(v, 'Some') },
+  isnone: { about: 'Whether there is no value', min: 1, max: 1, t: [[T('Option', A)], BOOL], fn: (rt, [v]) => isVariant(v, 'None') },
+  isok: { group: 'Absence and errors', name: 'isOk', about: 'Whether it worked', wants: 'Result', min: 1, max: 1, t: [[T('Result', A, B)], BOOL], fn: (rt, [v]) => isVariant(v, 'Ok') },
+  iserr: { about: 'Whether it failed', min: 1, max: 1, t: [[T('Result', A, B)], BOOL], fn: (rt, [v]) => isVariant(v, 'Err') },
+  unwrap: { group: 'Absence and errors', name: 'unwrap', about: 'The value inside. Crashes if there is none', wants: 'either', min: 1, max: 1, fn: (rt, [v], loc) => (isFull(v) ? v.args[0] : fail(v, loc)) },
+  unwrapor: { group: 'Absence and errors', name: 'unwrapOr', about: 'The value inside, or another one', wants: 'either', min: 2, max: 2, fn: (rt, [v, other], loc) => (isFull(v) ? v.args[0] : isVariant(v, 'None') || isVariant(v, 'Err') ? other : fail(v, loc)) },
+  unwraperr: { group: 'Absence and errors', name: 'unwrapErr', about: 'The error inside. Crashes if there is none', wants: 'Result', min: 1, max: 1, t: [[T('Result', A, B)], B], fn: (rt, [v], loc) => (isVariant(v, 'Err') ? v.args[0] : fail(v, loc)) },
+  maperr: { group: 'Absence and errors', name: 'mapErr', about: 'Turns the error into another kind of error', wants: 'Result', min: 2, max: 2, t: [[T('Result', A, B), Fn(B, V)], T('Result', A, V)], fn: function* (rt, [v, f], loc) { return isVariant(v, 'Err') ? variant('Err', yield* rt.call(f, [v.args[0]], loc)) : v; } },
+
+  okor: {
+    group: 'Absence and errors', name: 'okOr', about: (cfg) => `The value as Ok, or this error if ${cfg.nullSafety === 'option' ? 'it is None' : 'there is none'}`, wants: 'Result', min: 2, max: 2,
+    t: (cfg) => [[cfg.nullSafety === 'option' ? T('Option', A) : { ...A, nullable: cfg.nullSafety === 'nullable' }, B], T('Result', A, B)],
+    fn: (rt, [v, error], loc) => { need(rt.cfg.nullSafety !== 'option' || isVariant(v, 'Some') || isVariant(v, 'None'), `okOr works on an Option, not ${typeName(v)}`, loc); return v === null || isVariant(v, 'None') ? variant('Err', error) : variant('Ok', isVariant(v, 'Some') ? v.args[0] : v); },
+  },
+
+  // ---- tasks
+  sleep: { group: 'Tasks', name: 'sleep', about: 'Waits this many milliseconds, or forever with infinity', min: 1, max: 1, t: [[INT], UNIT], from: () => ['Infinity'], waits: true, fn: function* (rt, [ms], loc) {
+    const until = rt.timer(ms === INFINITY ? Infinity : Number(plainNumber(numArg(ms, 'sleep', loc))));
+    if (rt.cfg.concurrency === 'async_await') return until;
+    if (until.endless) yield* rt.sleepForever(loc);
+    yield* rt.wait(() => until.done, loc);
+  } },
+  infinity: { group: 'Tasks', name: 'infinity', about: 'A time that never ends, wherever a number of milliseconds goes', constant: { value: INFINITY, t: T('Infinity') } },
+  channel: { group: 'Tasks', name: 'Channel', about: 'A channel that holds this many values', shown: () => [[INT], T('Channel', A)], min: 0, max: 1, only: ['concurrency', 'csp_channels'], fn: (rt, [size = 0]) => ({ k: 'channel', size: Math.max(1, Number(plainNumber(size)) || 0), queue: [] }) },
+  alive: { group: 'Tasks', name: 'alive', about: 'Whether an actor still runs', shown: (cfg) => [[leadsTo(cfg, 'a')], BOOL], min: 1, max: 1, only: ['concurrency', 'actors'], fn: (rt, [who], loc) => !(rt.find(who, loc, 'alive works on')?.done ?? true) },
+  cast: { group: 'Tasks', name: 'cast', about: 'Sends a message, maybe after some milliseconds, and gives the address back', shown: (cfg) => [[leadsTo(cfg, 'a'), T('message')], leadsTo(cfg, 'a')], min: 2, max: 3, only: ['messageCalls', 'module'], fn: written },
+  call: { group: 'Tasks', name: 'call', about: 'Sends a message and waits for the reply, maybe only for some milliseconds', shown: (cfg) => [[leadsTo(cfg, 'a'), T('message')], T('reply')], min: 2, max: 3, only: ['messageCalls', 'module'], fn: written },
+  registered: {
+    group: 'Tasks', name: 'registered', about: 'The addresses in a registry', shown: (cfg) => [[callsRegistries(cfg) ? T('registry') : STRING], List(leadsTo(cfg, 'a'))], min: 1, max: 1, only: ['actorAddress', 'registry'], t: [[STRING], List(STRING)], fn: (rt, [which], loc) => {
+      const registry = callsRegistries(rt.cfg) ? which?.registry : which;
+      need(rt.registries.has(registry), callsRegistries(rt.cfg) ? `registered needs a registry, not ${format(which)}` : `there is no registry called \`${format(which)}\``, loc);
+      return [...rt.names.values()].filter((ref) => !ref.task.done && rt.registryOf(ref.address, loc) === registry).map((ref) => ref.address);
+    },
+  },
+
+  // ---- the world outside
+  httpget: {
+    group: 'Network', name: 'httpGet', about: 'Fetches a page', min: 1, max: 1, part: 'http', t: [[STRING], T('Response')], waits: true, fn: function* (rt, [url], loc) {
+      need(typeof url === 'string', 'httpGet needs a URL string', loc);
+      const pending = rt.timer(latencyOf(url), response(url));
+      if (rt.cfg.concurrency === 'async_await') return pending;
+      yield* rt.wait(() => pending.done, loc);
+      return pending.value;
+    },
+  },
+  open: { group: 'Files', name: 'open', about: 'Opens a file', min: 1, max: 1, part: 'files', t: [[STRING], Fallible(FILE)], fn: (rt, [path], loc) => { const found = Object.hasOwn(FILES, textArg(path, 'open', loc)); return rt.outcome(found ? null : `there is no file ${path}`, found && rt.open(path, FILES[path], loc), loc); } },
+  readall: { group: 'Files', name: 'readAll', about: 'Everything in an open file', min: 1, max: 1, part: 'files', t: [[FILE], STRING], fn: (rt, [file], loc) => fileArg(file, loc).content },
+  readline: { group: 'Files', name: 'readLine', about: 'The next line, if there is one', min: 1, max: 1, part: 'files', t: [[FILE], Maybe(STRING)], fn: (rt, [file], loc) => { const at = fileArg(file, loc).at ?? 0, lines = file.content.split('\n'); file.at = at + 1; return rt.optional(at < lines.length, lines[at]); } },
+  writeline: { group: 'Files', name: 'writeLine', about: 'Adds a line at the end', min: 2, max: 2, part: 'files', t: [[FILE, STRING], UNIT], fn: (rt, [file, line], loc) => { fileArg(file, loc).content += `\n${textArg(line, 'writeLine', loc)}`; } },
+  close: { group: 'Files', name: 'close', about: 'Closes a file', min: 1, max: 1, part: 'files', t: [[FILE], UNIT], fn: (rt, [file], loc) => rt.close(file, loc) },
+  free: {
+    group: 'Memory', name: 'free', about: 'Gives the memory of a value back', min: 1, max: 1, only: ['memory', 'manual'], t: [[A], UNIT], fn: (rt, [v], loc) => {
+      need(v?.k === 'struct', `only heap values can be freed, not ${typeName(v)}`, loc);
+      need(!v.freed, `double free: this ${v.type} was already released`, loc);
+      v.freed = true;
+      rt.freed++;
+    },
+  },
+};
+
+// ---- types that make a value of themselves
+const parsed = (rt, v, loc) => { const n = parseDecimal(v); need(n, `${JSON.stringify(v)} is no decimal number`, loc); return n; };
+BUILTINS.decimal = {
+  group: 'Numbers', name: 'Decimal', about: 'An exact decimal number from a text like "1.10", or from a whole number', only: ['decimals', 'builtin'], min: 1, max: 1, t: [[STRING], DECIMAL], from: (cfg) => ['String', 'Int', ...sizedTypes(cfg)],
+  fn: (rt, [v], loc) => { need(typeof v === 'string' || isWhole(v), `Decimal takes a text or a whole number, not ${typeName(v)}`, loc); return typeof v === 'string' ? parsed(rt, v, loc) : toDecimal(v); },
+};
+for (const type of sizedTypes({ intSizes: 'sized' })) {
+  BUILTINS[type.toLowerCase()] = {
+    ...(type === 'U8' && { group: 'Numbers', shown: () => [[INT], T('U8')] }), name: type, about: 'The same number in another size. Crashes if it does not fit. There is one for every size', only: ['intSizes', 'sized'], min: 1, max: 1, t: [[INT], T(type)], from: (cfg) => ['Int', ...sizedTypes(cfg)],
+    fn: (rt, [n], loc) => { need(isWhole(n), `${type} takes a whole number, not ${typeName(n)}`, loc); return rt.sized(type, plainNumber(n), loc, true); },
+  };
+}
+
+/** The same function with everything settled that depends on the language. */
+const settled = new WeakMap();
+function settle(b, cfg) {
+  if (![b.t, b.about, b.from].some((x) => typeof x === 'function')) return b;
+  if (!settled.has(cfg)) settled.set(cfg, new Map());
+  const known = settled.get(cfg);
+  if (!known.has(b)) known.set(b, { ...b, ...(typeof b.t === 'function' && { t: b.t(cfg) }), ...(typeof b.about === 'function' && { about: b.about(cfg) }), ...(b.from && { from: b.from(cfg) }) });
+  return known.get(b);
+}
+
+// ---- modules --------------------------------------------------------------
+const isText = (v) => typeof v === 'string', isKind = (k) => (v) => v?.k === k;
+/** A function that works on several kinds of value, kept to one of them. */
+const only = (key, what, test, ...t) => ({ key, what, test, t });
+const [aList, aMap, aSet, aText] = [['lists', Array.isArray], ['maps', isKind('map')], ['sets', isKind('set')], ['text', isText]];
+
+/** Where a function stands if the library is in modules: with those that work on the same thing. */
+const MODULES = {
+  io: { print: 'print', inspect: 'inspect' },
+  lists: {
+    length: only('length', ...aList, [List(A)], INT), isEmpty: only('isempty', ...aList, [List(A)], BOOL), get: only('get', ...aList, [List(A), INT], Maybe(A)), contains: only('contains', ...aList, [List(A), A], BOOL),
+    append: 'append', reverse: 'reverse', join: 'join', sum: 'sum', sort: 'sort', sortBy: 'sortby', map: 'map', filter: 'filter', reduce: 'reduce', forEach: 'foreach', enumerate: 'enumerate', range: 'range',
+  },
+  maps: {
+    from: 'dict', length: only('length', ...aMap, [Dict], INT), isEmpty: only('isempty', ...aMap, [Dict], BOOL), get: only('get', ...aMap, [Dict, K], Maybe(V)), remove: only('remove', ...aMap, [Dict, K], Dict),
+    put: 'put', hasKey: 'haskey', keys: 'keys', values: 'values',
+  },
+  sets: {
+    from: 'set', length: only('length', ...aSet, [Group], INT), isEmpty: only('isempty', ...aSet, [Group], BOOL), contains: only('contains', ...aSet, [Group, A], BOOL), remove: only('remove', ...aSet, [Group, A], Group),
+    add: 'add', union: 'union', intersection: 'intersection', difference: 'difference', items: 'items',
+  },
+  strings: {
+    from: 'str', length: only('length', ...aText, [STRING], INT), isEmpty: only('isempty', ...aText, [STRING], BOOL), contains: only('contains', ...aText, [STRING, STRING], BOOL),
+    startsWith: 'startswith', split: 'split', trim: 'trim', replace: 'replace', upper: 'upper', lower: 'lower', parseInt: 'parseint', chars: 'chars', char: 'char', bytes: 'bytes', fromBytes: 'frombytes',
+  },
+  bytes: { length: only('length', 'Bytes', isKind('bytes'), [BYTES], INT), isEmpty: only('isempty', 'Bytes', isKind('bytes'), [BYTES], BOOL) },
+  math: { toFloat: 'tofloat', toInt: 'toint', round: 'round', sqrt: 'sqrt', abs: 'abs', min: 'min', max: 'max', div: 'div' },
+  options: { isSome: 'issome', isNone: 'isnone', unwrap: only('unwrap', 'an Option', isOption, [T('Option', A)], A), unwrapOr: only('unwrapor', 'an Option', isOption, [T('Option', A), A], A), okOr: 'okor' },
+  results: { isOk: 'isok', isErr: 'iserr', unwrap: only('unwrap', 'a Result', isResult, [T('Result', A, B)], A), unwrapOr: only('unwrapor', 'a Result', isResult, [T('Result', A, B), A], A), unwrapErr: 'unwraperr', mapErr: 'maperr' },
+  files: { open: 'open', readAll: 'readall', readLine: 'readline', writeLine: 'writeline', close: 'close' },
+  http: { get: 'httpget' },
+  time: { sleep: 'sleep', infinity: 'infinity' },
+  actors: { cast: 'cast', call: 'call', alive: 'alive', registered: 'registered' },
+  assert: { isTrue: 'assert', equal: 'assertequal' },
+  memory: { free: 'free' },
+};
+function isOption(v) { return isVariant(v, 'Some') || isVariant(v, 'None'); }
+function isResult(v) { return isVariant(v, 'Ok') || isVariant(v, 'Err'); }
+
+/** The parser turns these into messages, so only a mistake gets here. */
+function written(rt, args, loc) { throw new PLError('write the address and the message where it is sent, as in `actors.cast(to, Message())`', loc); }
+
+/** What each kind of value counts, for the words of the export. */
+const COUNTS = { lists: 'items', maps: 'entries', sets: 'values', strings: 'characters', bytes: 'bytes' };
+const ABOUT = {
+  length: (m) => `How many ${COUNTS[m]} there are`, isempty: (m) => `Whether there are no ${COUNTS[m]}`,
+  get: (m) => (m === 'lists' ? 'The item at a position, if there is one' : 'The value at a key, if there is one'),
+  contains: (m) => (m === 'strings' ? 'Whether a text is part of another' : `Whether ${m === 'lists' ? 'an item is in a list' : 'a value is in a set'}`),
+  remove: (m) => (m === 'sets' ? 'A new set without this value' : 'A new map without this key'),
+};
+
+/** Whether functions of the language stand in modules. */
+export const inModules = (cfg) => cfg.stdlibNames === 'modules' && applies('stdlibNames', cfg);
+
+const HOMES = new Map();
+for (const [module, functions] of Object.entries(MODULES)) {
+  for (const [name, x] of Object.entries(functions)) {
+    const key = x.key ?? x;
+    HOMES.set(key, [...(HOMES.get(key) ?? []), { module, name }]);
+  }
+}
+HOMES.set('tostring', [{ module: 'strings', name: 'from' }]);
+HOMES.set('len', HOMES.get('length'));
+
+const made = new WeakMap();
+/** `strings.length`: what the function of a module is, by its canonical name. */
+function inModule(full, cfg) {
+  if (!inModules(cfg)) return null;
+  const [module, name] = full.split('.');
+  if (!Object.hasOwn(MODULES, module)) return null;
+  if ((module === 'sets' && cfg.sets !== 'builtin') || (module === 'bytes' && cfg.bytesType !== 'own')) return null;
+  if ((module === 'options' && name !== 'okor' && cfg.nullSafety !== 'option') || (module === 'results' && cfg.errors !== 'result')) return null;
+  const own = Object.keys(MODULES[module]).find((n) => n.toLowerCase() === name);
+  const x = own && MODULES[module][own];
+  const b = x && !(cfg.stdlib === 'small' && packageOf(x.key ?? x, cfg)) && builtin(x.key ?? x, cfg);
+  if (!b) return null;
+  if (!made.has(b)) made.set(b, new Map());
+  const known = made.get(b);
+  if (!known.has(full)) {
+    known.set(full, { ...b, key: x.key ?? x, name: `${module}.${own}`, ...(x.key && {
+      t: x.t, shown: null, ...(ABOUT[x.key] && { about: ABOUT[x.key](module) }),
+      fn: (rt, args, loc) => { need(x.test(args[0]), `${module}.${own} works on ${x.what}, not ${typeName(args[0])}`, loc); return b.fn(rt, args, loc); },
+    }) });
+  }
+  return known.get(full);
+}
+
+/** The modules of a design, each with the canonical names of its functions. */
+export const libraryModules = (cfg) => (inModules(cfg) ? Object.entries(MODULES)
+  .map(([module, functions]) => ({ module, names: Object.keys(functions).map((n) => `${module}.${n}`.toLowerCase()).filter((n) => inModule(n, cfg)) }))
+  .filter((m) => m.names.length) : []);
+
+/** Every module that has the function with this name, as { module, name }. `Add` is a message or a type, and never a function. */
+export const homesOf = (name, cfg) => (inModules(cfg) && !/^\p{Lu}/u.test(name) ? HOMES.get(canonicalName(name)) ?? [] : []).filter((x) => inModule(`${x.module}.${x.name}`.toLowerCase(), cfg));
+
+/** Whether functions of the language can only be called as such, and not as `value.name()`. */
+export const onlyFunctions = (cfg) => cfg.libraryCalls === 'function' && applies('libraryCalls', cfg);
+
+const KINDS = { List: 'lists', Map: 'maps', Set: 'sets', String: 'strings', Bytes: 'bytes', Option: 'options', Result: 'results', File: 'files' };
+/** What to write instead of `value.name()`, for a value of this type. */
+export function asFunction(name, type, cfg) {
+  if (!onlyFunctions(cfg) || !builtin(canonicalName(name), cfg)) return '';
+  const homes = homesOf(name, cfg);
+  const home = homes.find((h) => h.module === KINDS[type]) ?? homes[0];
+  return `. The functions of the library are no methods: write \`${home ? `${home.module}.` : ''}${name}(...)\``;
+}
+
+/** Looks a builtin up, honouring features that only exist in some languages. */
+export function builtin(canonical, cfg) {
+  if (canonical.includes('.')) return inModule(canonical, cfg);
+  const b = Object.hasOwn(BUILTINS, canonical) ? BUILTINS[canonical] : null;
+  if (!b) return null;
+  return !b.only || (cfg[b.only[0]] === b.only[1] && applies(b.only[0], cfg)) ? settle(b, cfg) : null;
+}
+
+/** The package a function comes from where the standard library is small. */
+export const packageOf = (canonical, cfg) => (cfg.stdlib === 'small' ? builtin(canonical, cfg)?.part ?? null : null);

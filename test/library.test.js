@@ -1,0 +1,83 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { fails, preset, prints } from './helpers.js';
+import { generateCode, run } from '../public/js/core/engine.js';
+import { samplesFor } from '../public/js/core/programs.js';
+import { PRESETS } from '../public/js/core/presets.js';
+import { applies } from '../public/js/core/schema.js';
+import { fixedRules, standardLibrary } from '../public/js/core/rules.js';
+
+const inModules = (id = 'aether', more = {}) => preset(id, { stdlibNames: 'modules', naming: 'snake', maps: 'braces', ...more });
+
+test('functions stand in modules', () => {
+  const cfg = inModules();
+  prints(cfg, 'io.print(lists.length([1, 2]), strings.length("abc"), maps.length({"a": 1}))', '2 3 1');
+  prints(cfg, '[2, 1] |> lists.sort |> lists.map(x => x * 2) |> io.print', '[2, 4]');
+  prints(cfg, 'io.print([2, 1].sort().length(), math.max(1, 2), Some(1).unwrap(), strings.from(1) + "x")', '2 2 1 1x');
+  prints(cfg, '[1, 2] |> lists.for_each(io.print)', '1', '2');
+  prints(cfg, 'fn print(x: Int) Int { x + 1 }\nio.print(print(1))'.replace(') Int {', ') -> Int {'), '2');
+});
+
+test('a name without its module says where it is', () => {
+  const cfg = inModules();
+  fails(cfg, 'print(1)', 'link', /`print` belongs to the module `io`: write `io\.print`/);
+  fails(cfg, 'io.print(length([1]))', 'link', /modules `lists`, `maps`.*`lists\.length`, for example/);
+  fails(cfg, 'io.shout(1)', 'link', /module `io` has no `shout`/);
+  fails(cfg, 'io.print(lists.length("abc"))', 'check', /`lists\.length` works on lists/);
+  fails(cfg, 'import lists', 'link', /always there/);
+  fails(inModules('pyra', { typing: 'dynamic' }), 'io.print(lists.length("abc"))', 'runtime', /lists\.length works on lists, not String/);
+  fails(preset('aether'), 'print(io.print(1))', 'check', /`io` is not defined/);
+});
+
+test('samples do the same with and without modules', () => {
+  for (const { config } of PRESETS) {
+    const cfg = { ...config, stdlibNames: 'modules' };
+    if (!applies('stdlibNames', cfg)) continue;
+    for (const { id } of samplesFor(cfg)) {
+      const [plain, moved] = [config, cfg].map((c) => run(generateCode(id, c), c));
+      assert.equal(moved.error?.message ?? null, plain.error?.message ?? null, `${cfg.name} ${id}\n${generateCode(id, cfg)}`);
+      assert.deepEqual(moved.output, plain.output, `${cfg.name} ${id}`);
+      assert.match(generateCode(id, cfg), /io\.print/);
+    }
+  }
+});
+
+test('the export lists the modules', () => {
+  const cfg = inModules();
+  const groups = standardLibrary(cfg);
+  assert.equal(groups[0].title, 'Without a module');
+  assert.ok(groups.find((g) => g.title === 'strings').rows.some((r) => r.text.startsWith('strings.starts_with(')));
+  assert.match(JSON.stringify(fixedRules(cfg)), /lists\.sort_by/);
+  assert.doesNotMatch(JSON.stringify(standardLibrary(preset('aether'))), /io\.print/);
+});
+
+test('functions of the library can be no methods', () => {
+  const cfg = inModules('aether', { libraryCalls: 'function' });
+  prints(cfg, '[2, 1] |> lists.sort |> lists.length |> io.print', '2');
+  fails(cfg, 'io.print([1].length())', 'check', /List<Int> has no method `length`\. The functions of the library are no methods: write `lists\.length\(\.\.\.\)`/);
+  fails(cfg, 'io.print(Ok(1).unwrap())', 'check', /write `results\.unwrap\(\.\.\.\)`/);
+  fails({ ...cfg, stdlibNames: 'global' }, 'print([1].length())', 'check', /write `length\(\.\.\.\)`/);
+  fails(inModules('pyra', { libraryCalls: 'function', typing: 'dynamic' }), 'items = [1]\nio.print(items.length())', 'runtime', /write `lists\.length\(\.\.\.\)`/);
+  prints(inModules(), 'io.print([1].length())', '1');
+});
+
+test('samples do the same without such methods', () => {
+  for (const { config } of PRESETS) {
+    for (const stdlibNames of ['global', 'modules']) {
+      const cfg = { ...config, stdlibNames, libraryCalls: 'function' };
+      if (!applies('libraryCalls', cfg)) continue;
+      for (const { id } of samplesFor(cfg)) {
+        const [plain, moved] = [config, cfg].map((c) => run(generateCode(id, c), c));
+        assert.equal(moved.error?.message ?? null, plain.error?.message ?? null, `${cfg.name} ${id}\n${generateCode(id, cfg)}`);
+        assert.deepEqual(moved.output, plain.output, `${cfg.name} ${id}`);
+      }
+    }
+  }
+});
+
+test('`?` counts for a whole step of a pipeline', () => {
+  const cfg = inModules('aether', { libraryCalls: 'function', division: 'int' });
+  const half = 'fn half(x: Int, by: Int) -> Result<Int, String> {\n  if x % by == 0 { Ok(x / by) } else { Err("odd " + strings.from(x)) }\n}\n';
+  const quarter = 'fn quarter(x: Int) -> Result<Int, String> {\n  y = x |> half(2)? |> half(2)?\n  Ok(y)\n}\n'.replace('y =', 'let y =');
+  prints(cfg, `${half}${quarter}io.print(quarter(8), quarter(6), quarter(3))`, 'Ok(2) Err("odd 3") Err("odd 3")');
+});
