@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { build, finishProgram } from '../public/js/core/nodes.js';
-import { printProgram } from '../public/js/core/printer.js';
+import { printFile } from '../public/js/core/printer.js';
 import { randomConfig } from '../public/js/core/presets.js';
 import { run } from '../public/js/core/engine.js';
 import { fails, preset, prints, seeded } from './helpers.js';
@@ -249,7 +249,7 @@ test('every way to write functions survives printing and parsing in every langua
         fn('put', [param('n', Int), param('items', Ints)], Ints, [N('List', { items: [id('n'), num(0)], rest: id('items') })], { vis: 'pub' }),
         ...(cfg.entryPoint === 'main' ? [fn('main', [], null, body(), { vis: 'plain' })] : body()),
       ], cfg);
-      const code = printProgram(program, cfg);
+      const code = printFile(program, cfg);
       const { error, output } = run(code, cfg);
       const context = `${error?.message} (line ${error?.line})\n${JSON.stringify(cfg)}\n${code}`;
       assert.equal(error, null, context);

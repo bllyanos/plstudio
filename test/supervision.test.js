@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { run } from '../public/js/core/engine.js';
 import { build, finishProgram } from '../public/js/core/nodes.js';
-import { printProgram } from '../public/js/core/printer.js';
+import { printFile } from '../public/js/core/printer.js';
 import { helpers } from '../public/js/core/programs.js';
 import { hasDownHandler } from '../public/js/core/lexer.js';
 import { configurations, fails, preset, prints } from './helpers.js';
@@ -208,7 +208,7 @@ test('every form of supervision survives printing and parsing in every language'
         print(call('alive', reach('first')), call('alive', reach('second')), call('alive', reach('third'))),
       ]),
     ].filter(Boolean), cfg);
-    const code = printProgram(program, cfg);
+    const code = printFile(program, cfg);
     const { error, output } = run(code, cfg);
     const context = () => `${error?.message} (line ${error?.line})\n${JSON.stringify(cfg)}\n${code}`;
     assert.equal(error, null, context());

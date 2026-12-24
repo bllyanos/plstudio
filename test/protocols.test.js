@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { configurations, fails, preset, prints } from './helpers.js';
 import { run } from '../public/js/core/engine.js';
-import { printProgram } from '../public/js/core/printer.js';
+import { printFile } from '../public/js/core/printer.js';
 import { build, finishProgram } from '../public/js/core/nodes.js';
 import { hasProtocols } from '../public/js/core/schema.js';
 
@@ -98,7 +98,7 @@ test('protocols are written, read and kept in every language that has them', () 
       ...(c.actorAddress === 'name' ? [spawn(call('Echo'), 'echo')] : [letb('echo', spawn(call('Echo'), filed ? addressIn(c, 'echoes', 'a') : null), leadsTo(c, 'Echo'))]),
       call('greet', id('echo')), call('sleep', num(5)),
     ].filter(Boolean), c);
-    const code = printProgram(program, c);
+    const code = printFile(program, c);
     const { error, output } = run(code, c);
     assert.equal(error, null, `${error?.message}\n${code}`);
     assert.deepEqual(output, ['hello'], code);

@@ -4,14 +4,14 @@ import { link, splitFiles } from './modules.js';
 import { check } from './checker.js';
 import { unusedNames } from './names.js';
 import { execute } from './interpreter.js';
-import { printProgram } from './printer.js';
+import { printFile } from './printer.js';
 import { buildProgram } from './programs.js';
 import { projectSource } from './project.js';
 import { countNodes } from './ast.js';
 import { PLError } from './errors.js';
 
 /** Sample source for a configuration. The project sample is several files in one text. */
-export const generateCode = (sampleId, cfg) => (sampleId === 'project' ? projectSource(cfg) : printProgram(buildProgram(sampleId, cfg), cfg));
+export const generateCode = (sampleId, cfg) => (sampleId === 'project' ? projectSource(cfg) : printFile(buildProgram(sampleId, cfg), cfg));
 
 /** Front end: tokens, tree, linked program and every problem that can be found without running. */
 export function compile(code, cfg) {

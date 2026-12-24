@@ -1403,7 +1403,7 @@ class Parser {
   /** `actors.cast(to, Message())`, which gives the address back. */
   throughModule(name, t, [target, ...more]) {
     const node = this.sending(name, t, target, more);
-    return name === 'cast' ? { ...node, gives: true } : node;
+    return { ...node, through: 'actors', ...(name === 'cast' && { gives: true }) };
   }
 
   /** `to |> actors.cast(Message())`: the address goes in first. Null if this is another step. */

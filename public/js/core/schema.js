@@ -26,7 +26,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   sharing: 'copy', scheduling: 'preempt', programEnd: 'wait',
   manifest: 'toml', registry: 'central', depStore: 'project', versioning: 'newest', lockfile: 'lock',
   toolchain: 'single', testing: 'blocks', testPlace: 'beside', formatter: 'canonical', editor: 'lsp', docComments: 'lines',
-  stdlib: 'large', stdlibNames: 'global', libraryCalls: 'value', ffi: 'extern', metaprogramming: 'none', evolution: 'edition',
+  stdlib: 'large', stdlibNames: 'global', stdlibImport: 'always', libraryCalls: 'value', ffi: 'extern', metaprogramming: 'none', evolution: 'edition',
 });
 
 const opt = (value, label, desc) => ({ value, label, desc });
@@ -41,6 +41,9 @@ export const hasProtocols = (c) => canPromise(c) && c.protocols === 'shape';
 const canShare = (c) => c.dataModel === 'adt' && hasTypes(c) && c.inference !== 'full';
 /** Functions that every type can have its own version of: a trait lists them, and an `impl` has them for one type. */
 export const hasTraits = (c) => canShare(c) && c.traits === 'impl';
+const canImportLibrary = (c) => c.stdlibNames === 'modules' && c.importStyle === 'qualified' && c.blocks !== 'sexpr';
+/** A file has to import the modules of the library that it uses. */
+export const importsLibrary = (c) => canImportLibrary(c) && c.stdlibImport === 'import';
 const canCallMessages = (c) => isServer(c) && c.messageSyntax === 'operator' && c.stdlibNames === 'modules' && c.blocks !== 'sexpr';
 /** Messages can also be sent with `actors.cast` and `actors.call`, which take the address first. */
 export const callsMessages = (c) => canCallMessages(c) && c.messageCalls === 'module';
@@ -997,7 +1000,13 @@ export const STEPS = [
       {
         key: 'stdlibNames', label: 'Where its functions stand', when: (c) => c.blocks !== 'sexpr', options: [
           opt('global', 'Everywhere, by their own name', 'print(x), map(list, f). Short, but every name is taken in every program. Python, PHP.'),
-          opt('modules', 'In modules that are always there', 'io.print(x), lists.map(list, f). Only what makes a value or crashes stands on its own. Elixir, Erlang.'),
+          opt('modules', 'In modules', 'io.print(x), lists.map(list, f). Only what makes a value or crashes stands on its own. Elixir, Erlang.'),
+        ],
+      },
+      {
+        key: 'stdlibImport', label: 'Using one of these modules', when: canImportLibrary, options: [
+          opt('always', 'They are always there', 'A small program starts with its first line. Where a name comes from is only known by heart. Elixir, Erlang.'),
+          opt('import', 'They are imported', 'import io at the top, like any other module. The first lines of a file say whether it touches files or the network. Go, Python, Gleam.'),
         ],
       },
       {

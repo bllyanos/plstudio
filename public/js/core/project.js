@@ -2,7 +2,7 @@ import { asText, build, finishProgram, importing } from './nodes.js';
 import { helpers } from './programs.js';
 import { functionVisibility } from './naming.js';
 import { commentPrefix } from './lexer.js';
-import { printProgram } from './printer.js';
+import { printFile } from './printer.js';
 import { fileMarker } from './modules.js';
 import { PROJECT, packageRef, solve } from './packages.js';
 
@@ -62,5 +62,5 @@ function projectFiles(cfg) {
 export function projectSource(cfg) {
   const files = projectFiles(cfg).map((f) => ({ path: f.path, program: finishProgram(f.body, cfg) }));
   const vis = functionVisibility({ body: files.flatMap((f) => f.program.body) });
-  return files.map((f) => `${commentPrefix(cfg)} ${fileMarker(f.path)}\n${printProgram(f.program, cfg, vis)}`).join('\n');
+  return files.map((f) => `${commentPrefix(cfg)} ${fileMarker(f.path)}\n${printFile(f.program, cfg, vis)}`).join('\n');
 }

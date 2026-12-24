@@ -81,3 +81,29 @@ test('`?` counts for a whole step of a pipeline', () => {
   const quarter = 'fn quarter(x: Int) -> Result<Int, String> {\n  y = x |> half(2)? |> half(2)?\n  Ok(y)\n}\n'.replace('y =', 'let y =');
   prints(cfg, `${half}${quarter}io.print(quarter(8), quarter(6), quarter(3))`, 'Ok(2) Err("odd 3") Err("odd 3")');
 });
+
+test('modules can ask to be imported', () => {
+  const cfg = inModules('aether', { stdlibImport: 'import', importStyle: 'qualified' });
+  prints(cfg, 'import io\nimport lists\nio.print(lists.length([1, 2]), Some(1))', '2 Some(1)');
+  fails(cfg, 'import io\nio.print(lists.length([1, 2]))', 'link', /`lists` is not imported here: add `import lists`/);
+  fails(cfg, 'print(1)', 'link', /write `io\.print`/);
+  prints(cfg, 'import io\nlet lists = 3\nio.print(lists)', '3');
+  assert.match(JSON.stringify(fixedRules(cfg)), /like `import io`/);
+  // An import of one file does not count for another.
+  const files = '// file: src/main.ae\nimport "./b"\nimport io\nio.print(b.f())\n// file: src/b.ae\npub fn f() -> Int { lists.length([1]) }\n';
+  fails(cfg, files.replaceAll('.ae', `.${cfg.ext}`), 'link', /`lists` is not imported here/);
+});
+
+test('samples import what they use', () => {
+  for (const { config } of PRESETS) {
+    const cfg = { ...config, stdlibNames: 'modules', importStyle: 'qualified', stdlibImport: 'import' };
+    if (!applies('stdlibImport', cfg)) continue;
+    for (const { id } of samplesFor(cfg)) {
+      const plain = { ...cfg, stdlibImport: 'always' };
+      const [before, now] = [plain, cfg].map((c) => run(generateCode(id, c), c));
+      assert.equal(now.error?.message ?? null, before.error?.message ?? null, `${cfg.name} ${id}\n${generateCode(id, cfg)}`);
+      assert.deepEqual(now.output, before.output, `${cfg.name} ${id}`);
+      assert.match(generateCode(id, cfg), /import "?io/);
+    }
+  }
+});

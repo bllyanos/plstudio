@@ -5,7 +5,7 @@ import { PLError } from './errors.js';
 import { builtin, homesOf, libraryModules, packageOf } from './builtins.js';
 import { PACKAGES } from './library.js';
 import { commentPrefix, tokenize } from './lexer.js';
-import { hasTraits } from './schema.js';
+import { hasTraits, importsLibrary } from './schema.js';
 import { PROJECT, PUBLISHED, REQUIRES, manifestFile, solve } from './packages.js';
 
 /**
@@ -132,7 +132,10 @@ export function link(files, cfg) {
         }
         if (node.type !== 'Import') continue;
         const native = nativePackage(node.ref, cfg);
-        if (!native && libraryModules(cfg).some((m) => m.module === node.ref)) fail(`\`${node.ref}\` is always there and needs no import`, node.loc);
+        if (!native && libraryModules(cfg).some((m) => m.module === node.ref)) {
+          if (importsLibrary(cfg)) { mod.imports.push({ node, file, library: node.ref }); continue; }
+          fail(`\`${node.ref}\` is always there and needs no import`, node.loc);
+        }
         if (native) { mod.imports.push({ node, file, native }); continue; }
         const looked = candidates(node, file.path, cfg, solution);
         const hit = looked.findIndex((c) => files.some((f) => baseOf(f) === c));
@@ -206,7 +209,10 @@ const LEAVE = new Set(['loc', 'ann', 'ret', 'params', 'fields', 'variants', 'pat
 /** Rewrites one file's trees so that every name says which module it comes from. */
 function rewriter(mod, file, order, cfg) {
   const names = new Map(); // what a bare name means here
-  const spaces = new Map(libraryModules(cfg).map(({ module }) => [module, { library: module }])); // module names usable as `users.nameOf`
+  const isHere = (module) => !importsLibrary(cfg) || mod.imports.some((i) => i.file === file && i.library === module);
+  /** Every module of the library that a file uses has to be imported there. */
+  const needs = (module, loc) => { if (!isHere(module)) fail(`\`${module}\` is not imported here: add \`import ${module}\``, loc); };
+  const spaces = new Map(libraryModules(cfg).filter(({ module }) => isHere(module)).map(({ module }) => [module, { library: module }])); // module names usable as `users.nameOf`
   const traits = hasTraits(cfg);
   /** The module of a trait that can be used here. Like a type, it goes by its own name. */
   const traitHome = (name, loc) => {
@@ -229,8 +235,8 @@ function rewriter(mod, file, order, cfg) {
     return target.unique.get(name);
   };
   const natives = new Set(); // functions that come from an imported package of the language itself
-  for (const { node, file: at, target, native } of mod.imports) {
-    if (at !== file) continue;
+  for (const { node, file: at, target, native, library } of mod.imports) {
+    if (at !== file || library) continue;
     if (target && libraryModules(cfg).some((m) => m.module === target.name)) fail(`\`${target.name}\` is a module of ${cfg.name} itself, so this file needs another name`, node.loc);
     if (native) {
       const known = (name) => PACKAGES[native].some((n) => canonicalName(n) === canonicalName(name));
@@ -267,7 +273,9 @@ function rewriter(mod, file, order, cfg) {
     if (node?.type !== 'Ident' || isLocal(scope, node.name)) return null;
     const home = traits && traitHome(node.name, node.loc);
     if (home) return { trait: node.name, lists: home.decls.get(node.name).lists };
-    return names.has(node.name) ? null : spaces.get(node.name);
+    if (names.has(node.name)) return null;
+    if (!spaces.has(node.name) && libraryModules(cfg).some((m) => m.module === node.name)) needs(node.name, node.loc);
+    return spaces.get(node.name);
   };
 
   const lookup = (name, loc) => {
@@ -290,6 +298,7 @@ function rewriter(mod, file, order, cfg) {
 
   function walk(node, scope) {
     if (!node || typeof node !== 'object' || node.k) return node;
+    if (node.through) needs(node.through, node.loc);
     switch (node.type) {
       case 'Import': case 'Module': case 'Test': return fail(`\`${node.type.toLowerCase()}\` only works at the top level of a file`, node.loc);
       case 'Ident': return isLocal(scope, node.name) ? node : { ...node, ...here, name: lookup(node.name, node.loc) };

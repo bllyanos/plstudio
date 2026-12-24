@@ -1,4 +1,4 @@
-import { callsMessages } from './schema.js';
+import { callsMessages, importsLibrary } from './schema.js';
 import { callsRegistries, armSeparator, commentPrefix, concatOp, concatSign, constructStyle, docPrefix, elseIfWord, errorWords, mutableKeyword, nullLiteral, recordWord, supervisorWords, templateMark, traitWord, usesArrows, variantWord } from './lexer.js';
 import { homesOf } from './builtins.js';
 import { convertName, fieldName, functionName, functionVisibility, visibilityModifier } from './naming.js';
@@ -15,6 +15,16 @@ const BLOCK_STATEMENTS = new Set(['Using', 'If', 'Guard', 'Match', 'Loop', 'ForI
  */
 export function printProgram(program, cfg, vis = functionVisibility(program)) {
   return cfg.blocks === 'sexpr' ? printSexpr(program, cfg, vis) : new Printer(vis, cfg).program(program);
+}
+
+/** A whole file: like `printProgram`, with the imports of the library that it needs. */
+export function printFile(program, cfg, vis = functionVisibility(program)) {
+  if (!importsLibrary(cfg)) return printProgram(program, cfg, vis);
+  const printer = new Printer(vis, cfg);
+  printer.program(program);
+  const imports = [...printer.used].sort().map((ref) => ({ type: 'Import', ref }));
+  const at = program.body.findLastIndex((n) => /^(Import|Module)$/.test(n.type)) + 1;
+  return printProgram({ ...program, body: program.body.toSpliced(at, 0, ...imports) }, cfg, vis);
 }
 
 /** A number the way it is written in source. Floats always show a decimal point. */
@@ -60,6 +70,7 @@ export const LEADS = new Set(['Ref', 'Pid', 'Address']);
 
 class Printer {
   constructor(vis, cfg) {
+    this.used = new Set(); // modules of the library that were named
     this.cfg = cfg;
     this.unit = cfg.blocks === 'indent' ? '    ' : '  ';
     this.vis = vis;
@@ -92,6 +103,7 @@ class Printer {
   known(node) {
     const homes = this.vis.has(node.name) ? [] : homesOf(node.name, this.cfg);
     const home = homes.find((x) => x.module === node.of) ?? homes[0];
+    if (home) this.used.add(home.module);
     return home ? `${home.module}.${this.local(home.name)}` : this.name(node.name);
   }
   local(n) { return convertName(n, this.cfg.naming); }
@@ -209,6 +221,7 @@ class Printer {
     const time = node.limit ?? node.delay;
     const more = time ? `, ${this.expr(time)}` : '';
     if (callsMessages(this.cfg)) {
+      this.used.add('actors');
       if (this.cfg.pipeOp !== 'enabled') return `actors.${word}(${target}, ${message}${more})`;
       const step = `${target} |> actors.${word}(${message}${more})`;
       return min > 0 ? `(${step})` : step;

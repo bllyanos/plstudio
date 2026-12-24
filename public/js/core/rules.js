@@ -1,4 +1,4 @@
-import { applies, callsMessages, checksMessages, hasPatterns, hasProtocols, hasTraits, hasTypes } from './schema.js';
+import { applies, callsMessages, checksMessages, hasPatterns, hasProtocols, hasTraits, hasTypes, importsLibrary } from './schema.js';
 import { callsRegistries, concatSign, constructStyle, declaresMessages, hasChars, hasRegistries, hasSupervisors, isServerLanguage, lambdaExample, listsTypes, recordWord, templateMark, traitWord, variantWord } from './lexer.js';
 import { BUILTINS, builtin, homesOf, inModules, libraryModules, onlyFunctions, packageOf } from './builtins.js';
 import { convertName } from './naming.js';
@@ -60,7 +60,7 @@ const RULES = [
     [() => true, 'Functions and types can be used before the line that declares them. Variables cannot.'],
     [(c) => applies('rebinding', c) && c.rebinding === 'shadow', 'A new binding counts until the end of its block. After that, the name means what it meant before.'],
     [(c) => applies('rebinding', c) && c.rebinding === 'block', 'A name can get a new value in the block it belongs to, also if it is a parameter. A block inside of that cannot use the name for something else.'],
-    [inModules, 'Functions of the library stand in modules that are always there, without an import. A module of the program cannot have the name of one, and a variable with such a name hides it.'],
+    [inModules, (c) => `Functions of the library stand in modules${importsLibrary(c) ? ', and a file imports those it uses, like `import io`. What makes a value or crashes, like `Some` and `panic`, needs no import, and neither do the types of the language' : ' that are always there, without an import'}. A module of the program cannot have the name of one, and a variable with such a name hides it.`],
     [(c) => inModules(c) && !onlyFunctions(c), 'A value finds the module of its type by itself: `value.length()`.'],
     [onlyFunctions, (c) => `Values have no methods from the library. A dot stands before a field${inModules(c) ? ', or after a module' : ''}.`],
     [(c) => c.pipeOp === 'enabled', '`|>` hands a value to the function after it, as the first argument: `x |> f(y)` is `f(x, y)`.'],
