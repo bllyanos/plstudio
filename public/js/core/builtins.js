@@ -3,7 +3,7 @@ import { leadsTo } from './nodes.js';
 import { PLError } from './errors.js';
 import { canonicalName } from './naming.js';
 import { applies, readsTypes } from './schema.js';
-import { Bytes, Char, Decimal, Float, INFINITY, characters, dict, equal, errorValue, float, format, inspect, isInt, isNumeric, isWhole, keyOf, parseDecimal, plainNumber, setOf, struct, toDecimal, tuple, typeName, variant } from './values.js';
+import { Bytes, Char, Decimal, Float, INFINITY, characters, deepCopy, dict, equal, errorValue, float, format, inspect, isInt, isNumeric, isWhole, keyOf, parseDecimal, plainNumber, setOf, struct, toDecimal, tuple, typeName, variant } from './values.js';
 import { writeJson } from './formats.js';
 
 /**
@@ -95,6 +95,16 @@ const ofBytes = (name, about, takes, gives, fn) => {
     },
   };
 };
+
+/** A function that works on a table which many actors have. */
+const ofTables = (name, about, takes, gives, fn) => ({
+  group: 'Tasks', name, about, only: ['sharedTables', 'module'], min: takes.length, max: takes.length, t: [takes, gives],
+  fn: (rt, args, loc) => {
+    if (takes.length) need(args[0]?.k === 'table', `this works on tables, not ${typeName(args[0])}`, loc);
+    if (takes[0]?.name === 'Table') need(!args[0].looks, 'a View can only be read', loc);
+    return fn(rt, args, loc);
+  },
+});
 
 export const BUILTINS = {
   // ---- output and conversion
@@ -288,6 +298,21 @@ export const BUILTINS = {
     return rt.outcome(null, out, loc);
   } },
 
+  // ---- tables. What goes in or out is a copy, so nobody changes it from elsewhere
+  tablenew: ofTables('tableNew', 'A new table without entries. All who have it see the same', [], T('Table', K, V), () => ({ k: 'table', entries: new Map() })),
+  tableview: ofTables('tableView', 'The same table, for somebody who only looks', [T('Table', K, V)], T('View', K, V), (rt, [t]) => ({ ...t, looks: true })),
+  tableget: ofTables('tableGet', 'The value at a key, if there is one', [T('View', K, V), K], Maybe(V), (rt, [t, key]) => { const found = t.entries.get(keyOf(key, rt.how)); return rt.optional(Boolean(found), deepCopy(found?.[1])); }),
+  tablehaskey: ofTables('tableHasKey', 'Whether the key is there', [T('View', K, V), K], BOOL, (rt, [t, key]) => t.entries.has(keyOf(key, rt.how))),
+  tablelength: ofTables('tableLength', 'How many entries there are', [T('View', K, V)], INT, (rt, [t]) => t.entries.size),
+  tableput: ofTables('tablePut', 'Adds an entry, or replaces its value', [T('Table', K, V), K, V], UNIT, (rt, [t, key, value]) => { t.entries.set(keyOf(key, rt.how), [deepCopy(key), deepCopy(value)]); }),
+  tableremove: ofTables('tableRemove', 'Takes an entry out, if it is there', [T('Table', K, V), K], UNIT, (rt, [t, key]) => { t.entries.delete(keyOf(key, rt.how)); }),
+  tableadd: ofTables('tableAdd', 'Adds to a number and gives the sum, in one step. A key that is not there counts as 0', [T('Table', K, V), K, V], V, (rt, [t, key, amount], loc) => {
+    const at = keyOf(key, rt.how);
+    const sum = t.entries.has(at) ? rt.arithmetic('+', t.entries.get(at)[1], amount, loc) : numArg(amount, 'tables.add', loc);
+    t.entries.set(at, [deepCopy(key), sum]);
+    return sum;
+  }),
+
   // ---- the world outside
   httpget: {
     group: 'Network', name: 'httpGet', about: 'Fetches a page', min: 1, max: 1, part: 'http', t: [[STRING], T('Response')], waits: true, fn: function* (rt, [url], loc) {
@@ -408,6 +433,7 @@ const MODULES = {
   system: { args: 'arguments', env: 'environment', exit: 'exitprogram' },
   actors: { cast: 'cast', call: 'call', alive: 'alive', as: 'addressas', registered: 'registered' },
   tasks: { async: 'taskasync', await: 'taskawait', map: 'taskmap' },
+  tables: { new: 'tablenew', view: 'tableview', get: 'tableget', hasKey: 'tablehaskey', length: 'tablelength', put: 'tableput', remove: 'tableremove', add: 'tableadd' },
   assert: { isTrue: 'assert', equal: 'assertequal' },
   memory: { free: 'free' },
 };

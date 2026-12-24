@@ -218,6 +218,8 @@ const SPECIMENS = {
   addressKind: (c) => (c.addressKind === 'as' ? [letb('guest', call('addressAs', id('who'), id('Guest')))] : [letb('same', bin('==', id('who'), id('guest')))]),
   tasks: (c) => (c.tasks === 'none' ? [letb('page', N('Ask', { target: id('loader'), message: call('Load') }))]
     : [letb('page', call('taskAsync', lambda([], call('load')))), letb('found', call('taskAwait', id('page')))]),
+  sharedTables: (c) => (c.sharedTables === 'none' ? [letb('rate', N('Ask', { target: id('rates'), message: call('Get', str('USD')) }))]
+    : [call('tablePut', id('rates'), str('USD'), num(16500)), letb('rate', call('tableGet', id('rates'), str('USD')))]),
   askTimeout: (c) => [letb('total', N('Ask', { target: id('counter'), message: call('Total'), ...(c.askTimeout === 'limit' && { limit: num(100) }) }))],
   askResult: (c, h) => { const { before, value } = h.answer('found', N('Ask', { target: id('counter'), message: call('Total') })); return [...before, letb('total', value)]; },
 

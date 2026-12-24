@@ -1,4 +1,4 @@
-import { applies, checksMessages, delegates, givesTasks, hasNotes, hasPatterns, hasProtocols, hasTraits, saysMessages, wholeSign } from './schema.js';
+import { applies, checksMessages, delegates, givesTasks, sharesTables, hasNotes, hasPatterns, hasProtocols, hasTraits, saysMessages, wholeSign } from './schema.js';
 import { canonicalName } from './naming.js';
 import { Float } from './values.js';
 
@@ -203,7 +203,7 @@ export function keywordsFor(cfg) {
 export const builtinTypes = (cfg) => new Set([
   'Int', 'Float', 'String', 'Bool', 'Unit', 'Any', 'List', 'Tuple', 'Option', 'Result', 'Error', 'Future',
   'Channel', 'Pid', 'Ref', 'Address', 'Response', 'Map', 'File', 'Some', 'Ok', 'Err',
-  ...sizedTypes(cfg), ...(cfg.decimals === 'builtin' ? ['Decimal'] : []), ...(hasChars(cfg) ? ['Char'] : []), ...(cfg.bytesType === 'own' ? ['Bytes'] : []), ...(cfg.sets === 'builtin' ? ['Set'] : []), ...(givesTasks(cfg) ? ['Task'] : []),
+  ...sizedTypes(cfg), ...(cfg.decimals === 'builtin' ? ['Decimal'] : []), ...(hasChars(cfg) ? ['Char'] : []), ...(cfg.bytesType === 'own' ? ['Bytes'] : []), ...(cfg.sets === 'builtin' ? ['Set'] : []), ...(givesTasks(cfg) ? ['Task'] : []), ...(sharesTables(cfg) ? ['Table', 'View'] : []),
 ]);
 
 const DECLARES_TYPE = new Set(['struct', 'class', 'trait', 'interface', 'type', 'enum', 'alias', 'newtype', 'annotation', 'actor', 'server', 'supervisor', 'protocol', 'extends', 'implements', 'impl', 'defstruct', 'defclass', 'deftrait', 'definterface', 'deftype']);

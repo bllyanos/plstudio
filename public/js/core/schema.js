@@ -21,7 +21,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   moduleUnit: 'file', importStyle: 'qualified', resolution: 'relative', cycles: 'forbid', entryPoint: 'main',
   memory: 'gc', cleanup: 'defer', errors: 'result', unusedResult: 'error',
   concurrency: 'async_await', awaitStyle: 'prefix', channelOps: 'arrow',
-  actorForm: 'server', handlers: 'split', protocol: 'checked', protocols: 'none', messageSyntax: 'operator', messageTypes: 'fixed', delegation: 'none', messageWords: 'none', emptyMessage: 'parens', messageCalls: 'none', tasks: 'none', addressKind: 'none', actorAddress: 'ref', actorState: 'next', replyStyle: 'value', addressForm: 'call', mailbox: 'unbounded', onCrash: 'supervisor', superviseStyle: 'otp',
+  actorForm: 'server', handlers: 'split', protocol: 'checked', protocols: 'none', messageSyntax: 'operator', messageTypes: 'fixed', delegation: 'none', messageWords: 'none', emptyMessage: 'parens', messageCalls: 'none', tasks: 'none', sharedTables: 'none', addressKind: 'none', actorAddress: 'ref', actorState: 'next', replyStyle: 'value', addressForm: 'call', mailbox: 'unbounded', onCrash: 'supervisor', superviseStyle: 'otp',
   monitoring: 'both', downStyle: 'message', askResult: 'crash', askTimeout: 'limit', lostMessage: 'drop', unknownMessage: 'crash',
   sharing: 'copy', scheduling: 'preempt', programEnd: 'wait',
   manifest: 'toml', registry: 'central', depStore: 'project', versioning: 'newest', lockfile: 'lock',
@@ -75,6 +75,8 @@ export const asksKind = (c) => canAskKind(c) && c.addressKind === 'as';
 const canHaveTasks = (c) => isServer(c) && c.stdlibNames === 'modules';
 /** `tasks.async` runs a function in an actor of its own, and `tasks.await` waits for its value. */
 export const givesTasks = (c) => canHaveTasks(c) && c.tasks === 'module';
+/** `tables.get` looks something up that a server wrote, without asking it. */
+export const sharesTables = (c) => canHaveTasks(c) && c.sharedTables === 'module';
 /** Tasks that run side by side and pass values to each other. */
 const hasTasks = (c) => isActors(c) || c.concurrency === 'csp_channels';
 const isMonitored = (c) => isActors(c) && c.monitoring !== 'none';
@@ -982,6 +984,12 @@ export const STEPS = [
         key: 'tasks', group: 'Running tasks', label: 'Work that gives a value back', when: canHaveTasks, options: [
           opt('none', 'Only through messages', 'Whoever needs the value starts a server and calls it, or is sent a message.'),
           opt('module', 'tasks.async, tasks.await', 'A function runs in an actor of its own, and whoever started it waits for what comes out. Elixir Task.'),
+        ],
+      },
+      {
+        key: 'sharedTables', group: 'Running tasks', label: 'Values that many actors look up', when: canHaveTasks, options: [
+          opt('none', 'Ask who has them', 'One server has the values and answers one question after the other. Nothing is ever shared.'),
+          opt('module', 'tables.get, tables.put', 'A table stands outside of all actors, and those who have it look at the same time. A View of it can only be read. ETS in Erlang and Elixir.'),
         ],
       },
       {

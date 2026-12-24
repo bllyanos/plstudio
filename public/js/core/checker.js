@@ -1,5 +1,5 @@
 import { leadsTo } from './nodes.js';
-import { givesTasks, applies, checksMessages, hasNotes, hasTraits, hasTypes, readsTypes } from './schema.js';
+import { givesTasks, sharesTables, applies, checksMessages, hasNotes, hasTraits, hasTypes, readsTypes } from './schema.js';
 import { canonicalName, convertName } from './naming.js';
 import { PLError, foreignWordHint } from './errors.js';
 import { asFunction, builtin, byteType, characterType, onlyFunctions } from './builtins.js';
@@ -112,7 +112,7 @@ class Checker {
     this.moves = movesData(cfg);
     this.byField = marksFields(cfg);
     this.numbers = new Set(['Int', 'Float', ...sizedTypes(cfg), ...(cfg.decimals === 'builtin' ? ['Decimal'] : [])]);
-    this.builtIn = { ...BUILT_IN_TYPES, ...Object.fromEntries([...this.numbers].map((n) => [n, 0])), ...(hasChars(cfg) && { Char: 0 }), ...(cfg.bytesType === 'own' && { Bytes: 0 }), ...(cfg.sets === 'builtin' && { Set: 1 }), ...(givesTasks(cfg) && { Task: 1 }) };
+    this.builtIn = { ...BUILT_IN_TYPES, ...Object.fromEntries([...this.numbers].map((n) => [n, 0])), ...(hasChars(cfg) && { Char: 0 }), ...(cfg.bytesType === 'own' && { Bytes: 0 }), ...(cfg.sets === 'builtin' && { Set: 1 }), ...(givesTasks(cfg) && { Task: 1 }), ...(sharesTables(cfg) && { Table: 2, View: 2 }) };
     this.clashes = new WeakMap(); // branches that give different types
     this.annotations = new Map(hasNotes(cfg) ? Object.entries(LIBRARY_NOTES) : []);
     this.reads = readsTypes(cfg);
@@ -276,7 +276,7 @@ class Checker {
     if (got.name === 'Null') return this.cfg.nullSafety === 'classic_null' || Boolean(want.nullable);
     if (got.name === 'Int' && want.name !== 'Int' && this.numbers.has(want.name)) return got.lit || (!inside && this.cfg.numberMix === 'auto' && (want.name === 'Float' || want.name === 'Decimal'));
     if (want.name === 'String' && got.name === 'Address' && !this.calls) return !inside || this.cfg.mutability === 'pure_immutable';
-    const leading = (want.name === 'Pid' && got.name === 'Ref') || (want.name === 'Ref' && got.name === 'Address') || (this.calls && want.name === 'Address' && got.name === 'Ref');
+    const leading = (want.name === 'Pid' && got.name === 'Ref') || (want.name === 'Ref' && got.name === 'Address') || (this.calls && want.name === 'Address' && got.name === 'Ref') || this.looksAt(want, got);
     if (want.name !== got.name && !leading) {
       for (let t = got.name; t; t = this.types.get(t)?.parent) if (t === want.name || this.hasShape(want.name, t)) return true;
       if (this.traits.has(want.name)) return this.hasAbility(got, want.name);
@@ -284,6 +284,8 @@ class Checker {
     }
     if (!want.args?.length || !got.args?.length) return true;
     if (LEADS.has(want.name)) return !want.args[0] || !got.args[0] || (want.args[0].name === got.args[0].name || (this.promises.has(want.args[0].name) && !(inside && this.cfg.mutability !== 'pure_immutable') && !this.lacks(got.args[0].name, want.args[0].name)));
+    // Others look at the same table, so whoever writes to it has to know exactly what is in there.
+    if (want.name === 'Table' && this.builtIn.Table && !this.types.has('Table') && !got.args.every((a, i) => this.compatible(a, want.args[i], true))) return false;
     if (want.name === 'Function' && this.promises.size && want.args.length === got.args.length) return want.args.every((a, i, all) => (i < all.length - 1 ? this.compatible(got.args[i], a) : this.compatible(a, got.args[i])));
     return want.args.length === got.args.length && want.args.every((a, i) => this.compatible(a, got.args[i], true));
   }
@@ -357,11 +359,14 @@ class Checker {
     return (own.variants?.flatMap((v) => v.fields) ?? own.fields).every((f) => can(fill(f.ann, vars)));
   }
 
+  /** Whether this wants a View and gets the Table itself. */
+  looksAt(want, got) { return this.builtIn.View && want.name === 'View' && got.name === 'Table' && !this.types.has('View') && !this.types.has('Table'); }
+
   /** Finds out what the type variables in `want` stand for. The first use decides. */
   learn(want, got, vars) {
     if (!want || !got) return;
     if (vars.has(want.name)) { if (!vars.get(want.name) && got.name !== 'Null') vars.set(want.name, { ...settled(got), borrow: false, nullable: want.nullable ? false : got.nullable }); return; }
-    if (want.name === got.name && want.args?.length === got.args?.length) want.args?.forEach((a, i) => this.learn(a, got.args[i], vars));
+    if ((want.name === got.name || this.looksAt(want, got)) && want.args?.length === got.args?.length) want.args?.forEach((a, i) => this.learn(a, got.args[i], vars));
   }
 
   /** Infers an expression that has to fit `want`, which says what a lambda gets and what a list holds. */
@@ -1690,6 +1695,10 @@ class Checker {
       if (key !== 'min' && key !== 'max' && key !== 'div' && !this.fits(name, fill(rest[i], vars), got, args[i].loc ?? loc)) return null;
     }
     const [first] = types;
+    if (key === 'tableadd' && first?.args?.[1]) {
+      const sum = first.args[1];
+      if (this.generics.has(sum.name) ? !this.generics.get(sum.name).bounds.includes('Num') : !this.hasAbility(sum, 'Num')) return this.report(this.generics.has(sum.name) ? this.askFor(sum.name, 'Num', name) : `\`${name}\` needs values that can ${ABILITIES.Num.can}, not ${this.say(sum)}`, loc);
+    }
     if (spec.of) {
       const about = first?.name === 'List' ? first.args?.[0] : first;
       const able = types.slice(0, key === 'min' || key === 'max' ? 2 : 1).map((t) => (t?.name === 'List' ? t.args?.[0] : t));

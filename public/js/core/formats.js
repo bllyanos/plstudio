@@ -229,6 +229,7 @@ export function writeJson(rt, value, loc) {
     if (v === INFINITY) return no('infinity');
     if (Array.isArray(v)) return `[${v.map(write).join(',')}]`;
     switch (v.k) {
+      case 'table': return no('a table');
       case 'tuple': return `[${v.items.map(write).join(',')}]`;
       case 'set': return `[${[...v.entries.values()].map(write).join(',')}]`;
       case 'map': return object([...v.entries.values()].map(([k, x]) => [typeof k === 'string' ? k : format(k), write(x)]));
