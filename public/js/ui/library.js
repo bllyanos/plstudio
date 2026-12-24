@@ -29,6 +29,7 @@ function describeChange(revision, previous) {
   const parts = [];
   if (rev.config.name !== before.config.name) parts.push(`Renamed from ${before.config.name}`);
   if (rev.config.ext !== before.config.ext) parts.push(`Extension .${before.config.ext} → .${rev.config.ext}`);
+  if (rev.config.color !== before.config.color) parts.push(rev.config.color ? `Color ${rev.config.color}` : 'Color from the design');
   for (const f of CHOICE_FIELDS) if (rev.config[f.key] !== before.config[f.key]) parts.push(`${f.label}: ${labelOf(f.key, before.config)} → ${labelOf(f.key, rev.config)}`);
   for (const s of SAMPLES) if (rev.code[s.id] !== before.code[s.id]) parts.push(`${s.label} sample edited`);
   return parts.length > 3 ? `${parts.slice(0, 3).join('; ')}; and ${parts.length - 3} more` : parts.join('; ') || 'No visible change';

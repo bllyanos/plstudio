@@ -87,6 +87,7 @@ export const STEPS = [
     fields: [
       { key: 'name', kind: 'text', label: 'Language name', placeholder: 'Aether', maxLength: 32 },
       { key: 'ext', kind: 'text', label: 'File extension', placeholder: 'ae', maxLength: 8, prefix: '.' },
+      { key: 'color', kind: 'color', label: 'Color' },
       {
         key: 'paradigm', label: 'Primary paradigm', options: [
           opt('multi', 'Multi-Paradigm', 'Mix functional, procedural and object styles freely.'),
@@ -1155,6 +1156,8 @@ export function labelOf(key, cfg) {
 }
 
 export const cleanName = (v) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 32);
+/** A color of its own, like #64906c. Without one it follows from the design. */
+export const cleanColor = (v) => (/^#[0-9a-f]{6}$/i.test(v ?? '') ? v.toLowerCase() : '');
 export const cleanExt = (v) => String(v ?? '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8);
 
 /** What an option means in this design. Handing data over changes little where nothing can change. */
@@ -1171,6 +1174,7 @@ export function normalizeConfig(raw) {
   const out = {
     name: cleanName(src.name) || DEFAULT_CONFIG.name,
     ext: cleanExt(src.ext) || DEFAULT_CONFIG.ext,
+    ...(cleanColor(src.color) && { color: cleanColor(src.color) }),
   };
   for (const f of CHOICE_FIELDS) {
     out[f.key] = f.options.some((o) => o.value === src[f.key]) ? src[f.key] : DEFAULT_CONFIG[f.key];

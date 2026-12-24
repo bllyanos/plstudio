@@ -74,6 +74,14 @@ export function setOption(key, value) {
   return dropped;
 }
 
+/** An empty one goes back to the color that follows from the design. */
+export function setColor(color) {
+  if ((state.config.color ?? '') === color) return;
+  remember('color');
+  state.config = normalizeConfig({ ...state.config, color });
+  emit('config');
+}
+
 export function setIdentity(key, raw) {
   const value = key === 'name' ? cleanName(raw) || 'Untitled' : cleanExt(raw) || 'src';
   if (state.config[key] === value) return;

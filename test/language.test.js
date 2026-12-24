@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { run } from '../public/js/core/engine.js';
+import { tintOf } from '../public/js/core/identity.js';
+import { normalizeConfig } from '../public/js/core/schema.js';
 import { fails, preset, prints } from './helpers.js';
 
 const aether = preset('aether'), ferro = preset('ferro'), pyra = preset('pyra'), sema = preset('sema'), gopher = preset('gopher'), lambda = preset('lambda');
@@ -75,4 +77,14 @@ test('names from the host language do not leak in', () => {
     const { error } = run(`print(${name})`, { ...aether, typing: 'dynamic' });
     if (name !== 'toString') assert.match(error.message, /not defined/);
   }
+});
+
+test('a language can have a color of its own', () => {
+  assert.deepEqual(tintOf(aether), tintOf({ ...aether, name: 'Other' }), 'without one it follows from the design');
+  const sage = normalizeConfig({ ...aether, color: '#64906C' });
+  assert.equal(sage.color, '#64906c');
+  const { h, c } = tintOf(sage);
+  assert.ok(h > 140 && h < 160 && c > 0.05 && c < 0.09, `${h} ${c}`);
+  assert.ok(tintOf({ ...aether, color: '#808080' }).c < 0.01, 'also gray');
+  for (const color of ['', 'red', '#fff', '#64906c;x', 7, null]) assert.ok(!('color' in normalizeConfig({ ...aether, color })), String(color));
 });

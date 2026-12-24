@@ -1,12 +1,13 @@
 import { $, fill, h } from './dom.js';
 import { highlightLines } from './highlight.js';
 import { toast } from './toast.js';
+import { hexOf } from './tint.js';
 import { undoAction } from './topbar.js';
 import { STEPS, applies, fieldOf, inactiveReason, labelOf, remarkOn } from '../core/schema.js';
 import { insights, roadmap } from '../core/analysis.js';
 import { tokenize } from '../core/lexer.js';
 import { specimensFor } from '../core/specimens.js';
-import { getState, isNew, setIdentity, setOption, setPane, setStep, subscribe } from '../store.js';
+import { getState, isNew, setColor, setIdentity, setOption, setPane, setStep, subscribe } from '../store.js';
 
 /** Options whose label is itself a piece of syntax. */
 const CODE_LABELS = new Set(['comments', 'naming', 'varKeyword', 'assignOp', 'typeSyntax', 'fnKeyword', 'returnArrow', 'matchArrow', 'armGuard', 'listPattern', 'elseIf', 'conditional', 'rangeSyntax', 'indexed', 'awaitStyle', 'channelOps', 'addressForm', 'superviseStyle', 'concat', 'newWord', 'variants']);
@@ -14,7 +15,7 @@ const CODE_LABELS = new Set(['comments', 'naming', 'varKeyword', 'assignOp', 'ty
 const WORDED = new Set(['none', 'if_expr']);
 const LEVELS = { warn: 'Conflict', info: 'Trade-off', good: 'Works well' };
 const isLast = (step) => step === STEPS.length - 1;
-const valueOf = (field, config) => (field.key === 'ext' ? `.${config.ext}` : labelOf(field.key, config));
+const valueOf = (field, config) => ({ ext: `.${config.ext}`, color: config.color ?? 'From the design' })[field.key] ?? labelOf(field.key, config);
 
 function goTo(step) {
   setPane('wizard');
@@ -50,6 +51,19 @@ function textField(field) {
     onblur: () => { input.value = getState().config[field.key]; },
   });
   return h('div.field-text', { class: `field-${field.key}` }, h('label', { for: input.id }, field.label), h('div.text-input', null, field.prefix && h('span', null, field.prefix), input));
+}
+
+/** The language's own color. The picker starts at the one that follows from the design. */
+function colorField(field) {
+  const input = h('input', { id: `field-${field.key}`, type: 'color', oninput: () => { setColor(input.value); show(); } });
+  const reset = h('button.button.quiet', { type: 'button', title: 'Use the color that follows from the design', onclick: () => { setColor(''); show(); input.focus(); } }, 'Reset');
+  const show = () => {
+    const { config } = getState();
+    input.value = hexOf(config);
+    reset.hidden = !config.color;
+  };
+  show();
+  return h('div.field-text.field-color', null, h('label', { for: input.id }, field.label), h('div.color-input', null, input, reset));
 }
 
 const isCode = (field, option) => CODE_LABELS.has(field.key) && !WORDED.has(option.value);
@@ -152,7 +166,7 @@ function stepView(openExport) {
     const { step } = getState();
     const s = STEPS[step];
     fields = grouped(s.fields.filter((f) => f.options && !f.under).map((f) => ({ ...choiceField(f, s.fields.filter((d) => d.under?.[0] === f.key).map(subField)), group: f.group })));
-    const texts = s.fields.filter((f) => f.kind === 'text').map(textField);
+    const texts = s.fields.filter((f) => f.kind).map((f) => (f.kind === 'color' ? colorField : textField)(f));
     refresh();
     fill(root,
       h('header.step-head', null, h('h2', { tabIndex: -1 }, s.title), h('p', null, s.desc)),

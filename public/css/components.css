@@ -27,12 +27,14 @@
 
 /* ---- a step ---- */
 .step-head p { margin-top: 6px; color: var(--muted); }
-.text-fields { display: grid; grid-template-columns: minmax(0, 1fr) 140px; gap: 16px; margin-top: 24px; }
+.text-fields { display: grid; grid-template-columns: minmax(0, 1fr) 140px auto; gap: 16px; margin-top: 24px; }
 .field-text label { display: block; margin-bottom: 6px; font-weight: 600; }
 .text-input { display: flex; align-items: center; padding: 0 12px; border: 1px solid var(--control); border-radius: var(--radius); background: var(--page); }
 .text-input:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .text-input input { flex: 1; min-width: 0; min-height: 42px; border: 0; background: none; outline: none; }
 .field-ext .text-input { font-family: var(--mono); }
+.color-input { display: flex; align-items: center; gap: 4px; }
+.color-input input { width: 64px; height: 44px; padding: 5px; border: 1px solid var(--control); border-radius: var(--radius); background: var(--page); cursor: pointer; }
 
 .field { margin-top: 32px; }
 .group { margin-top: 48px; padding-top: 20px; border-top: 1px solid var(--edge); font-size: 21px; }
@@ -283,6 +285,7 @@
 @media (max-width: 640px) {
   .chip { flex-wrap: wrap; row-gap: 0; }
   .text-fields { grid-template-columns: minmax(0, 1fr) 110px; }
+  .field-color { grid-column: 1 / -1; }
   .summary dl { grid-template-columns: 1fr; }
   .tabs { gap: 18px; padding-inline: 16px; overflow-x: auto; scrollbar-width: none; }
   .tabs [role="tab"] { flex: none; }

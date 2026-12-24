@@ -40,7 +40,7 @@
   --control: oklch(.6 .015 260);
   --text: oklch(.27 .012 260);
   --muted: oklch(.46 .014 260);
-  --accent: oklch(.49 .1 var(--h));
+  --accent: oklch(.49 min(.1, var(--c)) var(--h));
   --on-accent: oklch(.99 .005 var(--h));
   --selected: oklch(.96 .014 var(--h));
   --bad: oklch(.51 .17 27);
