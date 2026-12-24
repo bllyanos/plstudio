@@ -7,7 +7,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   name: 'Aether', ext: 'ae',
   paradigm: 'multi', execution: 'aot', backend: 'llvm', target: 'js', domain: 'general',
   blocks: 'braces', semicolons: 'optional', comments: 'slash', naming: 'camel',
-  varKeyword: 'let', mutability: 'immutable_default', rebinding: 'shadow', unusedName: 'warn', assignOp: '=', nullSafety: 'option',
+  varKeyword: 'let', mutability: 'immutable_default', rebinding: 'shadow', unusedName: 'warn', unusedMark: 'underscore', assignOp: '=', nullSafety: 'option',
   typing: 'static', inference: 'local', typeSyntax: 'colon_suffix', compatibility: 'nominal', generics: 'angle', bounds: 'named',
   intSizes: 'one', intOverflow: 'checked', division: 'float', intRounding: 'zero', numberMix: 'auto', floatZero: 'crash', decimals: 'none',
   interpolation: 'none', concat: 'plus', textUnit: 'codepoint', charType: 'text', textAccess: 'direct', bytesType: 'list',
@@ -206,6 +206,12 @@ export const STEPS = [
           opt('warn', 'A warning', 'The program still runs. This is how Rust and Elixir notice a name that was hidden by mistake.'),
           opt('error', 'Does not compile', 'Strict, also while trying something out. Go, Zig.'),
           opt('allow', 'Nothing', 'Left to a separate tool. Python, JavaScript.'),
+        ],
+      },
+      {
+        key: 'unusedMark', label: 'When that is meant', under: ['unusedName', 'error'], options: [
+          opt('underscore', 'A name that starts with _', 'Short, but the name has to change once it is used. Rust, Elixir, Gleam.'),
+          opt('comment', 'A comment: --ignore', 'At the end of the line, with room for a reason. The name stays what it is. Like eslint-disable-line.'),
         ],
       },
       {

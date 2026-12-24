@@ -1,5 +1,6 @@
 import { patternSizes, versionsOf } from './patterns.js';
 import { PLError } from './errors.js';
+import { commentPrefix } from './lexer.js';
 
 /**
  * Finds names that get a value nobody reads. Most are leftovers, but one kind is a mistake: in a
@@ -16,14 +17,22 @@ class Block {
 const BLOCKS = new Set(['body', 'then', 'else', 'handler']);
 const bindings = (p) => (p.type === 'PBind' ? [p] : p.type === 'PWhole' ? [...bindings(p.pattern), { name: p.name, loc: p.nameLoc ?? p.loc }] : [...(p.args ?? []), ...(p.fields ?? []).map((f) => f.pattern), ...(p.items ?? []), ...(p.rest ? [p.rest] : [])].flatMap(bindings));
 
-export function unusedNames(program, cfg) {
+/** Whether a comment at the end of a line allows a name nobody uses, instead of `_` before the name. */
+export const ignoresByComment = (cfg) => cfg.unusedName === 'error' && cfg.unusedMark === 'comment';
+/** That comment, which a reason can follow. */
+export const ignoreMark = (cfg) => `${commentPrefix(cfg)} --ignore`;
+const ignoredLines = (tokens) => new Set(tokens.filter((t) => t.type === 'comment' && /(^|[^\w-])--ignore(?![\w-])/.test(t.value)).map((t) => t.line));
+
+export function unusedNames(program, cfg, tokens = []) {
   const found = [];
+  const byComment = ignoresByComment(cfg);
+  const ignored = byComment ? ignoredLines(tokens) : new Set();
   const changes = cfg.mutability === 'mutable_default';
 
   const report = (name, entry) => {
-    if (entry.used || name.startsWith('_') || name.includes('\u00b7')) return;
+    if (entry.used || (byComment ? name === '_' || ignored.has(entry.loc?.line) : name.startsWith('_')) || name.includes('\u00b7')) return;
     const hides = entry.hides?.loc ? `. It hides the \`${name}\` of line ${entry.hides.loc.line}, which keeps its value` : '';
-    found.push(new PLError(`\`${name}\` is never used${hides || '. If that is meant, write _ or start the name with it'}`, entry.loc, 'check'));
+    found.push(new PLError(`\`${name}\` is never used${hides || (byComment ? `. Take it out, write \`_\` for it, or end the line with \`${ignoreMark(cfg)}\`` : '. If that is meant, write _ or start the name with it')}`, entry.loc, 'check'));
   };
   const declare = (block, name, loc, { used = false, mutable = changes, state = false } = {}) => {
     const before = block.names.get(name);

@@ -1,3 +1,4 @@
+import { ignoreMark, ignoresByComment } from './names.js';
 import { applies, asksKind, callsMessages, givesTasks, checksMessages, hasPatterns, hasProtocols, hasTraits, hasTypes, importsLibrary, describes, hasNotes, joinsInPatterns, packsBytes, readsTypes, wholeSign } from './schema.js';
 import { endsWithState, callsRegistries, concatSign, constructStyle, declaresMessages, hasChars, hasRegistries, hasSupervisors, isServerLanguage, lambdaExample, listsTypes, recordWord, setsNextState, templateMark, traitWord, variantWord } from './lexer.js';
 import { BUILTINS, builtin, homesOf, inModules, libraryModules, onlyFunctions, packageOf } from './builtins.js';
@@ -65,7 +66,8 @@ const RULES = [
     [onlyFunctions, (c) => `Values have no methods from the library. A dot stands before a field${inModules(c) ? ', or after a module' : ''}.`],
     [(c) => c.pipeOp === 'enabled', '`|>` hands a value to the function after it, as the first argument: `x |> f(y)` is `f(x, y)`.'],
     [(c) => c.pipeOp === 'enabled' && c.errors === 'result', '`?` after a step of `|>` counts for the whole step: `x |> f(y)?` is `f(x, y)?`.'],
-    [(c) => c.unusedName !== 'allow', 'Parameters may stay unused, and so may names that start with `_`. `_` alone is a place for a value nobody needs.'],
+    [ignoresByComment, (c) => `A name nobody uses does not compile, unless its line ends with \`${ignoreMark(c)}\`. A reason can follow. Parameters may stay unused, and \`_\` alone is a place for a value nobody needs.`],
+    [(c) => c.unusedName !== 'allow' && !ignoresByComment(c), 'Parameters may stay unused, and so may names that start with `_`. `_` alone is a place for a value nobody needs.'],
     [(c) => c.fnClauses === 'one', 'One name stands for one function. There is no overloading, and operators have a fixed meaning.'],
     [(c) => c.fnClauses === 'clauses', 'The versions of a function stand together and are tried from top to bottom. They differ in their patterns, never in their types.'],
     [(c) => c.fnClauses === 'clauses' && hasTypes(c), 'The types of a function with versions are written once, in a line above them. Modifiers like visibility go there too.'],

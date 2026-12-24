@@ -22,6 +22,22 @@ test('hiding a name anywhere, in its block, or nowhere', () => {
   fails(swarm({ rebinding: 'forbid' }), steps, 'check', /`n`/, 2);
 });
 
+test('a comment can allow a value nobody uses', () => {
+  const c = swarm({ unusedName: 'error', unusedMark: 'comment' });
+  const bad = (code, line = 1) => fails(c, code, 'check', /is never used/, line);
+  bad('x = 1');
+  fails(c, 'x = 1', 'check', /end the line with `# --ignore`/);
+  prints(c, 'x = 1 # --ignore\nprint(2)', '2');
+  prints(c, 'x = 1 # one # --ignore: for later\nprint(2)', '2');
+  prints(c, '_ = 1\nprint(2)', '2');
+  bad('_x = 1');
+  bad('x = 1 # --ignored');
+  bad('x = "# --ignore"');
+  bad('# --ignore\nx = 1', 2);
+  // The other way knows no such comment.
+  fails(swarm({ unusedName: 'error' }), 'x = 1 # --ignore', 'check', /start the name with it/);
+});
+
 test('every kind of block counts', () => {
   const block = a({ rebinding: 'block' });
   fails(block, 'let n = 1\nif true { let n = 2\n print(n) }', 'check', /outside this block/);

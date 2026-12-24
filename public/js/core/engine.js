@@ -23,7 +23,7 @@ export function compile(code, cfg) {
     build.nodes = countNodes(build.ast);
     build.program = link(files, cfg);
     build.errors = check(build.program, cfg);
-    if (cfg.unusedName === 'error') build.errors.push(...unusedNames(build.program, cfg));
+    if (cfg.unusedName === 'error') build.errors.push(...unusedNames(build.program, cfg, tokens));
     if (cfg.unusedName === 'warn' && !build.errors.length) build.warnings = unusedNames(build.program, cfg);
   } catch (e) {
     if (e instanceof PLError) build.errors = [e];
