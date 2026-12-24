@@ -11,7 +11,7 @@ import { EDITION, LANGUAGE_VERSION, PROJECT, commands, formatFile, lockFile, pac
  * Short programs that show what one option does to the source. They go through the
  * same printer as the samples, so an option previews in the language as designed so far.
  */
-const { N, T, make, joinTwo, pFields, id, num, str, nil, list, lambda, call, method, bin, pipe, iff, print, comment, letb, letMany, param, fn, versions, pBind, pLit, pWild, pList, leadsTo, addressIn, spawn, tell, handler, child, supervisor, ret, doc, text } = build;
+const { N, T, make, joinTwo, pFields, id, num, str, nil, list, lambda, call, method, bin, pipe, iff, print, comment, letb, letMany, param, fn, versions, pBind, pLit, pWild, pList, leadsTo, addressIn, spawn, tell, handler, child, supervisor, ret, doc, moduleDoc, text } = build;
 const Int = T('Int'), Str = T('String');
 const twice = (body) => fn('double', [param('n', Int)], Int, body);
 /** Shown with a block over several lines, whatever the short form is. */
@@ -34,6 +34,9 @@ const takeApart = (names, pattern, value) => N('Let', { names, mutable: false, a
 /** Says which file an example is in. */
 const testFile = (c) => comment({ beside: `src/math.${c.ext}`, file: `src/math_test.${c.ext}`, folder: `tests/math_test.${c.ext}` }[c.testPlace]);
 const gives = (c, node, result) => plain(`${printProgram(finishProgram([node], c), { ...c, semicolons: 'optional' }).trim()}\n${result}`);
+const areaOf = () => fn('area', [param('w', Int)], Int, [num(0)]);
+/** A description, without what it describes. */
+const described = (c, text, more) => { const node = doc(text, more); return printProgram(finishProgram([node], c), c).trim(); };
 const shape = () => N('TypeDecl', { kind: 'adt', name: 'Shape', vis: 'plain', variants: [{ name: 'Circle', fields: [param('r', Int)] }, { name: 'Square', fields: [param('w', Int)] }] });
 
 const SPECIMENS = {
@@ -217,7 +220,13 @@ const SPECIMENS = {
   }[c.testing]),
   formatter: (c) => plain(formatFile(c)?.text ?? commands(c).format ?? ''),
   editor: (c) => plain(commands(c).editor ?? `${c.ext}.syntax.json`),
-  docComments: (c) => ({ heads: true, nodes: [(c.docComments === 'lines' ? doc : comment)('How much fits inside'), fn('area', [param('w', Int)], Int, [num(0)])] }),
+  docComments: (c) => plain(described(c, 'How much fits inside')),
+  docModule: (c) => plain(c.docModule === 'none' ? '' : printProgram(finishProgram([moduleDoc('Sizes of shapes'), areaOf()], c), c).split('\n').slice(0, 3).join('\n')),
+  docFormat: (c) => plain(described(c, c.docFormat === 'markdown' ? 'The size, **never** below `0`' : 'The size, never below 0')),
+  docParams: (c) => plain(described(c, 'The size', { params: [{ name: 'w', about: 'how wide it is' }], returns: 'the area' })),
+  docExamples: (c) => plain(described(c, 'The size', { example: [call('area', num(3)), num(6)] })),
+  docMissing: (c) => plain({ allow: '', warn: 'warning: `area` has no description', error: 'error: `area` has no description' }[c.docMissing]),
+  docOutput: (c) => plain({ site: 'docs/index.html', markdown: 'docs/shapes.md', editor: '' }[c.docOutput]),
 
   stdlib: (c, h) => { const { imports, use } = h.library('http', 'httpGet'); return [...imports, letb('page', use('httpGet', str('/news')))]; },
   ffi: (c) => (c.ffi === 'none' ? plain('') : [N('ExternDecl', { name: 'strlen', vis: 'plain', params: [param('text', Str)], ret: Int }), letb('n', call('strlen', str('tea')))]),

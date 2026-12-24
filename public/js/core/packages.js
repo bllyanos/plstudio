@@ -103,7 +103,7 @@ export function commands(cfg) {
     run: (path) => (single ? `${cli} run ${path}` : compiled ? `${cli}c ${path} -o app && ./app` : `${cli} ${path}`),
     test: cfg.testing === 'none' ? null : single ? `${cli} test` : `${cli}-test ${cfg.testPlace === 'folder' ? 'tests' : 'src'}`,
     format: cfg.formatter === 'none' ? null : single ? `${cli} fmt` : `${cli}-fmt src`,
-    docs: cfg.docComments === 'none' ? null : single ? `${cli} doc` : `${cli}-doc src`,
+    docs: cfg.docComments === 'none' || cfg.docOutput === 'editor' ? null : single ? `${cli} doc` : `${cli}-doc src`,
     add: cfg.manifest === 'none' ? null : `${single ? cli : `${cli}-pkg`} add ${address('greetings', cfg)}`,
     editor: cfg.editor === 'lsp' ? (single ? `${cli} lsp` : `${cli}-lsp`) : null,
   };

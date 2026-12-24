@@ -25,7 +25,8 @@ export const DEFAULT_CONFIG = Object.freeze({
   monitoring: 'both', downStyle: 'message', askResult: 'crash', askTimeout: 'limit', lostMessage: 'drop', unknownMessage: 'crash',
   sharing: 'copy', scheduling: 'preempt', programEnd: 'wait',
   manifest: 'toml', registry: 'central', depStore: 'project', versioning: 'newest', lockfile: 'lock',
-  toolchain: 'single', testing: 'blocks', testPlace: 'beside', formatter: 'canonical', editor: 'lsp', docComments: 'lines',
+  toolchain: 'single', testing: 'blocks', testPlace: 'beside', formatter: 'canonical', editor: 'lsp',
+  docComments: 'lines', docModule: 'top', docFormat: 'markdown', docParams: 'prose', docExamples: 'shown', docMissing: 'allow', docOutput: 'site',
   stdlib: 'large', stdlibNames: 'global', stdlibImport: 'always', libraryCalls: 'value', ffi: 'extern', metaprogramming: 'none', evolution: 'edition',
 });
 
@@ -43,6 +44,8 @@ const canShare = (c) => c.dataModel === 'adt' && hasTypes(c) && c.inference !== 
 export const hasTraits = (c) => canShare(c) && c.traits === 'impl';
 const canImportLibrary = (c) => c.stdlibNames === 'modules' && c.importStyle === 'qualified' && c.blocks !== 'sexpr';
 /** A file has to import the modules of the library that it uses. */
+/** Whether tools can tell a description from any other comment. */
+export const describes = (c) => c.docComments !== 'none';
 export const importsLibrary = (c) => canImportLibrary(c) && c.stdlibImport === 'import';
 const canCallMessages = (c) => isServer(c) && c.messageSyntax === 'operator' && c.stdlibNames === 'modules' && c.blocks !== 'sexpr';
 /** Messages can also be sent with `actors.cast` and `actors.call`, which take the address first. */
@@ -979,10 +982,57 @@ export const STEPS = [
           opt('grammar', 'Highlighting only', 'A syntax file. Cheap, but no code intelligence.'),
         ],
       },
+    ],
+  },
+  {
+    id: 'docs', short: 'Documentation', title: 'Documentation', sample: 'docs',
+    desc: 'How a program explains itself: where descriptions stand, what is in them, and what tools make of them.',
+    fields: [
       {
-        key: 'docComments', label: 'Documentation', options: [
-          opt('lines', 'Doc comments', 'A comment with one more sign goes into the manual and the editor. Rust, Gleam.'),
+        key: 'docComments', label: 'How something is described', options: [
+          opt('lines', 'Doc comments', 'A comment with one more sign, line by line above what it describes. Rust, Gleam, C#.'),
+          opt('block', 'Doc blocks', 'One comment with a beginning and an end. JSDoc, Javadoc, KDoc.'),
+          opt('attribute', 'A @doc text', 'A text that belongs to the declaration, so a running program can read it too. Elixir.'),
           opt('none', 'Ordinary comments', 'Nothing to learn, and nothing for tools to read.'),
+        ],
+      },
+      {
+        key: 'docModule', label: 'Describing a whole module', when: describes, options: [
+          opt('top', 'At the top of its file', 'The first thing a reader sees says what the file is for. Rust, Elixir, Go.'),
+          opt('none', 'Not at all', 'Only declarations are described. What a module is for has to follow from its name.'),
+        ],
+      },
+      {
+        key: 'docFormat', label: 'What the text is written in', when: describes, options: [
+          opt('markdown', 'Markdown', 'Code, lists and links look right in the editor and on a page. Rust, Elixir, Swift.'),
+          opt('plain', 'Plain text', 'Reads the same everywhere, without signs in between. Go, for a long time.'),
+        ],
+      },
+      {
+        key: 'docParams', label: 'Parameters and results', when: describes, options: [
+          opt('prose', 'In sentences', 'Only what the signature does not say already. Rust, Go, Elixir.'),
+          opt('tags', 'With tags', '@param and @returns, which tools can check against the signature. JSDoc, Javadoc.'),
+          opt('sections', 'Under headings', 'A list of arguments, and then the result. Python, Swift.'),
+        ],
+      },
+      {
+        key: 'docExamples', label: 'Examples in the text', when: describes, options: [
+          opt('tested', 'They are tested', 'An example says what comes out, and the tests check it, so it cannot get old. Rust, Elixir, Python.'),
+          opt('shown', 'They are only shown', 'Free to leave things out, and free to be wrong. JSDoc, Javadoc.'),
+        ],
+      },
+      {
+        key: 'docMissing', label: 'Something public without a description', when: describes, options: [
+          opt('allow', 'Is fine', 'People describe what needs it. Go, Python.'),
+          opt('warn', 'Is a warning', 'Nobody forgets it by accident, and nobody has to stop for it. C#, Swift linters.'),
+          opt('error', 'Does not compile', 'Libraries are described completely, some of it with empty words.'),
+        ],
+      },
+      {
+        key: 'docOutput', label: 'Where people read it', when: describes, options: [
+          opt('site', 'In the editor and on a website', 'One command makes pages with search and links. rustdoc, ExDoc, Javadoc.'),
+          opt('markdown', 'In the editor and in Markdown files', 'The pages go into the repository, or into any site generator.'),
+          opt('editor', 'Only in the editor', 'It shows up where the name is used. There is no page to send to anybody.'),
         ],
       },
     ],

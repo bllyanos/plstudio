@@ -1,4 +1,5 @@
-import { callsRegistries, commentPrefix, concatSign, constructStyle, docPrefix, mutableKeyword, nullLiteral, recordWord, supervisorWords, traitWord, usesArrows } from './lexer.js';
+import { printComment } from './docs.js';
+import { callsRegistries, concatSign, constructStyle, mutableKeyword, nullLiteral, recordWord, supervisorWords, traitWord, usesArrows } from './lexer.js';
 import { convertName, fieldName, functionName, visibilityModifier } from './naming.js';
 import { joined, printLiteral, printNumber, printSource, printTemplate, printText, typed } from './printer.js';
 import { versionsOf } from './patterns.js';
@@ -21,7 +22,7 @@ export function printSexpr(program, cfg, vis) {
     const text = format(f, 0);
     const next = forms[i + 1];
     if (!next) return text;
-    return text + (f.comment || (typeof f !== 'string' && !text.includes('\n') && !format(next, 0).includes('\n') && !next.comment) ? '\n' : '\n\n');
+    return text + (!f.module && f.comment || (typeof f !== 'string' && !text.includes('\n') && !format(next, 0).includes('\n') && !next.comment) ? '\n' : '\n\n');
   }).join('')}\n`;
 }
 
@@ -185,7 +186,7 @@ class SexprPrinter {
     const { cfg } = this;
     const f = (n) => this.form(n);
     switch (node.type) {
-      case 'Comment': return { comment: `${node.doc ? docPrefix(cfg) : commentPrefix(cfg)} ${node.text}` };
+      case 'Comment': return { module: node.module, comment: printComment(node, cfg, { write: (n) => format(f(n), 0), local: (n) => this.local(n) }) };
       case 'Defer': return form(1, ['defer', f(node.value)]);
       case 'Using': return form(2, ['using', vec([this.local(node.name), f(node.value)]), ...this.seq(node.body)], true);
       case 'ExternDecl': return ['extern', ...this.fn({ ...node, body: null }).slice(1)];

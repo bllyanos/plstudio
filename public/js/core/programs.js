@@ -1,6 +1,6 @@
-import { make, joinTwo, pFields, versions, pList, asText, doc, importing, text, N, id, of, num, str, nil, list, tuple, call, method, onResult, field, bin, lambda, pipe, ret, iff, match, print, comment, pLit, pBind, pWild, pCtor, T, tInt, tString, tTuple, letb, letMany, param, fn, spawn, tell, handler, child, supervisor, finishProgram, leadsTo, addressIn } from './nodes.js';
+import { make, joinTwo, pFields, versions, pList, asText, doc, moduleDoc, importing, text, N, id, of, num, str, nil, list, tuple, call, method, onResult, field, bin, lambda, pipe, ret, iff, match, print, comment, pLit, pBind, pWild, pCtor, T, tInt, tString, tTuple, letb, letMany, param, fn, spawn, tell, handler, child, supervisor, finishProgram, leadsTo, addressIn } from './nodes.js';
 import { canUpdate, hasSupervisors, listsTypes, marksFields, methodsInside, setsNextState } from './lexer.js';
-import { hasTraits, applies, checksMessages, hasPatterns, hasTypes } from './schema.js';
+import { hasTraits, applies, describes, checksMessages, hasPatterns, hasTypes } from './schema.js';
 import { PROJECT, packageRef } from './packages.js';
 import { Bytes, characters, float } from './values.js';
 
@@ -19,6 +19,7 @@ export const SAMPLES = [
   { id: 'flow', label: 'Control', file: 'control_flow' },
   { id: 'async', label: 'Tasks', file: 'health_check' },
   { id: 'crash', label: 'Crashes', file: 'crashes', when: (cfg) => cfg.concurrency === 'actors' },
+  { id: 'docs', label: 'Documentation', file: 'prices' },
   { id: 'project', label: 'Modules', file: 'src/main' },
 ];
 /** The samples that exist in this design. */
@@ -786,7 +787,24 @@ function flowProgram(cfg) {
   ].filter(Boolean);
 }
 
-const BUILDERS = { user: userProgram, fib: fibProgram, values: valuesProgram, data: dataProgram, pipeline: pipelineProgram, async: asyncProgram, crash: crashProgram, flow: flowProgram };
+// ---- 9. Documentation -----------------------------------------------------
+/** A small module that is described as completely as the design allows. */
+function docsProgram(cfg) {
+  const h = helpers(cfg);
+  const params = [{ name: 'price', about: 'what one costs, in cents' }, { name: 'count', about: 'how many there are' }];
+  return [
+    describes(cfg) && cfg.docModule === 'top' && moduleDoc('Prices, in whole cents.\nNothing is rounded before the end.'),
+    doc('What several of the same cost.', { params, returns: 'the sum', example: [call('total', num(10), num(3)), num(30)] }),
+    fn('total', [param('price', tInt), param('count', tInt)], tInt, [bin('*', id('price'), id('count'))], { vis: 'pub' }),
+    doc('Takes a tenth off.', { example: [call('reduced', num(30)), num(27)] }),
+    fn('reduced', [param('price', tInt)], tInt, [bin('-', id('price'), call('tenth', id('price')))], { vis: 'pub' }),
+    comment('Nobody outside sees this one, so an ordinary comment is enough'),
+    fn('tenth', [param('price', tInt)], tInt, [cfg.division === 'int' ? bin('/', id('price'), num(10)) : call('toInt', bin('/', id('price'), num(10)))]),
+    ...h.entry([letb('sum', call('total', num(10), num(3)), tInt), print(id('sum')), print(call('reduced', id('sum')))]),
+  ].filter(Boolean);
+}
+
+const BUILDERS = { user: userProgram, fib: fibProgram, values: valuesProgram, data: dataProgram, pipeline: pipelineProgram, async: asyncProgram, crash: crashProgram, flow: flowProgram, docs: docsProgram };
 
 /** What each sample prints. The ones about values and crashes depend on the design. */
 const EXPECTED_OUTPUT = {
@@ -794,6 +812,7 @@ const EXPECTED_OUTPUT = {
   pipeline: ['76', '93', '100', '84', 'Total: 353'],
   flow: ['A C invalid', '0 Ada', '1 Linus', '[2, 4, 6]', '6 fast', 'Found 2 3'],
   async: ['/api/v1/health 200', '/api/v1/ready 200'],
+  docs: ['30', '27'],
   project: ['Hello, Ada!', 'Hello, Linus!', 'Hello, stranger!', 'Done!'],
 };
 const recursionOutput = (cfg) => ['fibonacci(10) = 55', ...(takesListsApart(cfg) ? ['largest = 9'] : [])];

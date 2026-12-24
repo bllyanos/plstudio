@@ -51,7 +51,7 @@ ${table(cfg, 'runtime', 'concurrency')}
 
 ## 6. Modules, Packages & Tooling
 
-${table(cfg, 'modules', 'packages', 'tooling')}
+${table(cfg, 'modules', 'packages', 'tooling', 'docs')}
 
 ## 7. Standard Library & Evolution
 
@@ -68,7 +68,7 @@ ${fixedRules(cfg).map((g) => `### ${g.title}\n\n${g.rules.map((r) => `- ${r}`).j
 ${notes ? `## 9. Design Notes\n\n${notes}\n` : ''}
 ## 10. Sample Code
 
-${['user', 'values', 'data', 'flow', 'async', 'crash'].filter((id) => samplesFor(cfg).some((s) => s.id === id)).map((id) => `\`${fileName(id, cfg)}\`\n\n${fence(code[id] ?? generateCode(id, cfg), cfg.ext)}`).join('\n\n')}
+${['user', 'values', 'data', 'flow', 'async', 'crash', 'docs'].filter((id) => samplesFor(cfg).some((s) => s.id === id)).map((id) => `\`${fileName(id, cfg)}\`\n\n${fence(code[id] ?? generateCode(id, cfg), cfg.ext)}`).join('\n\n')}
 
 ## 11. Starter EBNF Grammar
 

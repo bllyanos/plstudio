@@ -80,6 +80,11 @@ export const templateMark = (cfg) => ({ dollar: '${', hash: '#{', braces: '{' })
 
 /** Comments that end up in the manual repeat the last sign of an ordinary one: `///`, `##`. */
 export const docPrefix = (cfg) => (cfg.docComments === 'lines' ? commentPrefix(cfg) + commentPrefix(cfg).at(-1) : commentPrefix(cfg));
+/** The signs around a doc block, and what its lines start with. */
+export const docBlock = (cfg) => ({
+  slash: { open: '/**', line: ' * ', close: '*/' }, hash: { open: '##[', line: '  ', close: ']##' },
+  dash: { open: '{-|', line: '  ', close: '-}' }, semi: { open: '#|', line: '  ', close: '|#' },
+})[cfg.comments];
 
 /** Values that never change need a way to make a changed copy. */
 export const canUpdate = (cfg) => cfg.mutability !== 'mutable_default';
@@ -307,6 +312,21 @@ export function tokenize(code, cfg) {
       let j = i + 1;
       while (j < code.length && /\s/.test(code[j])) j++;
       push('whitespace', j);
+      continue;
+    }
+
+    if (cfg.docComments === 'block' && code.startsWith(docBlock(cfg).open, i)) {
+      const { open, close } = docBlock(cfg);
+      const j = code.indexOf(close, i + open.length);
+      if (j === -1) push('string', code.length, `this description never ends: \`${close}\` is missing`);
+      else push('comment', j + close.length);
+      continue;
+    }
+
+    const attribute = cfg.docComments === 'attribute' && c === '@' && /^@(module)?doc\s*(?=")/.exec(code.slice(i, i + 80));
+    if (attribute) {
+      const { end, closed } = stringEnd(code, i + attribute[0].length, null);
+      push(closed ? 'comment' : 'string', end, closed ? undefined : 'unterminated string');
       continue;
     }
 

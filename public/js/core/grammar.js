@@ -1,6 +1,6 @@
 import { applies, checksMessages, hasProtocols, hasTraits, hasTypes, hasPatterns } from './schema.js';
 import {
-  armSeparator, canLink, canMonitor, canUpdate, commentPrefix, docPrefix, elseIfWord, errorWords, hasDownHandler, hasMacros, hasRegistries, hasSupervisors, isServerLanguage, joinAddress,
+  armSeparator, canLink, canMonitor, canUpdate, commentPrefix, docBlock, docPrefix, elseIfWord, errorWords, hasDownHandler, hasMacros, hasRegistries, hasSupervisors, isServerLanguage, joinAddress,
   mutableKeyword, nullLiteral, setsNextState, supervisorWords, templateMark, usesArrows,
   callsRegistries, concatSign, constructStyle, declaresMessages, hasChars, listsTypes, marksFields, methodsInside, newWord, recordWord, traitWord, variantWord,
 } from './lexer.js';
@@ -83,6 +83,8 @@ function lexical(cfg) {
     ['boolean', '"true" | "false"'],
     ['comment', `${q(commentPrefix(cfg))} , { any } , newline`],
     ...(cfg.docComments === 'lines' ? [['doc_comment', `${q(docPrefix(cfg))} , { any } , newline   (* describes what follows *)`]] : []),
+    ...(cfg.docComments === 'block' ? [['doc_comment', `${q(docBlock(cfg).open)} , { any | newline } , ${q(docBlock(cfg).close)}   (* describes what follows *)`]] : []),
+    ...(cfg.docComments === 'attribute' ? [['doc_comment', `( "@doc"${cfg.docModule === 'top' ? ' | "@moduledoc"' : ''} ) , string   (* describes what follows; no values inside *)`]] : []),
   ];
   if (cfg.visibility === 'capitalized') rules.push(['exported', 'uppercase , { letter | digit }   (* visible outside the module *)']);
   if (cfg.visibility === 'underscore') rules.push(['internal', '"_" , identifier   (* private by convention *)']);

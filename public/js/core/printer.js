@@ -1,5 +1,6 @@
+import { printComment } from './docs.js';
 import { callsMessages, importsLibrary } from './schema.js';
-import { callsRegistries, armSeparator, commentPrefix, concatOp, concatSign, constructStyle, docPrefix, elseIfWord, errorWords, mutableKeyword, nullLiteral, recordWord, supervisorWords, templateMark, traitWord, usesArrows, variantWord } from './lexer.js';
+import { callsRegistries, armSeparator, concatOp, concatSign, constructStyle, elseIfWord, errorWords, mutableKeyword, nullLiteral, recordWord, supervisorWords, templateMark, traitWord, usesArrows, variantWord } from './lexer.js';
 import { homesOf } from './builtins.js';
 import { convertName, fieldName, functionName, functionVisibility, visibilityModifier } from './naming.js';
 import { printSexpr, printSexprPattern, printSexprType } from './printer-sexpr.js';
@@ -23,7 +24,7 @@ export function printFile(program, cfg, vis = functionVisibility(program)) {
   const printer = new Printer(vis, cfg);
   printer.program(program);
   const imports = [...printer.used].sort().map((ref) => ({ type: 'Import', ref }));
-  const at = program.body.findLastIndex((n) => /^(Import|Module)$/.test(n.type)) + 1;
+  const at = program.body.findLastIndex((n) => n.module || /^(Import|Module)$/.test(n.type)) + 1;
   return printProgram({ ...program, body: program.body.toSpliced(at, 0, ...imports) }, cfg, vis);
 }
 
@@ -146,7 +147,7 @@ class Printer {
       const isDecl = (n) => /Decl$|^(Fn|Test)$/.test(n?.type ?? '');
       const endsHeader = prev && /^(Import|Module)$/.test(prev.type) && (node.type !== 'Import' || prev.type === 'Module');
       const listed = prev?.type === 'RegistryDecl' && node.type === 'RegistryDecl';
-      if (prev) out += listed ? '\n' : endsHeader || isDecl(prev) || (isDecl(node) && prev.type !== 'Comment') || (node.type === 'Comment' && isDecl(program.body[i + 1])) ? '\n\n' : '\n';
+      if (prev) out += listed ? '\n' : endsHeader || prev.module || isDecl(prev) || (isDecl(node) && prev.type !== 'Comment') || (node.type === 'Comment' && isDecl(program.body[i + 1])) ? '\n\n' : '\n';
       out += this.statement(node, false);
     });
     return `${out}\n`;
@@ -167,7 +168,7 @@ class Printer {
 
   bare(node, tail) {
     switch (node.type) {
-      case 'Comment': return `${node.doc ? docPrefix(this.cfg) : commentPrefix(this.cfg)} ${node.text}`;
+      case 'Comment': return printComment(node, this.cfg, { write: (n) => this.expr(n), local: (n) => this.local(n) });
       case 'Defer': return `defer ${this.expr(node.value)}`;
       case 'Using': return this.block(`using ${this.local(node.name)} ${this.cfg.assignOp} ${this.expr(node.value)}`, this.statements(node.body, tail));
       case 'ExternDecl': return `extern ${this.signature(node)}`;

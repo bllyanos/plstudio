@@ -1,4 +1,4 @@
-import { applies, callsMessages, checksMessages, hasPatterns, hasProtocols, hasTraits, hasTypes, importsLibrary } from './schema.js';
+import { applies, callsMessages, checksMessages, hasPatterns, hasProtocols, hasTraits, hasTypes, importsLibrary, describes } from './schema.js';
 import { callsRegistries, concatSign, constructStyle, declaresMessages, hasChars, hasRegistries, hasSupervisors, isServerLanguage, lambdaExample, listsTypes, recordWord, templateMark, traitWord, variantWord } from './lexer.js';
 import { BUILTINS, builtin, homesOf, inModules, libraryModules, onlyFunctions, packageOf } from './builtins.js';
 import { convertName } from './naming.js';
@@ -128,6 +128,21 @@ const RULES = [
     [(c) => c.testing !== 'none' && c.testPlace !== 'beside' && !(c.testPlace === 'file' && c.moduleUnit === 'directory'), 'A file with tests is a module of its own. It imports what it tests and sees only what is public.'],
     [(c) => c.testing !== 'none' && c.testPlace === 'file' && c.moduleUnit === 'directory', 'A file with tests belongs to the module it stands in, so it can use private functions.'],
     [(c) => c.testing === 'blocks' && c.testPlace !== 'beside', (c) => `A test in any other file does not compile. ${c.testPlace === 'folder' ? 'Everything in `tests` is for tests only' : 'The names of files with tests end in `_test`'}, and never becomes part of the program.`],
+  ]],
+  ['Documentation', [
+    [describes, (c) => `A description belongs to the declaration right below it. With an empty line in between it is ${c.docComments === 'attribute' ? 'an error, as is one with nothing to describe' : 'an ordinary comment'}.`],
+    [(c) => describes(c) && c.fnClauses === 'clauses', 'A function with several versions is described once, above the first.'],
+    [(c) => describes(c) && c.docModule === 'top', (c) => ({
+      lines: `The ordinary comment at the top of a file describes its module, if an empty line follows it.`,
+      block: 'A description at the top of a file, with an empty line after it, describes the module.',
+      attribute: '`@moduledoc` at the top of a file describes the module.',
+    })[c.docComments]],
+    [(c) => describes(c) && c.docFormat === 'markdown', 'The text is CommonMark.'],
+    [(c) => describes(c) && c.docFormat === 'plain', 'The text is shown as it is written. Lines that are indented keep their form.'],
+    [(c) => describes(c) && c.docParams === 'tags', 'A `@param` for something that is no parameter is a warning. A missing one is not.'],
+    [(c) => describes(c) && c.docExamples === 'tested', 'An example is a line that starts with `> `, and what it gives stands below it. The tests run it with the names of its module, and compare with `==`.'],
+    [(c) => describes(c) && c.docMissing !== 'allow', 'Only what other modules can see needs a description. Tests and `main` never do.'],
+    [(c) => describes(c) && c.docOutput !== 'editor', 'The manual has only what is public, module by module, in the order of the file.'],
   ]],
 ];
 /** Values of a struct or class are only equal to themselves. */

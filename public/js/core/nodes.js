@@ -33,7 +33,9 @@ export const match = (subject, ...arms) => N('Match', { subject, arms: arms.map(
 export const print = (...args) => call('print', ...args);
 export const comment = (text) => N('Comment', { text });
 /** A comment that describes the declaration below it. */
-export const doc = (text) => N('Comment', { text, doc: true });
+export const doc = (text, more) => N('Comment', { text, doc: true, ...more });
+/** A comment that describes the whole file. */
+export const moduleDoc = (text) => N('Comment', { text, module: true });
 /** Marks a value that is text already, so it needs no str(...). */
 export const asText = (node) => ({ ...node, text: true });
 /** Text with values in it: strings are text, nodes are values. */
@@ -187,4 +189,4 @@ export function importing(cfg, ref, module, ...names) {
 }
 
 /** The builders as one object, for modules that write small programs. */
-export const build = { N, T, make, joinTwo, pFields, id, num, str, nil, list, tuple, call, method, field, bin, lambda, pipe, iff, match, print, comment, letb, letMany, param, fn, versions, leadsTo, addressIn, spawn, tell, handler, child, supervisor, ret, pCtor, pBind, pLit, pWild, pList, doc, text };
+export const build = { N, T, make, joinTwo, pFields, id, num, str, nil, list, tuple, call, method, field, bin, lambda, pipe, iff, match, print, comment, letb, letMany, param, fn, versions, leadsTo, addressIn, spawn, tell, handler, child, supervisor, ret, pCtor, pBind, pLit, pWild, pList, doc, moduleDoc, text };
