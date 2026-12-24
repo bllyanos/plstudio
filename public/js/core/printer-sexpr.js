@@ -255,6 +255,7 @@ class SexprPrinter {
       case 'Monitor': case 'Link': return form(2, [node.type.toLowerCase(), f(node.value)]);
       case 'Stop': return form(1, ['stop']);
       case 'Next': return form(2, ['next', this.local(node.name), f(node.value)]);
+      case 'Finish': return form(node.value ? 2 : 1, [node.value ? 'reply' : 'next', ...(node.value ? [f(node.value)] : []), ...node.changes.flatMap((c) => [`:${this.local(c.name)}`, f(c.value)])]);
       case 'Reply': return form(1, ['reply', f(node.value)]);
       case 'Let': {
         const keyword = node.mutable && mutableKeyword(cfg) === 'var' ? 'var' : cfg.varKeyword;

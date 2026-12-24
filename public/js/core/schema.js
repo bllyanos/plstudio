@@ -816,12 +816,13 @@ export const STEPS = [
       },
       {
         key: 'actorState', label: 'Changing the state', under: ['actorForm', 'server'], when: isServer, options: [
+          opt('reply', 'At the end, with the reply', 'reply left with (count: left). One place says how a message ends, and all of the change happens at once. Akka, gen_server in Erlang.'),
           opt('next', 'Set the next state', 'The current state never changes while a message is handled. GenServer.'),
           opt('assign', 'Assign to it', 'State behaves like variables. Akka, Pony, Swift.'),
         ],
       },
       {
-        key: 'replyStyle', label: 'Answering a call', under: ['actorForm', 'server'], when: isServer, options: [
+        key: 'replyStyle', label: 'Answering a call', under: ['actorForm', 'server'], when: (c) => isServer(c) && c.actorState !== 'reply', options: [
           opt('value', 'The result is the reply', 'A handler answers like a function returns.'),
           opt('explicit', 'reply', 'Answer early and keep working afterwards. GenServer.reply.'),
         ],
@@ -1290,7 +1291,7 @@ export function inactiveReason(key, cfg) {
     case 'evolution':
       return cfg.manifest === 'none' && cfg.evolution !== 'stable' ? 'There is no project file here to write it in.' : null;
     case 'actorState':
-      return cfg.mutability === 'pure_immutable' ? 'Nothing can be reassigned here, so handlers always set the next state.' : null;
+      return cfg.mutability === 'pure_immutable' && cfg.actorState === 'assign' ? 'Nothing can be reassigned here, so handlers always set the next state.' : null;
     case 'inference':
     case 'typeSyntax':
       return cfg.typing === 'dynamic' ? 'No effect: dynamic typing has no annotations.' : null;

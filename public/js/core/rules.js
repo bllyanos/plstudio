@@ -1,5 +1,5 @@
 import { applies, asksKind, callsMessages, givesTasks, checksMessages, hasPatterns, hasProtocols, hasTraits, hasTypes, importsLibrary, describes, hasNotes, joinsInPatterns, packsBytes, readsTypes, wholeSign } from './schema.js';
-import { callsRegistries, concatSign, constructStyle, declaresMessages, hasChars, hasRegistries, hasSupervisors, isServerLanguage, lambdaExample, listsTypes, recordWord, setsNextState, templateMark, traitWord, variantWord } from './lexer.js';
+import { endsWithState, callsRegistries, concatSign, constructStyle, declaresMessages, hasChars, hasRegistries, hasSupervisors, isServerLanguage, lambdaExample, listsTypes, recordWord, setsNextState, templateMark, traitWord, variantWord } from './lexer.js';
 import { BUILTINS, builtin, homesOf, inModules, libraryModules, onlyFunctions, packageOf } from './builtins.js';
 import { convertName } from './naming.js';
 import { printType } from './printer.js';
@@ -105,9 +105,13 @@ const RULES = [
   ['Tasks and messages', [
     [(c) => c.concurrency === 'actors', 'Messages from one actor to another arrive in the order they were sent. Between different senders there is no order.'],
     [(c) => c.concurrency === 'actors', 'An actor handles one message at a time.'],
-    [(c) => isServerLanguage(c) && setsNextState(c), (c) => `\`next\` says what a part of the state is for the next message. Until this one is done, its name still gives the old value, also after \`next\`${c.cleanup === 'defer' ? ' and in what was put off with `defer`' : ''}.`],
-    [(c) => isServerLanguage(c) && setsNextState(c), 'The last `next` for a name counts, also in a loop. A part without one stays as it is. Leaving a handler early keeps what `next` set before, and a crash drops all of it.'],
-    [(c) => isServerLanguage(c) && setsNextState(c), '`next` only stands in a handler, and not in a function inside of it. It is no value.'],
+    [(c) => isServerLanguage(c) && endsWithState(c) && c.blocks !== 'sexpr', (c) => `A handler that changes the state ends by saying so: \`reply left with ${c.blocks === 'braces' ? '{ count: left }' : '(count: left)'}\` in a call, and \`next with ${c.blocks === 'braces' ? '{ count: left }' : '(count: left)'}\` where nobody waits for a reply. Both leave the handler, like \`return\`.`],
+    [(c) => isServerLanguage(c) && endsWithState(c), 'What is not named there stays as it is. If nothing changes, the value alone is the reply.'],
+    [(c) => isServerLanguage(c) && endsWithState(c), 'The reply and all changes are worked out with the old state, and only then does it change. An error handed on in there, or a crash, changes nothing.'],
+    [(c) => isServerLanguage(c) && endsWithState(c), '`reply` and `next` only stand in a handler, and not in a function inside of it or in what is put off.'],
+    [(c) => isServerLanguage(c) && setsNextState(c) && !endsWithState(c), (c) => `\`next\` says what a part of the state is for the next message. Until this one is done, its name still gives the old value, also after \`next\`${c.cleanup === 'defer' ? ' and in what was put off with `defer`' : ''}.`],
+    [(c) => isServerLanguage(c) && setsNextState(c) && !endsWithState(c), 'The last `next` for a name counts, also in a loop. A part without one stays as it is. Leaving a handler early keeps what `next` set before, and a crash drops all of it.'],
+    [(c) => isServerLanguage(c) && setsNextState(c) && !endsWithState(c), '`next` only stands in a handler, and not in a function inside of it. It is no value.'],
     [callsMessages, '`actors.cast(to, Message())` is `to ! Message()` and gives the address back, and `actors.call(to, Message())` is `to !? Message()`. A third argument is the time for `after` or `within`. The message is written right there, as it is no value of its own.'],
     [givesTasks, (c) => `A task is an actor that runs one function. If it crashed, ${{ result: '`tasks.await` gives an `Err` that says why', exceptions: '`tasks.await` throws an error that says why', multi_return: '`tasks.await` returns an error that says why' }[c.errors]}, and the same goes for one that ${c.askTimeout === 'limit' ? 'takes more than 5 seconds. A second argument is another limit in milliseconds' : 'takes longer than a second argument, a limit in milliseconds'}. A task that is not done yet can be asked again. \`tasks.map\` waits as long as it takes.`],
     [givesTasks, 'Only the actor that started a task can wait for it, and once. When that actor ends, its tasks end too. A task that crashes does not take that actor along.'],

@@ -1,9 +1,9 @@
-import { build, finishProgram, importing } from './nodes.js';
+import { changeState, build, finishProgram, importing } from './nodes.js';
 import { helpers } from './programs.js';
 import { printProgram } from './printer.js';
 import { convertName } from './naming.js';
 import { applies, fieldOf, hasPatterns } from './schema.js';
-import { hasSupervisors, marksFields, newWord, nullLiteral, setsNextState } from './lexer.js';
+import { endsWithState, hasSupervisors, marksFields, newWord, nullLiteral, repliesAnytime, setsNextState } from './lexer.js';
 import { Bytes, Char } from './values.js';
 import { localRef } from './project.js';
 import { EDITION, LANGUAGE_VERSION, PROJECT, commands, formatFile, lockFile, packageRef, solve } from './packages.js';
@@ -170,6 +170,7 @@ const SPECIMENS = {
   concurrency: (c) => (c.concurrency === 'async_await' ? [letb('page', N('Await', { value: call('load') }))]
     : c.concurrency === 'csp_channels' ? [spawn(call('load', id('out'))), letb('page', N('ChanRecv', { channel: id('out') }))]
       : [tell(id('counter'), call('Add', num(1)))]),
+  actorState: (c) => [counter([add(c), take(c)])],
   actorForm: (c) => (c.actorForm === 'server' ? [counter([add(c), total(c)])]
     : [N('ActorDecl', { name: 'Counter', vis: 'plain', messages: [{ name: 'Add', params: [param('n', Int)] }], body: [N('Receive', { arms: [{ pattern: { type: 'PCtor', name: 'Add', args: [{ type: 'PBind', name: 'n' }] }, body: [print(id('n'))] }] })] })]),
   protocol: (c) => [
@@ -276,9 +277,16 @@ function generic(c) {
 const counter = (handlers, state = [{ name: 'count', ann: Int, value: num(0) }]) => N('ServerDecl', { name: 'Counter', vis: 'plain', params: [], state, handlers });
 function add(c) {
   const value = bin('+', id('count'), id('n'));
-  return handler(c.handlers === 'split' ? 'cast' : 'on', 'Add', [param('n', Int)], null, [setsNextState(c) ? N('Next', { name: 'count', value }) : N('Assign', { target: id('count'), value })]);
+  return handler(c.handlers === 'split' ? 'cast' : 'on', 'Add', [param('n', Int)], null, [changeState(c, 'count', value)]);
 }
-const total = (c) => handler(c.handlers === 'split' ? 'call' : 'on', 'Total', [], Int, [c.replyStyle === 'explicit' ? N('Reply', { value: id('count') }) : id('count')]);
+/** A call that changes the state too. */
+function take(c) {
+  const left = bin('-', id('count'), id('n'));
+  const body = endsWithState(c) ? [N('Finish', { value: left, changes: [{ name: 'count', value: left }] })]
+    : [changeState(c, 'count', left), repliesAnytime(c) ? N('Reply', { value: setsNextState(c) ? left : id('count') }) : setsNextState(c) ? left : id('count')];
+  return handler(c.handlers === 'split' ? 'call' : 'on', 'Take', [param('n', Int)], Int, body);
+}
+const total = (c) => handler(c.handlers === 'split' ? 'call' : 'on', 'Total', [], Int, [repliesAnytime(c) ? N('Reply', { value: id('count') }) : id('count')]);
 
 /** Top-level lines without the block that follows them. Parentheses are closed again. */
 const headsOf = (code, lisp) => code.split('\n').filter((l) => /^[^\s})]/.test(l) && l !== 'end').map((l) => l.replace(/\s*(?:\{|:|\bdo)$/, '') + (lisp ? ')' : '')).join('\n');

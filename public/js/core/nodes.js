@@ -1,4 +1,4 @@
-import { callsRegistries, concatOp, constructStyle, joinAddress, marksFields, newWord } from './lexer.js';
+import { endsWithState, repliesAnytime, setsNextState, callsRegistries, concatOp, constructStyle, joinAddress, marksFields, newWord } from './lexer.js';
 import { checksMessages, hasTypes } from './schema.js';
 import { builtin, onlyFunctions } from './builtins.js';
 import { canonicalName } from './naming.js';
@@ -72,6 +72,10 @@ export const fn = (name, params, retType, body, extra = {}) => N('Fn', { name, v
 /** A function with one version per case: `[patterns, value, condition]`. */
 export const versions = (name, params, retType, arms, extra) => fn(name, params, retType, [N('Versions', { name, arms: arms.map(([patterns, body, when = null]) => ({ patterns, when, body: [body] })) })], extra);
 
+/** How a handler changes one part of the state, at its end. */
+export const changeState = (cfg, name, value) => (endsWithState(cfg) ? N('Finish', { value: null, changes: [{ name, value }] })
+  : setsNextState(cfg) ? N('Next', { name, value }) : N('Assign', { target: id(name), value }));
+
 /**
  * Rewrites tail expressions for languages with explicit returns. In an implicit
  * language the tree is returned untouched.
@@ -80,7 +84,7 @@ function lowerTail(body, cfg) {
   if (cfg.returnStyle === 'implicit' || !body?.length) return body;
   const last = body[body.length - 1];
   const head = body.slice(0, -1);
-  if (['Return', 'Throw', 'Reply', 'Stop'].includes(last.type)) return body;
+  if (['Return', 'Throw', 'Reply', 'Finish', 'Stop'].includes(last.type)) return body;
   if (last.type === 'Using') return [...head, { ...last, body: lowerTail(last.body, cfg) }];
   if (last.type === 'If') return [...head, { ...last, then: lowerTail(last.then, cfg), else: Array.isArray(last.else) ? lowerTail(last.else, cfg) : last.else && lowerTail([last.else], cfg)[0] }];
   if (last.type === 'Versions') return [...head, { ...last, arms: last.arms.map((a) => ({ ...a, body: lowerTail(a.body, cfg) })) }];
@@ -102,7 +106,7 @@ function applyTypes(body, cfg) {
     if (node.type === 'Fn' || node.type === 'Handler') {
       const typed = signature(node);
       if (node.bare) { out.returns = Boolean(node.ret); out.params = node.params.map((p) => ({ ...p, ann: null })); out.ret = null; return out; }
-      out.returns = Boolean(node.ret) && !(node.type === 'Handler' && cfg.replyStyle === 'explicit');
+      out.returns = Boolean(node.ret) && !(node.type === 'Handler' && repliesAnytime(cfg));
       out.params = node.params.map((p) => ({ ...p, ann: typed ? p.ann : null, borrow: p.borrow }));
       out.ret = typed && cfg.returnArrow !== 'none' ? node.ret : null;
     } else if (node.type === 'SupervisorDecl') {
@@ -130,7 +134,7 @@ function applyTypes(body, cfg) {
 function lowerReturns(body, cfg) {
   return body.map((node) => {
     if (node.type === 'Fn') return lowerFn(node, cfg);
-    if (node.handlers) return { ...node, handlers: node.handlers.map((m) => (cfg.replyStyle === 'value' ? lowerFn(m, cfg) : m)) };
+    if (node.handlers) return { ...node, handlers: node.handlers.map((m) => (!repliesAnytime(cfg) ? lowerFn(m, cfg) : m)) };
     if (node.methods) return { ...node, methods: node.methods.map((m) => lowerFn(m, cfg)) };
     return node;
   });

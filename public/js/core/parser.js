@@ -1,6 +1,6 @@
 import { joinVersions, namedOnce, patternNames } from './patterns.js';
 import { applies, callsMessages, checksMessages, hasNotes, hasPatterns, hasTraits, hasTypes, joinsInPatterns, packsBytes, wholeSign } from './schema.js';
-import { armSeparator, bytesValue, canUpdate, concatSign, constructStyle, elseIfWord, errorWords, hasDownHandler, hasMacros, hasRegistries, hasSupervisors, isChar, isTrivia, lambdaExample, marksFields, methodsInside, mutableKeyword, newWord, nullLiteral, numberValue, recordWord, setsNextState, stringValue, supervisorWords, templateParts, tokenize, traitWord, usesArrows, variantWord } from './lexer.js';
+import { endsWithState, armSeparator, bytesValue, canUpdate, concatSign, constructStyle, elseIfWord, errorWords, hasDownHandler, hasMacros, hasRegistries, hasSupervisors, isChar, isTrivia, lambdaExample, marksFields, methodsInside, mutableKeyword, newWord, nullLiteral, numberValue, recordWord, setsNextState, stringValue, supervisorWords, templateParts, tokenize, traitWord, usesArrows, variantWord } from './lexer.js';
 import { PLError, foreignWordHint } from './errors.js';
 import { canonicalName, convertName } from './naming.js';
 import { parseSexpr } from './parser-sexpr.js';
@@ -33,7 +33,7 @@ const ALIASES = { or: '||', and: '&&' };
 const OPEN_ENDED = new Set(['=', ':=', '<-', '|>', '->', '<>', '++', '+', '-', '*', '/', '%', '==', '!=', '<=', '>=', '??', '&&', '||', '|', '&', 'and', 'or', 'not', '..', '..<', '!?', '!']);
 const CONTINUES = new Set(['|>', '.', '?.', '|', '??', '&&', '||']);
 const BLOCKY = new Set(['MacroDecl', 'Using', 'Fn', 'Handler', 'TypeDecl', 'TraitDecl', 'ImplDecl', 'ActorDecl', 'ServerDecl', 'SupervisorDecl', 'ProtocolDecl', 'If', 'Guard', 'Match', 'ForIn', 'CFor', 'While', 'Try', 'Receive', 'Test']);
-const NON_VALUE = new Set(['ExternDecl', 'Defer', 'Import', 'Module', 'RegistryDecl', 'Child', 'Monitor', 'Link', 'Stop', 'Tell', 'Next', 'Reply', 'Let', 'Assign', 'Return', 'Throw', 'Break', 'Continue']);
+const NON_VALUE = new Set(['ExternDecl', 'Defer', 'Import', 'Module', 'RegistryDecl', 'Child', 'Monitor', 'Link', 'Stop', 'Tell', 'Next', 'Reply', 'Finish', 'Let', 'Assign', 'Return', 'Throw', 'Break', 'Continue']);
 
 /** Whether a value can end with this token, so that a sign after it stands between two values. */
 const endsValue = (tok) => Boolean(tok) && (['ident', 'type', 'number', 'string', 'char', 'bytes'].includes(tok.type) || [')', ']', '}'].includes(tok.value));
@@ -329,6 +329,36 @@ class Parser {
 
   // ---- statements
   statement() {
+    const around = this.replyFrom;
+    this.replyFrom = null;
+    const node = this.readStatement();
+    this.replyFrom = around;
+    return node;
+  }
+
+  /** Whether a `with` that comes here is the one of `reply`, and does not change what stands before it. */
+  atEndOfReply() {
+    if (this.replyFrom == null || !this.atKeyword('with')) return false;
+    let depth = 0;
+    for (const t of this.toks.slice(this.replyFrom, this.pos)) depth += this.is(t, '(', '[', '{') ? 1 : this.is(t, ')', ']', '}') ? -1 : 0;
+    return depth === 0;
+  }
+
+  withExample(name) { return this.cfg.blocks === 'braces' ? `with { ${name}: ... }` : `with (${name}: ...)`; }
+
+  /** The parts of the state that change, after `reply value` or `next`. */
+  stateChanges(after) {
+    const t = this.tok;
+    if (!this.atKeyword('with')) this.fail(`expected \`with\` after \`${after}\`, as in \`${after} ${this.withExample('count')}\``);
+    this.next();
+    const [open, close] = this.cfg.blocks === 'braces' ? '{}' : '()';
+    this.expect(open, 'before what changes');
+    const changes = this.args(close);
+    if (!changes.length || changes.some((c) => !c.name)) this.fail('name the parts of the state that change, like count: 1', t);
+    return changes;
+  }
+
+  readStatement() {
     const t = this.tok;
     const { cfg } = this;
     if (this.isFunctionStart()) return this.fn();
@@ -372,6 +402,10 @@ class Parser {
         case 'unless': this.next(); return this.node('Guard', t, { word: 'unless', cond: this.head(), body: this.block() });
         case 'next': {
           this.next();
+          if (endsWithState(cfg)) {
+            if (this.isName(this.tok) && this.is(this.peek(), cfg.assignOp)) this.fail(`the next state is said at the end of a handler: write \`next ${this.withExample(this.tok.value)}\`, or \`reply ... ${this.withExample(this.tok.value)}\` in a call`);
+            return this.node('Finish', t, { value: null, changes: this.stateChanges('next') });
+          }
           const { value: name } = this.nameToken('a state name');
           this.expect(cfg.assignOp, 'after the state name');
           return this.node('Next', t, { name, value: this.expression() });
@@ -383,7 +417,16 @@ class Parser {
           this.expect(cfg.assignOp, 'after the name');
           return this.node('Using', t, { name, value: this.head(), body: this.block() });
         }
-        case 'reply': this.next(); return this.node('Reply', t, { value: this.expression() });
+        case 'reply': if (endsWithState(cfg)) {
+          this.next();
+          if (this.atKeyword('with')) this.fail('`reply` needs a value before `with`. Where nobody waits for one, write `next with`');
+          this.replyFrom = this.pos;
+          const value = this.expression();
+          this.replyFrom = null;
+          if (!this.atKeyword('with')) this.fail(`\`reply\` also says how the state changes: \`reply value ${this.withExample('count')}\`. If it stays the same, ${cfg.returnStyle === 'implicit' ? 'write the value alone, or `return value`' : 'write `return value`'}`, t);
+          return this.node('Finish', t, { value, changes: this.stateChanges('reply') });
+        }
+        this.next(); return this.node('Reply', t, { value: this.expression() });
         case 'stop': this.next(); return this.node('Stop', t);
         case 'monitor': case 'link': this.next(); return this.node(t.value === 'link' ? 'Link' : 'Monitor', t, { value: this.expression() });
         case 'registry': this.next(); return this.node('RegistryDecl', t, checksMessages(this.cfg) ? this.annotated('a registry name') : { name: this.nameToken('a registry name').value });
@@ -1483,7 +1526,7 @@ class Parser {
       } else if (hasMacros(this.cfg) && node.type === 'Ident' && this.at('!') && this.prev.end === t.start && this.is(this.peek(), '(') && this.peek().start === t.end) {
         this.pos += 2;
         node = this.node('MacroCall', node.loc, { name: node.name, args: this.args().map((a) => a.value) });
-      } else if (this.atKeyword('with')) {
+      } else if (this.cfg.update === 'with' && this.atKeyword('with') && !this.atEndOfReply()) {
         this.next();
         const [open, close] = this.cfg.blocks === 'braces' ? '{}' : '()';
         this.expect(open, 'before the fields that change');

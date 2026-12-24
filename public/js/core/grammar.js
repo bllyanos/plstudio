@@ -1,5 +1,6 @@
 import { applies, checksMessages, hasNotes, hasProtocols, hasTraits, hasTypes, hasPatterns, joinsInPatterns, packsBytes, wholeSign } from './schema.js';
 import {
+  endsWithState, repliesAnytime,
   armSeparator, canLink, canMonitor, canUpdate, commentPrefix, docBlock, docPrefix, elseIfWord, errorWords, hasDownHandler, hasMacros, hasRegistries, hasSupervisors, isServerLanguage, joinAddress,
   mutableKeyword, nullLiteral, setsNextState, supervisorWords, templateMark, usesArrows,
   callsRegistries, concatSign, constructStyle, declaresMessages, hasChars, listsTypes, marksFields, methodsInside, newWord, recordWord, traitWord, variantWord,
@@ -195,7 +196,7 @@ function surfaceGrammar(cfg) {
     ['block', `${enclose(body)}${implicit ? '   (* value: last expression *)' : ''}`],
     ['statement', 'simple , terminator | compound'],
     ['terminator', required ? `";"${indent ? ' , [ NEWLINE ]' : ''}` : '";" | NEWLINE'],
-    ['simple', alt(cfg.cleanup === 'defer' && 'defer', 'binding', cfg.mutability !== 'pure_immutable' && 'assignment', 'return', cfg.loops !== 'functional' && 'leave', cfg.errors === 'exceptions' && words.raise, (csp || actors) && 'send', servers && setsNextState(cfg) && 'next', servers && cfg.replyStyle === 'explicit' && 'reply', canMonitor(cfg) && 'watch', actors && '"stop"', 'expression')],
+    ['simple', alt(cfg.cleanup === 'defer' && 'defer', 'binding', cfg.mutability !== 'pure_immutable' && 'assignment', 'return', cfg.loops !== 'functional' && 'leave', cfg.errors === 'exceptions' && words.raise, (csp || actors) && 'send', servers && setsNextState(cfg) && 'next', servers && (repliesAnytime(cfg) || endsWithState(cfg)) && 'reply', canMonitor(cfg) && 'watch', actors && '"stop"', 'expression')],
     ['compound', alt(cfg.cleanup === 'block' && 'using', 'if', cfg.guards !== 'none' && cfg.guards, cfg.matching !== 'if_only' && cfg.matching, cfg.loops !== 'functional' && 'loop', cfg.errors === 'exceptions' && 'try', actors && 'receive')],
   ];
 
@@ -286,8 +287,12 @@ function surfaceGrammar(cfg) {
   if (actors) {
     // The spelling with a method or function also covers waiting, which is an ordinary call.
     statements.push(['send', { operator: 'expression , "!" , expression , [ "after" , sum ]', method: 'postfix , "." , "cast" , "(" , expression , [ "," , expression ] , ")"', function: '"cast" , "(" , expression , "," , expression , [ "," , expression ] , ")"' }[cfg.messageSyntax]]);
-    if (servers && setsNextState(cfg)) statements.push(['next', `"next" , identifier , ${op} , expression`]);
-    if (servers && cfg.replyStyle === 'explicit') statements.push(['reply', '"reply" , expression']);
+    if (servers && endsWithState(cfg)) {
+      const [open, close] = cfg.blocks === 'braces' ? '{}' : '()';
+      statements.push(['next', '"next" , state_changes'], ['reply', '"reply" , expression , state_changes'],
+        ['state_changes', `"with" , "${open}" , identifier , ":" , expression , { "," , identifier , ":" , expression } , "${close}"`]);
+    } else if (servers && setsNextState(cfg)) statements.push(['next', `"next" , identifier , ${op} , expression`]);
+    if (servers && repliesAnytime(cfg)) statements.push(['reply', '"reply" , expression']);
     if (canMonitor(cfg)) statements.push(['watch', `${canLink(cfg) ? '( "monitor" | "link" )' : '"monitor"'} , expression`]);
     statements.push(['receive', `"receive" , ${enclose(`arm , { arm } , [ "after" , expression , ${q(armSeparator(cfg))} , simple ]`)}`]);
   }
@@ -379,7 +384,7 @@ function sexprGrammar(cfg) {
   const words = typeWords(cfg), style = constructStyle(cfg);
   const special = [
     ['special', alt(cfg.moduleUnit === 'declared' && 'module', 'import', cfg.testing === 'blocks' && 'test', 'function', cfg.fnClauses === 'clauses' && 'version', cfg.ffi === 'extern' && 'extern', hasMacros(cfg) && 'macro', cfg.metaprogramming === 'comptime' && 'comptime', { defer: 'defer', block: 'using' }[cfg.cleanup], 'map', canUpdate(cfg) && cfg.update !== 'none' && 'update', style !== 'order' && 'construct', ruleNames(words).join(' | '), actors && (servers ? 'server' : 'actor'), hasProtocols(cfg) && 'protocol', hasSupervisors(cfg) && 'supervisor', hasRegistries(cfg) && 'registry', 'binding', cfg.mutability !== 'pure_immutable' && 'assignment', 'if', cfg.guards !== 'none' && cfg.guards, cfg.matching !== 'if_only' && cfg.matching, loops && 'loop | leave', cfg.comprehension !== 'none' && 'collect',
-      cfg.errors === 'exceptions' && 'try | throw', cfg.errors === 'result' && 'propagate', 'lambda', 'do', 'return', cfg.pipeOp === 'enabled' && 'pipeline', isAsync && 'await', (csp || actors) && 'spawn | message', servers && setsNextState(cfg) && 'next', servers && cfg.replyStyle === 'explicit' && 'reply', canMonitor(cfg) && 'watch', actors && 'stop | receive')],
+      cfg.errors === 'exceptions' && 'try | throw', cfg.errors === 'result' && 'propagate', 'lambda', 'do', 'return', cfg.pipeOp === 'enabled' && 'pipeline', isAsync && 'await', (csp || actors) && 'spawn | message', servers && setsNextState(cfg) && 'next', servers && (repliesAnytime(cfg) || endsWithState(cfg)) && 'reply', canMonitor(cfg) && 'watch', actors && 'stop | receive')],
     ...(cfg.moduleUnit === 'declared' ? [['module', '"(" , "module" , identifier , ")"']] : []),
     ['import', `"(" , "import" , ${{ qualified: 'source', named: '"[" , { identifier } , "]" , "from" , source', open: '"*" , "from" , source' }[cfg.importStyle]} , ")"`],
     ['source', 'string | identifier , { "." , identifier }'],
@@ -475,8 +480,9 @@ function sexprGrammar(cfg) {
   if (actors) {
     const [send, ask] = cfg.messageSyntax === 'operator' ? ['"!"', '"!?"'] : ['"cast"', '"call"'];
     special.push(['message', `"(" , ${servers ? `( ${send} | ${ask} )` : send} , form , form , [ form ] , ")"   (* milliseconds *)`]);
-    if (servers && setsNextState(cfg)) special.push(['next', '"(" , "next" , identifier , form , ")"']);
-    if (servers && cfg.replyStyle === 'explicit') special.push(['reply', '"(" , "reply" , form , ")"']);
+    if (servers && endsWithState(cfg)) special.push(['next', '"(" , "next" , ":" , identifier , form , { ":" , identifier , form } , ")"'], ['reply', '"(" , "reply" , form , ":" , identifier , form , { ":" , identifier , form } , ")"']);
+    else if (servers && setsNextState(cfg)) special.push(['next', '"(" , "next" , identifier , form , ")"']);
+    if (servers && repliesAnytime(cfg)) special.push(['reply', '"(" , "reply" , form , ")"']);
     if (canMonitor(cfg)) special.push(['watch', `"(" , ${canLink(cfg) ? '( "monitor" | "link" )' : '"monitor"'} , form , ")"`]);
     special.push(['stop', '"(" , "stop" , ")"']);
     special.push(['receive', '"(" , "receive" , { arm } , [ "[" , "after" , form , { form } , "]" ] , ")"']);

@@ -1,4 +1,4 @@
-import { bytesValue, canUpdate, concatSign, hasDownHandler, hasRegistries, hasSupervisors, isChar, methodsInside, mutableKeyword, nullLiteral, numberValue, recordWord, stringValue, supervisorWords, templateParts, usesArrows } from './lexer.js';
+import { endsWithState, bytesValue, canUpdate, concatSign, hasDownHandler, hasRegistries, hasSupervisors, isChar, methodsInside, mutableKeyword, nullLiteral, numberValue, recordWord, stringValue, supervisorWords, templateParts, usesArrows } from './lexer.js';
 import { canonicalName, convertName } from './naming.js';
 import { checksMessages, hasPatterns, hasTraits, hasTypes, wholeSign } from './schema.js';
 import { PLError, foreignWordHint } from './errors.js';
@@ -508,8 +508,10 @@ class SexprParser {
       case 'registry': this.need(form, 1, '(registry name)'); return this.node('RegistryDecl', form, checksMessages(this.cfg) ? this.annotated(args[0]) : { name: this.symbol(args[0], 'a registry name') });
       case 'monitor': case 'link': this.need(form, 1, `(${h} actor)`); return this.node(h === 'link' ? 'Link' : 'Monitor', form, { value: this.form(args[0]) });
       case 'stop': return this.node('Stop', form);
-      case 'next': this.need(form, 2, '(next state value)'); return this.node('Next', form, { name: this.symbol(args[0], 'a state name'), value: this.form(args[1]) });
-      case 'reply': this.need(form, 1, '(reply value)'); return this.node('Reply', form, { value: this.form(args[0]) });
+      case 'next': if (endsWithState(this.cfg)) { this.need(form, 2, '(next :state value)'); return this.node('Finish', form, { value: null, changes: this.named(form, args) }); }
+        this.need(form, 2, '(next state value)'); return this.node('Next', form, { name: this.symbol(args[0], 'a state name'), value: this.form(args[1]) });
+      case 'reply': if (endsWithState(this.cfg)) { this.need(form, 3, '(reply value :state value)'); return this.node('Finish', form, { value: this.form(args[0]), changes: this.named(form, args.slice(1)) }); }
+        this.need(form, 1, '(reply value)'); return this.node('Reply', form, { value: this.form(args[0]) });
       case 'return': return this.node('Return', form, { value: args[0] ? this.form(args[0]) : null });
       case 'values': return this.node('Tuple', form, { items: this.body(args) });
       case 'throw': this.need(form, 1, '(throw error)'); return this.node('Throw', form, { value: this.form(args[0]) });

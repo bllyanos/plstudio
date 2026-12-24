@@ -6,7 +6,7 @@ import { asFunction, builtin, byteType, characterType, onlyFunctions } from './b
 import { conversion, externMessage, fixedField, heldBy, immutableMessage, joinHint, movedMessage, movesData, noAccess, noBytes, rebindMessage, stateMessage } from './interpreter.js';
 import { C_LIBRARY } from './library.js';
 import { Float, sizeLimits } from './values.js';
-import { callsRegistries, concatOp, concatSign, constructStyle, hasChars, hasDownHandler, joinAddress, marksFields, setsNextState, sizedTypes, splitAddress } from './lexer.js';
+import { repliesAnytime, callsRegistries, concatOp, concatSign, constructStyle, hasChars, hasDownHandler, joinAddress, marksFields, setsNextState, sizedTypes, splitAddress } from './lexer.js';
 import { hiddenField } from './shapes.js';
 import { failingStep, typeToString } from './ast.js';
 import { LEADS, printPattern, printType } from './printer.js';
@@ -396,7 +396,7 @@ class Checker {
       case 'If': last(node.then); last(node.else); return;
       case 'Match': case 'Versions': node.arms.forEach((a) => last(a.body)); return;
       case 'Block': last(node.body); return;
-      case 'Return': this.expecting(node.value, want); return;
+      case 'Return': case 'Finish': this.expecting(node.value, want); return;
       case 'Propagate': this.expecting(node.value, T('Result', want, null)); return;
       case 'Pipe': { const failing = failingStep(node); if (failing) this.expecting(failing, want); else this.expecting(node.right.type === 'Call' ? node.right : { type: 'Call', callee: node.right }, want); return; }
       case 'Call': if (this.isReader(node.callee) && want.name === 'Result' && want.args?.[0]) this.toRead.set(node.callee, want.args[0]); return;
@@ -696,7 +696,7 @@ class Checker {
   /** True when control never falls off the end, so the last expression's type is irrelevant. */
   endsEarly(body) {
     const last = body.at(-1);
-    return !last || last.type === 'Return' || last.type === 'Throw' || last.type === 'Stop' || (last.type === 'Call' && last.callee.name === 'panic');
+    return !last || last.type === 'Return' || last.type === 'Throw' || last.type === 'Stop' || last.type === 'Finish' || (last.type === 'Call' && last.callee.name === 'panic');
   }
 
   let(node, scope) {
@@ -756,7 +756,13 @@ class Checker {
       }
       case 'Update': return this.update(node, scope);
       case 'Comptime': return this.infer(node.value, scope);
-      case 'Defer': this.infer(node.value, scope); return UNIT;
+      case 'Defer': {
+        const around = this.putOff;
+        this.putOff = true;
+        this.infer(node.value, scope);
+        this.putOff = around;
+        return UNIT;
+      }
       case 'Using': {
         const file = this.infer(node.value, scope);
         if (file && file.name !== 'File') this.report(`\`using\` needs something to close, not ${this.say(file)}`, loc);
@@ -817,7 +823,7 @@ class Checker {
         if (node.value) this.oneType(node.value);
         if (this.fn) {
           this.fn.returns = true;
-          if (this.fn.node.ret && !(this.fn.node.type === 'Handler' && this.cfg.replyStyle === 'explicit')) this.expect(this.open(this.fn.node.ret), got, loc, `\`${this.fn.node.name}\``);
+          if (this.fn.node.ret && !(this.fn.node.type === 'Handler' && repliesAnytime(this.cfg))) this.expect(this.open(this.fn.node.ret), got, loc, `\`${this.fn.node.name}\``);
         }
         return null;
       }
@@ -952,6 +958,7 @@ class Checker {
         else this.expect(slot.ann, got, loc, `\`${node.name}\``);
         return UNIT;
       }
+      case 'Finish': return this.finish(node, scope);
       case 'Reply': {
         const got = this.infer(node.value, scope);
         const handler = this.fn?.node;
@@ -972,7 +979,7 @@ class Checker {
         const handler = this.handlerFor(target, node);
         if (node.delay) this.duration(node.delay, scope);
         if (node.limit) this.duration(node.limit, scope);
-        if (node.type === 'Ask' && handler && !this.server?.handlers.includes(handler) && this.cfg.replyStyle === 'explicit' && handler.kind === 'on' && !this.replies(handler.body)) this.report(`${handler.name} never replies, so do not wait for it`, loc);
+        if (node.type === 'Ask' && handler && !this.server?.handlers.includes(handler) && repliesAnytime(this.cfg) && handler.kind === 'on' && !this.replies(handler.body)) this.report(`${handler.name} never replies, so do not wait for it`, loc);
         if (handler) {
           this.args(handler.name, handler.params, node.message.args ?? [], scope, loc);
           this.takes(node.message.args ?? [], scope, loc);
@@ -1008,7 +1015,7 @@ class Checker {
     const ret = this.open(this.fn?.node.ret);
     const { type, name } = this.fn?.node ?? {};
     if (type === 'Fn' && name && !ret && this.writesReturns) this.report(`\`?\` leaves \`${name}\` with the error, but \`${name}\` returns nothing`, loc);
-    if (!t || !ret || (type === 'Handler' && this.cfg.replyStyle === 'explicit')) return;
+    if (!t || !ret || (type === 'Handler' && repliesAnytime(this.cfg))) return;
     this.leaves(t, ret, `\`${name}\``, loc);
   }
 
@@ -1047,6 +1054,29 @@ class Checker {
     if (t?.name === 'Map') this.expect(t.args?.[0], i, loc, 'this map');
     else if (i && t && i.name !== 'Int') this.report(`an index must be Int, got ${this.say(i)}`, loc);
     return safe ? this.optional(found) : found;
+  }
+
+  /** `reply value with (count: ...)` and `next with (...)`, which end a handler. */
+  finish({ value, changes, loc }, scope) {
+    const handler = this.lambda || this.putOff ? null : this.fn?.node;
+    const word = value ? 'reply' : 'next';
+    const got = value && this.inferAs(value, handler?.ret, scope);
+    if (handler?.type !== 'Handler') this.report(`\`${word}\` only works inside a message handler`, loc);
+    else if (value && handler.kind === 'cast') this.report(`nobody waits for a reply to ${handler.name}: write \`next with\``, loc);
+    else if (value && !handler.ret && this.writesReturns) this.report(`${handler.name} says no type for its reply. Write one after its name, or \`next with\``, loc);
+    else if (value) this.expect(handler.ret, got, loc, `the reply to ${handler.name}`);
+    else if (handler.ret) this.report(`${handler.name} has to reply with ${this.say(handler.ret)}: write \`reply ... with\``, loc);
+    if (this.fn) this.fn.returns = true;
+    const seen = new Set();
+    for (const c of changes) {
+      const slot = this.server?.state.find((v) => v.name === c.name);
+      const type = this.inferAs(c.value, slot?.ann, scope);
+      if (seen.has(c.name)) this.report(`\`${c.name}\` is given twice`, c.value.loc ?? loc);
+      seen.add(c.name);
+      if (!slot && this.server) this.report(`\`${c.name}\` is not part of the state of ${this.server.name}`, c.value.loc ?? loc);
+      else if (slot) this.expect(slot.ann, type, c.value.loc ?? loc, `\`${c.name}\``);
+    }
+    return null;
   }
 
   update(node, scope) {
@@ -1108,7 +1138,7 @@ class Checker {
       const used = valued && i === body.length - 1;
       switch (node.type) {
         case 'Fn': case 'Handler': return node.body && this.unused(node.body, this.cfg.returnStyle === 'implicit' && (Boolean(node.ret) || !this.writesReturns));
-        case 'ServerDecl': return node.handlers.forEach((m) => this.unused(m.body, this.cfg.replyStyle === 'value' && this.cfg.returnStyle === 'implicit' && m.kind !== 'cast'));
+        case 'ServerDecl': return node.handlers.forEach((m) => this.unused(m.body, !repliesAnytime(this.cfg) && this.cfg.returnStyle === 'implicit' && m.kind !== 'cast'));
         case 'TypeDecl': case 'ImplDecl': return this.unused(node.methods ?? [], false);
         case 'If': this.unused(node.then, used); return node.else && this.unused(Array.isArray(node.else) ? node.else : [node.else], used);
         case 'Match': case 'Receive': case 'Versions': return node.arms.forEach((a) => this.unused(a.body, used));
@@ -1230,7 +1260,7 @@ class Checker {
   replies(body) {
     const walk = (list) => {
       for (const n of list ?? []) {
-        if (n.type === 'Reply' || n.type === 'Stop' || n.type === 'Throw' || (n.type === 'Call' && n.callee.name === 'panic')) return 'yes';
+        if (n.type === 'Reply' || n.type === 'Finish' || n.type === 'Stop' || n.type === 'Throw' || (n.type === 'Call' && n.callee.name === 'panic')) return 'yes';
         if (n.type === 'Return') return 'no';
         const parts = { If: [n.then, n.else ? [n.else].flat() : []], Match: (n.arms ?? []).map((a) => a.body), Versions: (n.arms ?? []).map((a) => a.body), Guard: [n.body, []], Using: [n.body], Block: [n.body], Try: [n.body, n.handler], ForIn: [n.body, []], CFor: [n.body, []], While: [n.body, []] }[n.type];
         if (!parts) continue;
@@ -1293,7 +1323,7 @@ class Checker {
       this.fn = { node: m, returns: false };
       const news = m.name === 'Down' ? DOWN.map((what) => (what === 'who' ? this.anyAddress() : STRING)) : [];
       if (m.name === 'Down' && m.params.length !== DOWN.length) this.report(`Down carries ${DOWN.join(' and ')}, not ${m.params.length} value${m.params.length === 1 ? '' : 's'}`, m.loc);
-      const byValue = this.cfg.replyStyle === 'value';
+      const byValue = !repliesAnytime(this.cfg);
       const finish = (body, inner) => {
         const result = this.block(body, inner);
         if (m.ret && byValue && this.cfg.returnStyle === 'implicit' && !this.endsEarly(body)) this.expect(m.ret, result, body.at(-1)?.loc ?? m.loc, `the reply to ${m.name}`);

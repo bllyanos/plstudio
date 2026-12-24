@@ -64,7 +64,7 @@ export const printPattern = (p, cfg) => (cfg.blocks === 'sexpr' ? printSexprPatt
 
 /** Functions of one value stay on one line up to this length. */
 const WIDTH = 78;
-const NO_VALUE = new Set([...BLOCK_STATEMENTS, 'Let', 'Assign', 'Throw', 'Break', 'Continue', 'Tell', 'ChanSend', 'Next', 'Reply', 'Monitor', 'Link', 'Stop', 'Defer', 'Fn', 'Block']);
+const NO_VALUE = new Set([...BLOCK_STATEMENTS, 'Let', 'Assign', 'Throw', 'Break', 'Continue', 'Tell', 'ChanSend', 'Next', 'Reply', 'Finish', 'Monitor', 'Link', 'Stop', 'Defer', 'Fn', 'Block']);
 const isValue = (node) => (node.type === 'Return' ? Boolean(node.value) && !NO_VALUE.has(node.value.type) : !NO_VALUE.has(node.type));
 /** Whether a function says anything about types or defaults, which its versions do not repeat. */
 export const typed = (f) => Boolean(f.ret) || f.params.some((p) => p.ann || p.default);
@@ -164,7 +164,7 @@ class Printer {
   statement(node, tail) {
     const text = this.bare(node, tail);
     if (!this.semi || BLOCK_STATEMENTS.has(node.type) || /(?<!Registry|Extern|Alias|Annotation)Decl$|^(Fn|Test)$/.test(node.type)) return text;
-    if (tail && !['Let', 'Assign', 'Return', 'Throw', 'Break', 'Continue', 'Tell', 'Next', 'Reply', 'Monitor', 'Link', 'Stop', 'Defer'].includes(node.type)) return text;
+    if (tail && !['Let', 'Assign', 'Return', 'Throw', 'Break', 'Continue', 'Tell', 'Next', 'Reply', 'Finish', 'Monitor', 'Link', 'Stop', 'Defer'].includes(node.type)) return text;
     const endsInLayout = this.cfg.blocks === 'indent' && ['Return', 'Reply', 'Let'].includes(node.type) && ((node.value?.type === 'Lambda' && node.value.body.type === 'Block') || node.value?.type === 'Match' || (node.value?.type === 'If' && this.cfg.conditional === 'if_expr'));
     return endsInLayout ? text : `${text};`;
   }
@@ -196,6 +196,7 @@ class Printer {
       case 'Monitor': case 'Link': return `${node.type.toLowerCase()} ${this.expr(node.value)}`;
       case 'Stop': return 'stop';
       case 'Next': return `next ${this.local(node.name)} ${this.cfg.assignOp} ${this.expr(node.value)}`;
+      case 'Finish': return this.finish(node);
       case 'Reply': return `reply ${this.expr(node.value)}`;
       case 'Let': return this.let(node);
       case 'Assign': return `${this.expr(node.target)} ${this.cfg.assignOp} ${this.expr(node.value)}`;
@@ -533,6 +534,14 @@ class Printer {
   }
 
   /** A copy with some fields changed, or everything written out where there is no short way. */
+  /** `reply left with (count: left)`. A value with a `with` of its own needs parentheses. */
+  finish(node) {
+    const [open, close] = this.cfg.blocks === 'braces' ? ['{ ', ' }'] : ['(', ')'];
+    const value = node.value && this.expr(node.value);
+    const head = value ? `reply ${/\bwith [({]/.test(value) ? `(${value})` : value}` : 'next';
+    return `${head} with ${open}${node.changes.map((c) => `${this.local(c.name)}: ${this.expr(c.value)}`).join(', ')}${close}`;
+  }
+
   update(node) {
     const { cfg } = this;
     const changes = node.changes.map((c) => `${this.member(c.name)}: ${this.expr(c.value)}`).join(', ');

@@ -46,8 +46,12 @@ export function lambdaExample(cfg) {
 /** How `else if` is spelled when it is one word, or null. */
 export const elseIfWord = (cfg) => (cfg.elseIf === 'else_if' ? null : cfg.elseIf);
 
+/** Whether a handler ends by saying the next state together with its reply: `reply left with (count: left)`. */
+export const endsWithState = (cfg) => cfg.actorState === 'reply';
 /** With nothing reassignable, a server can only set its next state. */
-export const setsNextState = (cfg) => cfg.actorState === 'next' || cfg.mutability === 'pure_immutable';
+export const setsNextState = (cfg) => cfg.actorState !== 'assign' || cfg.mutability === 'pure_immutable';
+/** Whether `reply` is a statement of its own, and the handler goes on after it. */
+export const repliesAnytime = (cfg) => cfg.replyStyle === 'explicit' && !endsWithState(cfg);
 
 export const isServerLanguage = (cfg) => cfg.concurrency === 'actors' && cfg.actorForm === 'server';
 export const hasSupervisors = (cfg) => cfg.concurrency === 'actors' && cfg.onCrash === 'supervisor';
@@ -173,7 +177,8 @@ export function keywordsFor(cfg) {
     if (cfg.handlers === 'shared') add('on');
     if (hasProtocols(cfg)) add('protocol');
     if (setsNextState(cfg)) add('next');
-    if (cfg.replyStyle === 'explicit') add('reply');
+    if (repliesAnytime(cfg)) add('reply');
+    if (endsWithState(cfg)) add('reply', ...(cfg.blocks === 'sexpr' ? [] : ['with']));
   }
   if (cfg.blocks === 'keywords') add('do', 'end');
   add('import');

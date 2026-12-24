@@ -1,5 +1,5 @@
-import { make, joinTwo, pFields, versions, pList, pJoin, pBytes, packed, unit, note, asText, doc, moduleDoc, importing, text, N, id, of, num, str, nil, list, tuple, call, method, onResult, field, bin, lambda, pipe, ret, iff, match, print, comment, pLit, pBind, pWild, pCtor, T, tInt, tString, tTuple, letb, letMany, param, fn, spawn, tell, handler, child, supervisor, finishProgram, leadsTo, addressIn } from './nodes.js';
-import { canUpdate, hasSupervisors, listsTypes, marksFields, methodsInside, setsNextState } from './lexer.js';
+import { changeState, make, joinTwo, pFields, versions, pList, pJoin, pBytes, packed, unit, note, asText, doc, moduleDoc, importing, text, N, id, of, num, str, nil, list, tuple, call, method, onResult, field, bin, lambda, pipe, ret, iff, match, print, comment, pLit, pBind, pWild, pCtor, T, tInt, tString, tTuple, letb, letMany, param, fn, spawn, tell, handler, child, supervisor, finishProgram, leadsTo, addressIn } from './nodes.js';
+import { repliesAnytime, canUpdate, hasSupervisors, listsTypes, marksFields, methodsInside, setsNextState } from './lexer.js';
 import { hasTraits, applies, describes, checksMessages, hasPatterns, hasTypes, hasNotes, joinsInPatterns, packsBytes, readsTypes } from './schema.js';
 import { functionName } from './naming.js';
 import { PROJECT, packageRef } from './packages.js';
@@ -650,9 +650,9 @@ function serverProgram(cfg, h, start, { health, ready, net, fetchRes, release })
       name: 'HealthChecker', vis: 'pub', params: [], state: [{ name: 'watched', ann: tList, value: list() }],
       handlers: [
         handler(split ? 'cast' : 'on', 'Watch', [param('url', tString)], null, [
-          setsNextState(cfg) ? N('Next', { name: 'watched', value: added }) : N('Assign', { target: id('watched'), value: added }),
+          changeState(cfg, 'watched', added),
         ]),
-        handler(split ? 'call' : 'on', 'Report', [], tList, [cfg.replyStyle === 'explicit' ? N('Reply', { value: results }) : results]),
+        handler(split ? 'call' : 'on', 'Report', [], tList, [repliesAnytime(cfg) ? N('Reply', { value: results }) : results]),
       ],
     }),
     ...start.supervisor,
@@ -692,9 +692,9 @@ function crashProgram(cfg) {
     ? N('ServerDecl', {
       name: actor, vis: 'pub', params: [], state: [{ name: 'count', ann: tInt, value: num(0) }],
       handlers: [
-        handler(kind('cast'), 'Add', [param('n', tInt)], null, [!ends && refuse, setsNextState(cfg) ? N('Next', { name: 'count', value: added }) : N('Assign', { target: id('count'), value: added })].filter(Boolean)),
+        handler(kind('cast'), 'Add', [param('n', tInt)], null, [!ends && refuse, changeState(cfg, 'count', added)].filter(Boolean)),
         ends && handler(kind('cast'), 'Close', [], null, [N('Stop')]),
-        handler(kind('call'), 'Total', [], tInt, [cfg.replyStyle === 'explicit' ? N('Reply', { value: id('count') }) : id('count')]),
+        handler(kind('call'), 'Total', [], tInt, [repliesAnytime(cfg) ? N('Reply', { value: id('count') }) : id('count')]),
       ].filter(Boolean),
     })
     : N('ActorDecl', {

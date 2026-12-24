@@ -1,4 +1,4 @@
-import { callsRegistries, concatSign, hasChars, joinAddress, marksFields, mutableKeyword, nullLiteral, setsNextState, sizedTypes, splitAddress } from './lexer.js';
+import { endsWithState, repliesAnytime, callsRegistries, concatSign, hasChars, joinAddress, marksFields, mutableKeyword, nullLiteral, setsNextState, sizedTypes, splitAddress } from './lexer.js';
 import { applies, hasTraits } from './schema.js';
 import { canonicalName, convertName } from './naming.js';
 import { PLError, foreignWordHint } from './errors.js';
@@ -1032,6 +1032,18 @@ class Interpreter {
         pending.set(node.name, yield* this.ev(node.value, env));
         return undefined;
       }
+      case 'Finish': {
+        const { task, pending } = this.serving(loc, node.value ? 'reply' : 'next');
+        const value = node.value ? yield* this.ev(node.value, env) : undefined;
+        // All of it is worked out before anything changes, so a `?` in there changes nothing.
+        const changes = [];
+        for (const c of node.changes) {
+          if (!task.state.has(c.name)) throw new PLError(`\`${c.name}\` is not part of the state of ${task.name}`, loc);
+          changes.push([c.name, yield* this.ev(c.value, env)]);
+        }
+        for (const [name, to] of changes) pending.set(name, to);
+        throw new Signal('return', value, loc);
+      }
       case 'Reply': {
         const { item, task } = this.serving(loc, 'reply');
         const value = yield* this.ev(node.value, env);
@@ -1306,7 +1318,7 @@ class Interpreter {
       const result = yield* this.handle(node, item, state);
       for (const [name, value] of task.pending) state.vars.get(name).value = value;
       if (item.asked && !item.asked.done) {
-        if (this.cfg.replyStyle === 'explicit') throw new PLError(`the handler for ${item.value.name} finished without a reply`, item.loc);
+        if (repliesAnytime(this.cfg)) throw new PLError(`the handler for ${item.value.name} finished without a reply`, item.loc);
         Object.assign(item.asked, { done: true, value: this.copies ? deepCopy(result) : result });
       }
       task.item = null;
@@ -1638,7 +1650,7 @@ export function rebindMessage(name, cfg) {
   return cfg.varKeyword === 'none' && cfg.mutability !== 'mutable_default' ? immutableMessage(name, cfg) : `\`${name}\` already has a value here, and ${cfg.name} uses every name once`;
 }
 
-export const stateMessage = (name, cfg) => `state is never reassigned in ${cfg.name}: write \`${cfg.blocks === 'sexpr' ? `(next ${name} ...)` : `next ${name} ${cfg.assignOp} ...`}\``;
+export const stateMessage = (name, cfg) => `state is never reassigned in ${cfg.name}: write \`${endsWithState(cfg) ? { sexpr: `(next :${name} ...)`, braces: `next with { ${name}: ... }` }[cfg.blocks] ?? `next with (${name}: ...)` : cfg.blocks === 'sexpr' ? `(next ${name} ...)` : `next ${name} ${cfg.assignOp} ...`}\``;
 
 export function immutableMessage(name, cfg) {
   if (cfg.mutability === 'pure_immutable') return `cannot reassign \`${name}\`: ${cfg.name} has no mutable bindings`;
