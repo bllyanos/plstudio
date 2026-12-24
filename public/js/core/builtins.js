@@ -37,7 +37,13 @@ const missing = (path, name, loc) => (Object.hasOwn(FILES, textArg(path, name, l
 /** Deterministic fake latency so runs are reproducible. */
 const latencyOf = (url) => 12 + ([...url].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % 40);
 
-const response = (url) => struct('Response', [['status', url.startsWith('/api/') ? 200 : 404], ['url', url], ['body', url.startsWith('/api/') ? 'healthy' : 'not found']]);
+const response = (url, cfg) => {
+  const body = url.startsWith('/api/') ? 'healthy' : 'not found';
+  return struct('Response', [['status', url.startsWith('/api/') ? 200 : 404], ['url', url], ['body', cfg.bytesType === 'own' ? encoded(body) : body]]);
+};
+const encoded = (text) => new Bytes([...new TextEncoder().encode(text)]);
+/** The text in some bytes, or null if they are none in UTF-8. */
+const decoded = (data) => { try { return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(new Uint8Array(data)); } catch { return null; } };
 
 const T = (name, ...args) => ({ name, args });
 const [A, B, K, V] = ['a', 'b', 'k', 'v'].map((n) => T(n));
@@ -55,6 +61,20 @@ export const bytesOf = (cfg) => (cfg.bytesType === 'own' ? BYTES : List(byteType
 const NUMBERS = (cfg) => ['Int', 'Float', ...sizedTypes(cfg), ...(cfg.decimals === 'builtin' ? ['Decimal'] : [])];
 /** Halves go up, as they do for Float. */
 const roundHalf = ({ n, scale }) => { const unit = 10n ** BigInt(scale); const x = n * 2n + unit; return x / (unit * 2n) - (x < 0n && x % (unit * 2n) !== 0n ? 1n : 0n); };
+
+/** A function that only languages with a type for bytes have. */
+const ofBytes = (name, about, takes, gives, fn) => {
+  const t = (cfg) => [typeof takes === 'function' ? takes(cfg) : takes, typeof gives === 'function' ? gives(cfg) : gives];
+  const count = t({}).at(0).length;
+  const wanted = { Bytes: (v) => v instanceof Bytes, String: (v) => typeof v === 'string', Int: isInt, List: Array.isArray };
+  return {
+    group: 'Bytes', name, about, only: ['bytesType', 'own'], min: count, max: count, t,
+    fn: (rt, args, loc) => {
+      t(rt.cfg)[0].forEach((type, i) => need(wanted[type.name](args[i]), `${name} needs ${type.name}, not ${typeName(args[i])}`, loc));
+      return fn(rt, args[0], args[1], args[2], loc);
+    },
+  };
+};
 
 export const BUILTINS = {
   // ---- output and conversion
@@ -144,12 +164,45 @@ export const BUILTINS = {
   char: { group: 'Text', name: 'char', about: 'The character with this code point', only: ['charType', 'char'], min: 1, max: 1, t: [[INT], CHAR], fn: (rt, [n], loc) => { need(isInt(n) && n >= 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff), `there is no character ${format(n)}`, loc); return new Char(String.fromCodePoint(Number(n))); } },
   bytes: { group: 'Bytes', name: 'bytes', about: 'The bytes of a text in UTF-8', min: 1, max: 1, t: (cfg) => [[STRING], bytesOf(cfg)], fn: (rt, [s], loc) => { const data = [...new TextEncoder().encode(textArg(s, 'bytes', loc))]; return rt.cfg.bytesType === 'own' ? new Bytes(data) : rt.octets(data); } },
   frombytes: {
-    group: 'Bytes', name: 'fromBytes', about: 'The text in some bytes. Crashes if they are no text', min: 1, max: 1, t: (cfg) => [[bytesOf(cfg)], STRING], fn: (rt, [b], loc) => {
+    group: 'Bytes', name: 'fromBytes', about: (cfg) => `The text in some bytes. ${cfg.bytesType === 'own' ? 'Fails' : 'Crashes'} if they are no text`, min: 1, max: 1, t: (cfg) => [[bytesOf(cfg)], cfg.bytesType === 'own' ? Fallible(STRING) : STRING], fn: (rt, [b], loc) => {
       const data = b instanceof Bytes ? b.data : listArg(b, 'fromBytes', loc);
       need(data.every((n) => isWhole(n) && plainNumber(n) >= 0 && plainNumber(n) <= 255), 'a byte is a number from 0 to 255', loc);
-      try { return new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array(data.map((n) => Number(plainNumber(n))))); } catch { throw new PLError('these bytes are no text in UTF-8', loc); }
+      const text = decoded(data.map((n) => Number(plainNumber(n))));
+      const problem = text === null ? 'these bytes are no text in UTF-8' : null;
+      if (rt.cfg.bytesType === 'own') return rt.outcome(problem, text, loc);
+      need(!problem, problem, loc);
+      return text;
     },
   },
+  byteat: ofBytes('byteAt', 'The byte at a position, from 0 to 255, if there is one', [BYTES, INT], Maybe(INT), (rt, b, i) => { const at = Number(plainNumber(i)); return rt.optional(at >= 0 && at < b.data.length, b.data[at]); }),
+  bytesslice: ofBytes('bytesSlice', 'The bytes from one position up to, but without, another. Positions outside count as the ends', [BYTES, INT, INT], BYTES, (rt, b, from, to) => {
+    const [i, j] = [from, to].map((n) => Math.max(0, Math.min(b.data.length, Number(plainNumber(n)))));
+    return new Bytes(b.data.slice(i, Math.max(i, j)));
+  }),
+  bytesfind: ofBytes('bytesFind', 'Where some bytes are in others for the first time', [BYTES, BYTES], Maybe(INT), (rt, b, part) => {
+    const at = [...b.data, null].findIndex((_, i) => i + part.data.length <= b.data.length && part.data.every((n, k) => n === b.data[i + k]));
+    return rt.optional(at >= 0, at);
+  }),
+  bytesstartwith: ofBytes('bytesStartWith', 'Whether bytes begin with others', [BYTES, BYTES], BOOL, (rt, b, start) => start.data.length <= b.data.length && start.data.every((n, i) => n === b.data[i])),
+  joinbytes: ofBytes('joinBytes', 'All of them in a row', [List(BYTES)], BYTES, (rt, all) => new Bytes(all.flatMap((b) => b.data))),
+  bytesfromlist: ofBytes('bytesFromList', 'Bytes from numbers', (cfg) => [List(byteType(cfg))], BYTES, (rt, all, _, __, loc) => {
+    const data = all.map((n) => Number(plainNumber(n)));
+    need(data.every((n) => Number.isInteger(n) && n >= 0 && n <= 255), 'a byte is a number from 0 to 255', loc);
+    return new Bytes(data);
+  }),
+  bytestolist: ofBytes('bytesToList', 'Bytes as numbers', [BYTES], (cfg) => List(byteType(cfg)), (rt, b) => rt.octets(b.data)),
+  tobase64: ofBytes('toBase64', 'Bytes as letters and digits, four for three bytes', [BYTES], STRING, (rt, b) => btoa(String.fromCharCode(...b.data))),
+  frombase64: ofBytes('fromBase64', 'The bytes in such a text', [STRING], Fallible(BYTES), (rt, s, _, __, loc) => {
+    let data = null;
+    try { data = [...atob(s)].map((c) => c.charCodeAt(0)); } catch { /* no Base64 */ }
+    const fits = data && btoa(String.fromCharCode(...data)) === s;
+    return rt.outcome(fits ? null : 'this is no Base64', fits && new Bytes(data), loc);
+  }),
+  tohex: ofBytes('toHex', 'Bytes as two digits each, from 0 to f', [BYTES], STRING, (rt, b) => b.data.map((n) => n.toString(16).padStart(2, '0')).join('')),
+  fromhex: ofBytes('fromHex', 'The bytes of such digits', [STRING], Fallible(BYTES), (rt, s, _, __, loc) => {
+    const fits = /^([\da-f]{2})*$/i.test(s);
+    return rt.outcome(fits ? null : 'bytes have two digits each, from 0 to f', fits && new Bytes((s.match(/../g) ?? []).map((x) => parseInt(x, 16))), loc);
+  }),
 
   // ---- absence and errors
   some: { min: 1, max: 1, fn: (rt, [v]) => variant('Some', v) },
@@ -215,13 +268,14 @@ export const BUILTINS = {
   httpget: {
     group: 'Network', name: 'httpGet', about: 'Fetches a page', min: 1, max: 1, part: 'http', t: [[STRING], T('Response')], waits: true, fn: function* (rt, [url], loc) {
       need(typeof url === 'string', 'httpGet needs a URL string', loc);
-      const pending = rt.timer(latencyOf(url), response(url));
+      const pending = rt.timer(latencyOf(url), response(url, rt.cfg));
       if (rt.cfg.concurrency === 'async_await') return pending;
       yield* rt.wait(() => pending.done, loc);
       return pending.value;
     },
   },
   readfile: { group: 'Files', name: 'readFile', about: 'Everything in a file, by its path', min: 1, max: 1, part: 'files', t: [[STRING], Fallible(STRING)], fn: (rt, [path], loc) => rt.outcome(missing(path, 'readFile', loc), FILES[path], loc) },
+  readfilebytes: { group: 'Files', name: 'readFileBytes', about: 'Everything in a file, also if it is no text', only: ['bytesType', 'own'], min: 1, max: 1, part: 'files', t: [[STRING], Fallible(BYTES)], fn: (rt, [path], loc) => { const problem = missing(path, 'readFileBytes', loc); return rt.outcome(problem, problem ? null : encoded(FILES[path]), loc); } },
   readlines: { group: 'Files', name: 'readLines', about: 'The lines of a file, by its path', min: 1, max: 1, part: 'files', t: [[STRING], Fallible(List(STRING))], fn: (rt, [path], loc) => { const problem = missing(path, 'readLines', loc); return rt.outcome(problem, problem ? null : FILES[path].split('\n'), loc); } },
   open: { group: 'Files', name: 'open', about: 'Opens a file', min: 1, max: 1, part: 'files', t: [[STRING], Fallible(FILE)], fn: (rt, [path], loc) => { const found = Object.hasOwn(FILES, textArg(path, 'open', loc)); return rt.outcome(found ? null : `there is no file ${path}`, found && rt.open(path, FILES[path], loc), loc); } },
   readall: { group: 'Files', name: 'readAll', about: 'Everything in an open file', min: 1, max: 1, part: 'files', t: [[FILE], STRING], fn: (rt, [file], loc) => fileArg(file, loc).content },
@@ -286,11 +340,14 @@ const MODULES = {
     from: 'str', length: only('length', ...aText, [STRING], INT), isEmpty: only('isempty', ...aText, [STRING], BOOL), contains: only('contains', ...aText, [STRING, STRING], BOOL),
     startsWith: 'startswith', split: 'split', trim: 'trim', replace: 'replace', upper: 'upper', lower: 'lower', parseInt: 'parseint', chars: 'chars', char: 'char', bytes: 'bytes', fromBytes: 'frombytes',
   },
-  bytes: { length: only('length', 'Bytes', isKind('bytes'), [BYTES], INT), isEmpty: only('isempty', 'Bytes', isKind('bytes'), [BYTES], BOOL) },
+  bytes: {
+    at: 'byteat', slice: 'bytesslice', find: 'bytesfind', startsWith: 'bytesstartwith', join: 'joinbytes', fromList: 'bytesfromlist', toList: 'bytestolist', toBase64: 'tobase64', fromBase64: 'frombase64', toHex: 'tohex', fromHex: 'fromhex',
+    length: only('length', 'Bytes', isKind('bytes'), [BYTES], INT), isEmpty: only('isempty', 'Bytes', isKind('bytes'), [BYTES], BOOL),
+  },
   math: { toFloat: 'tofloat', toInt: 'toint', round: 'round', sqrt: 'sqrt', abs: 'abs', min: 'min', max: 'max', div: 'div' },
   options: { isSome: 'issome', isNone: 'isnone', unwrap: only('unwrap', 'an Option', isOption, [T('Option', A)], A), unwrapOr: only('unwrapor', 'an Option', isOption, [T('Option', A), A], A), okOr: 'okor' },
   results: { isOk: 'isok', isErr: 'iserr', unwrap: only('unwrap', 'a Result', isResult, [T('Result', A, B)], A), unwrapOr: only('unwrapor', 'a Result', isResult, [T('Result', A, B), A], A), unwrapErr: 'unwraperr', mapErr: 'maperr' },
-  files: { read: 'readfile', lines: 'readlines', open: 'open', readAll: 'readall', readLine: 'readline', writeLine: 'writeline', close: 'close' },
+  files: { read: 'readfile', readBytes: 'readfilebytes', lines: 'readlines', open: 'open', readAll: 'readall', readLine: 'readline', writeLine: 'writeline', close: 'close' },
   http: { get: 'httpget' },
   time: { sleep: 'sleep', infinity: 'infinity' },
   actors: { cast: 'cast', call: 'call', alive: 'alive', as: 'addressas', registered: 'registered' },

@@ -217,6 +217,7 @@ class SexprParser {
     }
     const { type } = form.tok;
     if (type === 'number') return { type: 'PLiteral', value: numberValue(form.tok) };
+    if (type === 'bytes') return { type: 'PLiteral', value: new Bytes(bytesValue(form.tok)) };
     if (type === 'string') return { type: 'PLiteral', value: isChar(form.tok, this.cfg) ? charValue(form.tok, this.cfg) : stringValue(form.tok) };
     if (form.atom === '_' || form.atom === 'else') return { type: 'PWild' };
     if (form.atom === 'true' || form.atom === 'false') return { type: 'PLiteral', value: form.atom === 'true' };

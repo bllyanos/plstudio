@@ -2,7 +2,7 @@ import { callsRegistries, concatSign, hasChars, joinAddress, marksFields, mutabl
 import { applies, hasTraits } from './schema.js';
 import { canonicalName, convertName } from './naming.js';
 import { PLError, foreignWordHint } from './errors.js';
-import { BUILTINS, asFunction, builtin, onlyFunctions } from './builtins.js';
+import { BUILTINS, asFunction, builtin, inModules, onlyFunctions } from './builtins.js';
 import { failingStep } from './ast.js';
 import { Bytes, Char, Decimal, Float, INFINITY, NONE, Sized, characters, compareDecimals, decimalMath, deepCopy, dict, equal, errorValue, float, format, isInt, isNumeric, isWhole, keyOf, plainNumber, sizeLimits, smallest, struct, toDecimal, tuple, typeName, variant } from './values.js';
 import { C_LIBRARY } from './library.js';
@@ -464,9 +464,9 @@ class Interpreter {
   items(v, loc) {
     if (Array.isArray(v)) return v;
     if (v?.k === 'set') return [...v.entries.values()];
-    if (v instanceof Bytes) return this.octets(v.data);
+    if (v instanceof Bytes && this.cfg.textAccess === 'direct') return this.octets(v.data);
     if (typeof v === 'string' && this.cfg.textAccess === 'direct') return this.characters(v);
-    throw new PLError(typeof v === 'string' ? noAccess(this.cfg) : `cannot loop over ${typeName(v)}`, loc);
+    throw new PLError(typeof v === 'string' ? noAccess(this.cfg) : v instanceof Bytes ? noBytes(this.cfg) : `cannot loop over ${typeName(v)}`, loc);
   }
 
   /** The items of one list, which are all Float if one of them is and the compiler knows it. */
@@ -1127,6 +1127,7 @@ class Interpreter {
       return { found: Boolean(entry), value: entry?.[1], problem: `there is no ${format(i, this.nil, true)} in this map` };
     }
     if (typeof object === 'string' && this.cfg.textAccess !== 'direct') throw new PLError(noAccess(this.cfg), loc);
+    if (object instanceof Bytes && this.cfg.textAccess !== 'direct') throw new PLError(noBytes(this.cfg), loc);
     const items = typeof object === 'string' ? this.characters(object) : object instanceof Bytes ? this.octets(object.data) : object;
     if (!Array.isArray(items)) throw new PLError(`cannot index ${typeName(object)}`, loc);
     if (!isInt(i)) throw new PLError(`an index must be Int, not ${typeName(i)}`, loc);
@@ -1549,6 +1550,8 @@ export function joinHint(op, a, b, cfg) {
 }
 
 /** Texts are no lists in some languages. */
+/** Bytes work like a text does: as a list, or with functions only. */
+export const noBytes = (cfg) => { const spell = (at, list) => (inModules(cfg) ? list : at); return `Bytes are no list in ${cfg.name}. \`${convertName(spell('byteAt', 'bytes.at'), cfg.naming)}\` gives the byte at a position, and \`${convertName(spell('bytesToList', 'bytes.toList'), cfg.naming)}\` gives them all`; };
 export const noAccess = (cfg) => `a String has no positions in ${cfg.name}. ${cfg.blocks === 'sexpr' ? '(chars text)' : 'chars(text)'} makes a list of its ${cfg.textUnit === 'byte' ? 'bytes' : 'characters'}`;
 
 const always = () => true;

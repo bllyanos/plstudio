@@ -2,6 +2,7 @@
  * Patterns, apart from how they are written: the versions of a function become one function
  * that looks at its arguments, and a set of patterns can be asked what it leaves out.
  */
+import { printBytes } from './values.js';
 
 /** The versions inside a function or handler, or null if it has one body for everything. */
 export const versionsOf = (node) => (node?.body?.[0]?.type === 'Versions' ? node.body[0].arms : null);
@@ -84,7 +85,7 @@ export function namedOnce(patterns, fail) {
 }
 
 // ---- coverage -------------------------------------------------------------
-const literalKey = (value) => (typeof value === 'string' ? JSON.stringify(value) : value?.k === 'char' ? `'${value.v}'` : String(value?.k === 'float' ? value.v : value));
+const literalKey = (value) => (typeof value === 'string' ? JSON.stringify(value) : value?.k === 'char' ? `'${value.v}'` : value?.k === 'bytes' ? printBytes(value.data) : String(value?.k === 'float' ? value.v : value));
 
 /** What the outside of a pattern asks for, and the patterns inside. Null if anything fits. */
 function outside(p) {

@@ -87,9 +87,10 @@ test('looking into a text', () => {
 
 test('bytes', () => {
   const own = a({ bytesType: 'own' });
-  prints(own, 'let b = b"hi\\xff"\nprint(b, length(b), b[2], b == b"hi\\xff", b"a" + b"b")\nprint(bytes("é"), fromBytes(bytes("é")))', 'b"hi\\xff" 3 255 true b"ab"', 'b"\\xc3\\xa9" é');
+  prints(own, 'let b = b"hi\\xff"\nprint(b, length(b), b[2], b == b"hi\\xff", b"a" + b"b")\nprint(bytes("é"), fromBytes(bytes("é")))', 'b"hi\\xff" 3 255 true b"ab"', 'b"\\xc3\\xa9" Ok("é")');
   prints(a(), 'print(bytes("é"), fromBytes([104, 105]))', '[195, 169] hi');
-  fails(own, 'print(fromBytes(b"\\xff"))', 'runtime', /no text in UTF-8/);
+  prints(own, 'print(fromBytes(b"\\xff"))', 'Err("these bytes are no text in UTF-8")');
+  fails(a({ bytesType: 'list' }), 'print(fromBytes([255]))', 'runtime', /no text in UTF-8/);
 });
 
 // ---- collections ----------------------------------------------------------

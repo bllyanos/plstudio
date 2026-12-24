@@ -39,7 +39,7 @@ export function printText(value, cfg) {
 }
 
 /** What a pattern compares with, in source form. */
-export const printLiteral = (value) => (typeof value === 'string' ? JSON.stringify(value) : value?.k === 'char' ? printChar(value.v) : printNumber(value));
+export const printLiteral = (value) => (typeof value === 'string' ? JSON.stringify(value) : value?.k === 'char' ? printChar(value.v) : value?.k === 'bytes' ? printBytes(value.data) : printNumber(value));
 
 /** Text with values in it, or null where the language joins them piece by piece. */
 export function printTemplate(parts, cfg, expr) {

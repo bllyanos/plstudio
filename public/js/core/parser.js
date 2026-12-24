@@ -738,6 +738,7 @@ class Parser {
       const value = numberValue(this.next());
       return { type: 'PLiteral', value: sign === 1 ? value : value instanceof Float ? new Float(-value.v) : -value };
     }
+    if (t.type === 'bytes') { this.next(); return { type: 'PLiteral', value: new Bytes(bytesValue(t)) }; }
     if (t.type === 'string') { this.next(); return { type: 'PLiteral', value: isChar(t, this.cfg) ? charValue(t, this.cfg) : stringValue(t) }; }
     if (this.at('true', 'false')) return { type: 'PLiteral', value: this.next().value === 'true' };
     if (this.at(this.nil)) { this.next(); return this.nil === 'None' ? { type: 'PCtor', name: 'None', args: [] } : { type: 'PLiteral', value: null }; }

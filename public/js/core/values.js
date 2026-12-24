@@ -56,7 +56,8 @@ function formatDecimal({ n, scale }) {
   const digits = String(n < 0n ? -n : n).padStart(scale + 1, '0');
   return `${n < 0n ? '-' : ''}${scale ? `${digits.slice(0, -scale)}.${digits.slice(-scale)}` : digits}`;
 }
-export const printBytes = (data) => `b"${[...data].map((n) => (n === 34 || n === 92 ? `\\${String.fromCharCode(n)}` : n >= 32 && n < 127 ? String.fromCharCode(n) : `\\x${n.toString(16).padStart(2, '0')}`)).join('')}"`;
+/** As it is written in a program. */
+export const printBytes = (data) => `b"${[...data].map((n) => ({ 9: '\\t', 10: '\\n', 13: '\\r', 34: '\\"', 92: '\\\\' }[n] ?? (n >= 32 && n < 127 ? String.fromCharCode(n) : `\\x${n.toString(16).padStart(2, '0')}`))).join('')}"`;
 export const printChar = (v) => `'${v === "'" || v === '\\' ? `\\${v}` : v === '\n' ? '\\n' : v === '\t' ? '\\t' : v}'`;
 const formatFloat = (v) => (Number.isInteger(v) && Math.abs(v) < 1e21 ? v.toFixed(1) : String(v).replace('Infinity', 'inf').replace('NaN', 'nan'));
 

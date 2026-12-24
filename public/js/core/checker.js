@@ -3,7 +3,7 @@ import { givesTasks, applies, checksMessages, hasTraits, hasTypes } from './sche
 import { canonicalName, convertName } from './naming.js';
 import { PLError, foreignWordHint } from './errors.js';
 import { asFunction, builtin, byteType, characterType, onlyFunctions } from './builtins.js';
-import { conversion, externMessage, fixedField, heldBy, immutableMessage, joinHint, movedMessage, movesData, noAccess, rebindMessage, stateMessage } from './interpreter.js';
+import { conversion, externMessage, fixedField, heldBy, immutableMessage, joinHint, movedMessage, movesData, noAccess, noBytes, rebindMessage, stateMessage } from './interpreter.js';
 import { C_LIBRARY } from './library.js';
 import { Float, sizeLimits } from './values.js';
 import { callsRegistries, concatOp, concatSign, constructStyle, hasChars, hasDownHandler, joinAddress, marksFields, setsNextState, sizedTypes, splitAddress } from './lexer.js';
@@ -940,7 +940,7 @@ class Checker {
   itemOf(t, loc) {
     t = this.text(t);
     if (t?.name === 'String') return this.cfg.textAccess === 'direct' ? characterType(this.cfg) : this.report(noAccess(this.cfg), loc);
-    if (t?.name === 'Bytes') return byteType(this.cfg);
+    if (t?.name === 'Bytes') return this.cfg.textAccess === 'direct' ? byteType(this.cfg) : this.report(noBytes(this.cfg), loc);
     if (t && t.name !== 'List' && t.name !== 'Set') return this.report(`cannot loop over ${this.say(t)}`, loc);
     return t?.args?.[0] ?? null;
   }
@@ -956,6 +956,7 @@ class Checker {
   element(t, i, loc, safe = this.cfg.indexing === 'optional') {
     t = this.text(t);
     if (t?.name === 'String' && this.cfg.textAccess !== 'direct') return this.report(noAccess(this.cfg), loc);
+    if (t?.name === 'Bytes' && this.cfg.textAccess !== 'direct') return this.report(noBytes(this.cfg), loc);
     const found = t?.name === 'String' ? characterType(this.cfg) : t?.name === 'Bytes' ? byteType(this.cfg) : t?.args?.[t.name === 'Map' ? 1 : 0] ?? null;
     if (t && !['List', 'String', 'Map', 'Bytes'].includes(t.name)) return this.report(`cannot index ${this.say(t)}`, loc);
     if (t?.name === 'Map') this.expect(t.args?.[0], i, loc, 'this map');
@@ -1664,7 +1665,7 @@ class Checker {
       const some = type.variants?.filter((v) => v.fields.some((f) => f.name === node.name)).map((v) => v.name);
       return this.report(some?.length ? `only ${some.join(', ')} ${some.length === 1 ? 'has' : 'have'} \`${node.name}\`, so look first which ${object.name} it is` : `${object.name} has no field \`${node.name}\``, node.loc);
     }
-    if (object.name === 'Response') return { status: INT, url: STRING, body: STRING }[node.name] ?? this.report(`Response has no field \`${node.name}\``, node.loc);
+    if (object.name === 'Response') return { status: INT, url: STRING, body: this.cfg.bytesType === 'own' ? BYTES : STRING }[node.name] ?? this.report(`Response has no field \`${node.name}\``, node.loc);
     if (object.name === 'Error') return node.name === 'message' ? null : this.report(`Error has no field \`${node.name}\``, node.loc);
     return this.report(`${this.say(bare(object))} has no field \`${node.name}\``, node.loc);
   }
@@ -1694,7 +1695,7 @@ class Checker {
     if (p.type === 'PWhole') { this.bind(p.pattern, type, scope); this.introduce(p.name, type, scope, p.nameLoc ?? p.loc); return; }
     if (p.type === 'PBind') this.introduce(p.name, type, scope, p.loc);
     if (p.type === 'PLiteral' && type && p.value !== null) {
-      const own = this.infer({ type: { string: 'Str', boolean: 'Bool' }[typeof p.value] ?? (p.value.k === 'char' ? 'Char' : 'Num'), value: p.value }, scope);
+      const own = this.infer({ type: { string: 'Str', boolean: 'Bool' }[typeof p.value] ?? ({ char: 'Char', bytes: 'Bytes' }[p.value.k] ?? 'Num'), value: p.value }, scope);
       if (!this.compatible(bare(type), own)) this.report(`this is ${this.say(type)}, which is never ${this.say(own)}`, p.loc);
     }
     const known = bare(type);
