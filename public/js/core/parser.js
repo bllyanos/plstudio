@@ -427,6 +427,13 @@ class Parser {
           return this.node('Finish', t, { value, changes: this.stateChanges('reply') });
         }
         this.next(); return this.node('Reply', t, { value: this.expression() });
+        case 'delegate': {
+          this.next();
+          this.replyFrom = this.pos;
+          const value = this.expression();
+          this.replyFrom = null;
+          return this.node('Finish', t, { value, delegated: true, changes: this.atKeyword('with') ? this.stateChanges('delegate value') : [] });
+        }
         case 'stop': this.next(); return this.node('Stop', t);
         case 'monitor': case 'link': this.next(); return this.node(t.value === 'link' ? 'Link' : 'Monitor', t, { value: this.expression() });
         case 'registry': this.next(); return this.node('RegistryDecl', t, checksMessages(this.cfg) ? this.annotated('a registry name') : { name: this.nameToken('a registry name').value });

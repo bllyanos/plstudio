@@ -173,6 +173,11 @@ const SPECIMENS = {
     : c.concurrency === 'csp_channels' ? [spawn(call('load', id('out'))), letb('page', N('ChanRecv', { channel: id('out') }))]
       : [tell(id('counter'), call('Add', num(1)))]),
   actorState: (c) => [counter([add(c), take(c)])],
+  delegation: (c) => [N('ServerDecl', { name: 'Reports', vis: 'plain', params: [], state: [{ name: 'started', ann: Int, value: num(0) }], handlers: [
+    handler(c.handlers === 'split' ? 'call' : 'on', 'Report', [param('id', Int)], Str, [
+      N('Finish', { value: call('buildReport', id('id')), delegated: c.delegation === 'delegate', changes: [{ name: 'started', value: bin('+', id('started'), num(1)) }] }),
+    ]),
+  ] })],
   actorForm: (c) => (c.actorForm === 'server' ? [counter([add(c), total(c)])]
     : [N('ActorDecl', { name: 'Counter', vis: 'plain', messages: [{ name: 'Add', params: [param('n', Int)] }], body: [N('Receive', { arms: [{ pattern: { type: 'PCtor', name: 'Add', args: [{ type: 'PBind', name: 'n' }] }, body: [print(id('n'))] }] })] })]),
   protocol: (c) => [

@@ -560,7 +560,8 @@ class Printer {
   finish(node) {
     const [open, close] = this.cfg.blocks === 'braces' ? ['{ ', ' }'] : ['(', ')'];
     const value = node.value && this.expr(node.value);
-    const head = value ? `reply ${/\bwith [({]/.test(value) ? `(${value})` : value}` : 'next';
+    if (node.delegated && !node.changes.length) return `delegate ${value}`;
+    const head = value ? `${node.delegated ? 'delegate' : 'reply'} ${/\bwith [({]/.test(value) ? `(${value})` : value}` : 'next';
     return `${head} with ${open}${node.changes.map((c) => `${this.local(c.name)}: ${this.expr(c.value)}`).join(', ')}${close}`;
   }
 

@@ -21,7 +21,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   moduleUnit: 'file', importStyle: 'qualified', resolution: 'relative', cycles: 'forbid', entryPoint: 'main',
   memory: 'gc', cleanup: 'defer', errors: 'result', unusedResult: 'error',
   concurrency: 'async_await', awaitStyle: 'prefix', channelOps: 'arrow',
-  actorForm: 'server', handlers: 'split', protocol: 'checked', protocols: 'none', messageSyntax: 'operator', messageWords: 'none', emptyMessage: 'parens', messageCalls: 'none', tasks: 'none', addressKind: 'none', actorAddress: 'ref', actorState: 'next', replyStyle: 'value', addressForm: 'call', mailbox: 'unbounded', onCrash: 'supervisor', superviseStyle: 'otp',
+  actorForm: 'server', handlers: 'split', protocol: 'checked', protocols: 'none', messageSyntax: 'operator', delegation: 'none', messageWords: 'none', emptyMessage: 'parens', messageCalls: 'none', tasks: 'none', addressKind: 'none', actorAddress: 'ref', actorState: 'next', replyStyle: 'value', addressForm: 'call', mailbox: 'unbounded', onCrash: 'supervisor', superviseStyle: 'otp',
   monitoring: 'both', downStyle: 'message', askResult: 'crash', askTimeout: 'limit', lostMessage: 'drop', unknownMessage: 'crash',
   sharing: 'copy', scheduling: 'preempt', programEnd: 'wait',
   manifest: 'toml', registry: 'central', depStore: 'project', versioning: 'newest', lockfile: 'lock',
@@ -54,6 +54,9 @@ const canNote = (c) => hasTypes(c) && c.blocks !== 'sexpr';
 /** `@json.Name("userName")` stands before a type, a shape or a field. */
 export const hasNotes = (c) => canNote(c) && c.annotations === 'typed';
 export const importsLibrary = (c) => canImportLibrary(c) && c.stdlibImport === 'import';
+const canDelegate = (c) => isServer(c) && c.actorState === 'reply' && c.blocks !== 'sexpr';
+/** `delegate work(n)`: another process works out the reply, and the server goes on. */
+export const delegates = (c) => canDelegate(c) && c.delegation === 'delegate';
 const canSayMessages = (c) => isServer(c) && c.messageSyntax === 'operator' && c.blocks !== 'sexpr';
 /** `call Total() on counter` and `cast Add(1) on counter`, in words. */
 export const saysMessages = (c) => canSayMessages(c) && c.messageWords === 'on';
@@ -843,6 +846,12 @@ export const STEPS = [
         key: 'replyStyle', label: 'Answering a call', under: ['actorForm', 'server'], when: (c) => isServer(c) && c.actorState !== 'reply', options: [
           opt('value', 'The result is the reply', 'A handler answers like a function returns.'),
           opt('explicit', 'reply', 'Answer early and keep working afterwards. GenServer.reply.'),
+        ],
+      },
+      {
+        key: 'delegation', label: 'Replies that take long', under: ['actorForm', 'server'], when: canDelegate, options: [
+          opt('none', 'The server works them out', 'Everybody else waits until it is done. Or it starts a task and sends the result on by hand.'),
+          opt('delegate', 'delegate work(n)', 'A process of its own works out the reply and gives it to whoever waits, while the server goes on with the next message. If it crashes, the server does not. GenServer.reply from a Task, in one word.'),
         ],
       },
       {

@@ -165,6 +165,11 @@ class Interpreter {
   end(task, error, value) {
     if (task.done) return;
     if (error && !(error instanceof Signal || error instanceof PLError || error instanceof RangeError)) throw error; // a bug in this file
+    if (task.worksFor && error && !(error instanceof LimitError) && this.cfg.onCrash !== 'escalate') {
+      const { message } = this.uncaught(error);
+      this.print(`[${task.name} crashed: ${message}. Stopped]`);
+      return this.retire(task, message);
+    }
     if (task.future && task.name === WORK && error) {
       if (error instanceof LimitError || this.cfg.onCrash === 'escalate') { this.retire(task, ''); throw this.uncaught(error); }
       error = this.uncaught(error);
@@ -757,7 +762,7 @@ class Interpreter {
     if (this.compiling && !builtin(canonicalName(name), this.cfg)) throw new PLError(`\`${name}\` is not known while compiling: \`comptime\` can only use functions`, loc);
     const spec = builtin(canonicalName(name), this.cfg);
     if (spec) return spec.constant ? spec.constant.value : { k: 'native', name, spec };
-    if (name === 'self' && this.cfg.concurrency === 'actors') return this.cfg.actorAddress === 'pid' ? this.current : this.current.ref ?? this.current;
+    if (name === 'self' && this.cfg.concurrency === 'actors') { const own = this.current.worksFor ?? this.current; return this.cfg.actorAddress === 'pid' ? own : own.ref ?? own; }
     if (this.cfg.actorAddress === 'name' && this.names.has(name)) return this.names.get(name);
     if (canonicalName(name) === 'free') throw new PLError('`free` only exists with manual memory management', loc);
     throw new PLError(foreignWordHint(name, this.cfg) ?? `\`${name}\` is not defined`, loc);
@@ -1053,7 +1058,8 @@ class Interpreter {
       }
       case 'Finish': {
         const { task, pending } = this.serving(loc, node.value ? 'reply' : 'next');
-        const value = node.value ? yield* this.ev(node.value, env) : undefined;
+        const old = node.delegated ? this.keep(env) : null;
+        const value = node.value && !old ? yield* this.ev(node.value, env) : undefined;
         // All of it is worked out before anything changes, so a `?` in there changes nothing.
         const changes = [];
         for (const c of node.changes) {
@@ -1061,6 +1067,7 @@ class Interpreter {
           changes.push([c.name, yield* this.ev(c.value, env)]);
         }
         for (const [name, to] of changes) pending.set(name, to);
+        if (old) this.delegate(node.value, old, loc);
         throw new Signal('return', value, loc);
       }
       case 'Reply': {
@@ -1309,6 +1316,31 @@ class Interpreter {
     if (!item.holder.done && !due?.done) item.holder.mailbox.push(item);
   }
 
+  /** What the names of a handler stand for right now, as its server goes on and changes them. */
+  keep(env) {
+    if (!env || env === this.globals) return env;
+    const kept = new Env(this.keep(env.parent), env.isFunction);
+    for (const [name, slot] of env.vars) kept.vars.set(name, { ...slot });
+    return kept;
+  }
+
+  /** Lets another process work out the reply. It holds the message now, so whoever waits hears how it ends. */
+  delegate(value, env, loc) {
+    const rt = this;
+    const { current: server } = this;
+    const { item } = server;
+    const task = this.spawn(function* () {
+      let result;
+      try { result = yield* rt.ev(value, env); } catch (e) {
+        if (!(e instanceof Signal) || e.kind !== 'return') throw e;
+        result = e.value;
+      }
+      if (item.asked) Object.assign(item.asked, { done: true, value: rt.copies ? deepCopy(result) : result });
+    }, `${server.name}.${item.value.name ?? item.value.ctor}`);
+    Object.assign(task, { worksFor: server, waitLoc: loc });
+    item.holder = task;
+  }
+
   /** What the running handler is working on. */
   serving(loc, word) {
     const task = this.current;
@@ -1336,7 +1368,7 @@ class Interpreter {
       Object.assign(task, { item, pending: new Map() });
       const result = yield* this.handle(node, item, state);
       for (const [name, value] of task.pending) state.vars.get(name).value = value;
-      if (item.asked && !item.asked.done) {
+      if (item.asked && !item.asked.done && item.holder === task) {
         if (repliesAnytime(this.cfg)) throw new PLError(`the handler for ${item.value.name} finished without a reply`, item.loc);
         Object.assign(item.asked, { done: true, value: this.copies ? deepCopy(result) : result });
       }

@@ -1057,12 +1057,13 @@ class Checker {
   }
 
   /** `reply value with (count: ...)` and `next with (...)`, which end a handler. */
-  finish({ value, changes, loc }, scope) {
+  finish({ value, changes, loc, delegated }, scope) {
     const handler = this.lambda || this.putOff ? null : this.fn?.node;
-    const word = value ? 'reply' : 'next';
+    const word = delegated ? 'delegate' : value ? 'reply' : 'next';
     const got = value && this.inferAs(value, handler?.ret, scope);
     if (handler?.type !== 'Handler') this.report(`\`${word}\` only works inside a message handler`, loc);
     else if (value && handler.kind === 'cast') this.report(`nobody waits for a reply to ${handler.name}: write \`next with\``, loc);
+    else if (delegated && !handler.ret && this.writesReturns) this.expect(T('Unit'), got, loc, `\`${handler.name}\``);
     else if (value && !handler.ret && this.writesReturns) this.report(`${handler.name} says no type for its reply. Write one after its name, or \`next with\``, loc);
     else if (value) this.expect(handler.ret, got, loc, `the reply to ${handler.name}`);
     else if (handler.ret) this.report(`${handler.name} has to reply with ${this.say(handler.ret)}: write \`reply ... with\``, loc);

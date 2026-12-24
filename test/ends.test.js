@@ -61,3 +61,28 @@ test('every language that ends handlers like this can write, read and run its ow
   }
   assert.ok(seen > 50);
 });
+
+test('another process works out what was delegated', () => {
+  const c = { delegation: 'delegate', handlers: 'shared', onCrash: 'stop', actorAddress: 'ref' };
+  const code = (then) => `server Shop {
+  state asked: Int = 0
+  on Slow(n: Int) -> Int { delegate slow(n, asked) with { asked: asked + 1 } }
+  on Read(r: Result<Int, String>) -> Result<Int, String> { delegate Ok(r? + 1) }
+  on Bad() -> Int { delegate panic("oh") }
+  on Asked() -> Int { asked }
+  on Back() -> Int { delegate self !? Asked() }
+  on Quiet() { delegate print("quiet") }
+}
+fn slow(n: Int, was: Int) -> Int { sleep(n); print("done", n, was); n }
+let shop = spawn Shop()
+${then}`;
+  // The server answers while it works, and replies come when they are done.
+  prints(cfg(c), code('shop ! Slow(20)\nshop ! Slow(10)\nprint(shop !? Asked())\nsleep(50)'), '2', 'done 10 1', 'done 20 0');
+  prints(cfg(c), code('print(shop !? Slow(5))\nprint(shop !? Read(Ok(1)), shop !? Read(Err("no")))\nprint(shop !? Back())\nshop !? Quiet()'), 'done 5 0', '5', 'Ok(2) Err("no")', '1', 'quiet');
+  // A crash is only one of the process.
+  prints(cfg(c), code('shop ! Bad()\nsleep(1)\nprint(shop !? Asked())'), '[Shop.Bad crashed: oh. Stopped]', '0');
+  fails(cfg(c), code('print(shop !? Bad())'), 'runtime', /Shop.Bad crashed while answering: oh/);
+  fails(cfg(c), 'server A { on B() -> Int { delegate "a" } }', 'check', /Int, got String/);
+  fails(cfg(c), 'fn f() -> Int { delegate 1 }\nprint(f())', 'check', /`delegate` only works inside a message handler/);
+  assert.match(grammarText(cfg(c)), /"delegate" , expression/);
+});

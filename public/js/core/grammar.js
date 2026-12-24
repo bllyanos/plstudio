@@ -1,4 +1,4 @@
-import { applies, checksMessages, hasNotes, hasProtocols, hasTraits, hasTypes, hasPatterns, joinsInPatterns, packsBytes, saysMessages, wholeSign } from './schema.js';
+import { applies, checksMessages, hasNotes, hasProtocols, hasTraits, hasTypes, hasPatterns, joinsInPatterns, packsBytes, delegates, saysMessages, wholeSign } from './schema.js';
 import {
   endsWithState, repliesAnytime,
   armSeparator, canLink, canMonitor, canUpdate, commentPrefix, docBlock, docPrefix, elseIfWord, errorWords, hasDownHandler, hasMacros, hasRegistries, hasSupervisors, isServerLanguage, joinAddress,
@@ -196,7 +196,7 @@ function surfaceGrammar(cfg) {
     ['block', `${enclose(body)}${implicit ? '   (* value: last expression *)' : ''}`],
     ['statement', 'simple , terminator | compound'],
     ['terminator', required ? `";"${indent ? ' , [ NEWLINE ]' : ''}` : '";" | NEWLINE'],
-    ['simple', alt(cfg.cleanup === 'defer' && 'defer', 'binding', cfg.mutability !== 'pure_immutable' && 'assignment', 'return', cfg.loops !== 'functional' && 'leave', cfg.errors === 'exceptions' && words.raise, (csp || actors) && 'send', servers && setsNextState(cfg) && 'next', servers && (repliesAnytime(cfg) || endsWithState(cfg)) && 'reply', canMonitor(cfg) && 'watch', actors && '"stop"', 'expression')],
+    ['simple', alt(cfg.cleanup === 'defer' && 'defer', 'binding', cfg.mutability !== 'pure_immutable' && 'assignment', 'return', cfg.loops !== 'functional' && 'leave', cfg.errors === 'exceptions' && words.raise, (csp || actors) && 'send', servers && setsNextState(cfg) && 'next', servers && (repliesAnytime(cfg) || endsWithState(cfg)) && 'reply', servers && delegates(cfg) && 'delegate', canMonitor(cfg) && 'watch', actors && '"stop"', 'expression')],
     ['compound', alt(cfg.cleanup === 'block' && 'using', 'if', cfg.guards !== 'none' && cfg.guards, cfg.matching !== 'if_only' && cfg.matching, cfg.loops !== 'functional' && 'loop', cfg.errors === 'exceptions' && 'try', actors && 'receive')],
   ];
 
@@ -290,6 +290,7 @@ function surfaceGrammar(cfg) {
     if (servers && endsWithState(cfg)) {
       const [open, close] = cfg.blocks === 'braces' ? '{}' : '()';
       statements.push(['next', '"next" , state_changes'], ['reply', '"reply" , expression , state_changes'],
+        ...(delegates(cfg) ? [['delegate', '"delegate" , expression , [ state_changes ]']] : []),
         ['state_changes', `"with" , "${open}" , identifier , ":" , expression , { "," , identifier , ":" , expression } , "${close}"`]);
     } else if (servers && setsNextState(cfg)) statements.push(['next', `"next" , identifier , ${op} , expression`]);
     if (servers && repliesAnytime(cfg)) statements.push(['reply', '"reply" , expression']);

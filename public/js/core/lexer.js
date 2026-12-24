@@ -1,4 +1,4 @@
-import { applies, checksMessages, givesTasks, hasNotes, hasPatterns, hasProtocols, hasTraits, saysMessages, wholeSign } from './schema.js';
+import { applies, checksMessages, delegates, givesTasks, hasNotes, hasPatterns, hasProtocols, hasTraits, saysMessages, wholeSign } from './schema.js';
 import { canonicalName } from './naming.js';
 import { Float } from './values.js';
 
@@ -178,6 +178,7 @@ export function keywordsFor(cfg) {
     if (hasProtocols(cfg)) add('protocol');
     if (setsNextState(cfg)) add('next');
     if (repliesAnytime(cfg)) add('reply');
+    if (delegates(cfg)) add('delegate');
     if (endsWithState(cfg)) add('reply', ...(cfg.blocks === 'sexpr' ? [] : ['with']));
   }
   if (cfg.blocks === 'keywords') add('do', 'end');
