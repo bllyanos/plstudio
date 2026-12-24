@@ -332,7 +332,7 @@ function surfaceGrammar(cfg) {
   const inner = asks ? 'request' : cfg.conditional === 'if_expr' ? top : 'choice';
   const filtered = { for: 'expression , "for" , identifier , "in" , or , [ "if" , or ]', bar: 'expression , "|" , identifier , "<-" , or , [ "," , or ]' }[cfg.comprehension];
   const expressions = [
-    ['expression', `lambda | ${piped ? `${inner} , { "|>" , ${top} }` : inner}`],
+    ['expression', `lambda | ${piped ? `${inner} , { "|>" , ${saysMessages(cfg) ? `( ${top} | sent )` : top} }` : inner}`],
     ...(asks ? [['request', `${cfg.conditional === 'if_expr' ? top : 'choice'} , [ "!?" , ${top}${cfg.askTimeout === 'limit' ? ' , [ "within" , sum ]' : ''} ]`]] : []),
     ...(cfg.conditional === 'if_expr' ? [] : [['choice', chosen]]),
     ['lambda', lambdaRule(cfg)],
@@ -345,6 +345,7 @@ function surfaceGrammar(cfg) {
     ['sum', `product , { ( "+" | "-"${cfg.concat === 'plus' ? '' : ` | ${q(concatSign(cfg))}`} ) , product }`],
     ['product', 'unary , { ( "*" | "/" | "%" ) , unary }'],
     ['unary', `( ${alt(...unary)} ) , unary | postfix${saysMessages(cfg) ? ' | said' : ''}${clauses ? ` | "spawn" , unary${clauses}` : ''}`],
+    ...(saysMessages(cfg) && piped ? [['sent', `"cast" , postfix , [ "after" , sum ] | "call" , postfix${cfg.askTimeout === 'limit' ? ' , [ "within" , postfix ]' : ''}`]] : []),
     ...(saysMessages(cfg) ? [['said', `"call" , postfix , "on" , postfix${cfg.askTimeout === 'limit' ? ' , [ "within" , postfix ]' : ''}`]] : []),
     ['postfix', `primary , { arguments | ${updates && cfg.update !== 'spread' ? 'update | ' : ''} "[" , expression , "]" | ${nullable ? '( "." | "?." )' : '"."'} , identifier${isAsync && cfg.awaitStyle === 'postfix' ? ' | "." , "await"' : ''}${cfg.errors === 'result' ? ' | "?"' : ''} }`],
     ['arguments', '"(" , [ argument , { "," , argument } ] , ")"'],

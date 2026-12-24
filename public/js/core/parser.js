@@ -451,7 +451,7 @@ class Parser {
     }
     if (this.saysMessage('cast')) {
       const message = this.saidMessage('cast');
-      return this.node('Tell', t, { target: this.postfix(this.primary()), message, ...(this.eatWord('after') && { delay: this.binary(0) }) });
+      return this.node('Tell', t, { target: this.postfix(this.primary()), message, ...this.delayed() });
     }
     const target = this.expression();
     if (this.at('=', ':=', '<-') && (this.at(cfg.assignOp) || !this.at('<-') || cfg.concurrency !== 'csp_channels')) {
@@ -1380,6 +1380,7 @@ class Parser {
       const t = this.tok;
       if (this.cfg.pipeOp !== 'enabled') this.fail(`${this.cfg.name} has no pipeline operator; chain methods with \`.\` instead`);
       this.next();
+      if (this.saysMessage('cast') || this.saysMessage('call')) { left = this.sentStep(left); continue; }
       const right = this.binary(0);
       left = this.sentAlong(left, right) ?? this.node('Pipe', t, { left, right });
     }
@@ -1521,11 +1522,41 @@ class Parser {
   saysMessage(word) { return this.actors && this.atKeyword(word) && this.isUpper(this.peek()); }
 
   /** The message and the word before the address. */
+  /** A step of `|>` that says a message to what came before. `cast` gives the address back. */
+  sentStep(target) {
+    const t = this.tok;
+    this.needsWords(t.value);
+    this.next();
+    const ask = t.value === 'call' ? { t, target } : null;
+    const message = this.postfix(this.primary(), ask);
+    if (this.atKeyword('on')) this.fail('the address comes from `|>`, so there is no `on` here');
+    if (!ask) return { ...this.node('Tell', t, { target, message, ...this.delayed() }), gives: true };
+    return ask.sent ? message : this.limited({ t, target, message });
+  }
+
+  /** When a cast is sent. */
+  delayed() {
+    if (this.atKeyword('within')) this.fail('nobody waits for a cast. `after 100` sends it 100 milliseconds later');
+    return this.eatWord('after') && { delay: this.binary(0) };
+  }
+
+  /** The end of a call, after its message and its address. */
+  limited({ t, target, message }) {
+    if (this.atKeyword('after')) this.fail(`a call is sent at once${this.cfg.askTimeout === 'limit' ? '. `within 100` waits for at most 100 milliseconds' : ''}`);
+    if (!this.eatWord('within')) return this.node('Ask', t, { target, message });
+    const timed = { t, message, target };
+    const limit = this.postfix(this.primary(), timed);
+    return timed.sent ? limit : this.node('Ask', t, { target, message, limit });
+  }
+
+  needsWords(word) {
+    if (saysMessages(this.cfg)) return;
+    if (this.cfg.messageSyntax === 'operator') this.fail(`messages in ${this.cfg.name} are sent with \`${word === 'call' ? 'actor !? Message()' : 'actor ! Message()'}\``);
+    this.sends('words');
+  }
+
   saidMessage(word) {
-    if (!saysMessages(this.cfg)) {
-      if (this.cfg.messageSyntax === 'operator') this.fail(`messages in ${this.cfg.name} are sent with \`${word === 'call' ? 'actor !? Message()' : 'actor ! Message()'}\``);
-      this.sends('words');
-    }
+    this.needsWords(word);
     this.next();
     const message = this.postfix(this.primary());
     if (!this.eatWord('on')) this.fail(`expected \`on\` and an address, as in \`${word} ${message.name ?? message.callee?.name ?? 'Message'}() on actor\``);
@@ -1539,10 +1570,7 @@ class Parser {
     const ask = { t, message };
     const target = this.postfix(this.primary(), ask);
     if (ask.sent) return target;
-    if (!this.eatWord('within')) return this.node('Ask', t, { target, message });
-    const timed = { t, message, target };
-    const limit = this.postfix(this.primary(), timed);
-    return timed.sent ? limit : this.node('Ask', t, { target, message, limit });
+    return this.limited({ t, target, message });
   }
 
   /** What stands after a value. With `ask`, that is a message, and the first `?` sends it. */

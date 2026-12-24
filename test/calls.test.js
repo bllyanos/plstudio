@@ -61,14 +61,17 @@ test('messages are said with words', () => {
   ok('cast Add(2) on sum\nio.print(call Total() on sum, sum !? Total())', '3 3');
   ok('let n = call Total() on sum + 1\nio.print(n * 2, (call Total() on sum within 500) + n)', '4 3');
   ok('cast Add(2) on sum after 10\nio.print(call Total() on sum)\ntime.sleep(30)\nif call Total() on sum > 2 { io.print("more") }', '1', 'more');
+  ok('sum |> cast Add(2) |> cast Add(3) |> call Total() within 100 |> io.print', '6');
+  ok('sum\n  |> cast Add(2) after 10\n  |> call Total()\n  |> io.print\nlet same = sum |> cast Add(1)\nio.print(same == sum)', '1', 'true');
   // `on`, `call` and `cast` are names everywhere else.
   ok('let on = 4\nlet call = 1\ncast Add(on) on sum\nio.print(call Total() on sum + call, on)', '6 4');
   const shop = `server Shop { call Price(n: Int) -> Result<Int, String> { if n > 5 { Err("too much") } else { Ok(n * 2) } } }
 fn open(n: Int) -> Result<Address<Shop>, String> { if n > 0 { Ok(spawn Shop()) } else { Err("closed") } }
 fn ask(o: Int, n: Int) -> Result<Int, String> { Ok(call Price(n) on (open(o)?)? + 1) }
 fn slow(o: Int, n: Int) -> Result<Int, String> { let shop = open(o)?; Ok(call Price(n) on shop within 500? + 1) }
+fn chain(n: Int) -> Result<Int, String> { let p = spawn Shop() |> call Price(n)?; Ok(p + 1) }
 `;
-  prints(said({ errors: 'result', actorAddress: 'registry', addressForm: 'call' }), `${shop}io.print(ask(1, 2), ask(1, 9), ask(0, 2), slow(1, 2), slow(1, 9))`, 'Ok(5) Err("too much") Err("closed") Ok(5) Err("too much")');
+  prints(said({ errors: 'result', actorAddress: 'registry', addressForm: 'call' }), `${shop}io.print(ask(1, 2), ask(1, 9), ask(0, 2), slow(1, 2), slow(1, 9), chain(2), chain(9))`, 'Ok(5) Err("too much") Err("closed") Ok(5) Err("too much") Ok(5) Err("too much")');
 });
 
 test('what is said wrong is explained', () => {
@@ -76,6 +79,10 @@ test('what is said wrong is explained', () => {
   no('call Add(1) on sum', 'check', /Add is a cast: it never replies/);
   no('cast Total() on sum', 'check', /Total is a call: wait for its reply/);
   no('call Total()', 'syntax', /expected `on` and an address, as in `call Total\(\) on actor`/);
+  no('sum |> cast Add(1) on sum', 'syntax', /the address comes from/);
+  no('sum |> cast Add(1) within 5', 'syntax', /nobody waits for a cast/);
+  no('call Total() on sum after 5', 'syntax', /a call is sent at once/);
+  no('sum |> call Total()', 'syntax', /sent with `actor !\? Message\(\)`/, { messageWords: 'none' });
   no('call Total() on sum', 'syntax', /sent with `actor !\? Message\(\)`/, { messageWords: 'none' });
 });
 

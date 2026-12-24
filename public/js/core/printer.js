@@ -229,6 +229,11 @@ class Printer {
       // A `?` at the end is about the reply, so that of an address needs parentheses.
       const fails = (n) => n && (n.type === 'Propagate' || fails(n.object ?? (n.type === 'Call' ? n.callee : null)));
       const own = (n, text) => (word === 'call' && fails(n) && !text.startsWith('(') ? `(${text})` : text);
+      // The address comes from the step before.
+      if (this.cfg.pipeOp === 'enabled' && (node.gives || node.target.gives || node.target.type === 'Pipe')) {
+        const text = `${this.expr(node.target)} |> ${word} ${message}${time ? ` ${node.limit ? 'within' : 'after'} ${node.limit ? own(time, this.expr(time, 9)) : this.expr(time, 6)}` : ''}`;
+        return min > 0 ? `(${text})` : text;
+      }
       const said = `${word} ${message} on ${own(node.target, target)}${time ? ` ${node.limit ? 'within' : 'after'} ${node.limit ? own(time, this.expr(time, 9)) : this.expr(time, 6)}` : ''}`;
       return min > 8 ? `(${said})` : said;
     }
@@ -497,6 +502,8 @@ class Printer {
         return min > 0 && (node.address || node.as || node.under) ? `(${text})` : text;
       }
       case 'Ask': return this.message(node, '!?', 'call', min);
+      // As a step of `|>`, it gives the address back.
+      case 'Tell': return this.message(node, '!', 'cast', min);
       case 'ChanRecv': return usesArrows(this.cfg) ? `<-${this.expr(node.channel, 9)}` : `${this.expr(node.channel, 9)}.recv()`;
       case 'Range': {
         const s = `${this.expr(node.from, 6)}${node.inclusive ? '..' : '..<'}${this.expr(node.to, 6)}`;
