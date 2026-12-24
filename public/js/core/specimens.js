@@ -133,6 +133,8 @@ const SPECIMENS = {
     c.typeAlias !== 'alias' && N('TypeDecl', { kind: 'adt', distinct: true, name: 'UserId', vis: 'plain', variants: [{ name: 'UserId', fields: [param('value', Int)] }] }),
   ]),
   construct: (c) => [letb('start', point(c)), hasPatterns(c) && takeApart(['x', 'y'], pFields('Point', { x: pBind('x'), y: pBind('y') }), id('start'))],
+  fieldNames: (c) => [N('TypeDecl', { kind: 'adt', name: 'Shape', vis: 'plain', variants: [{ name: 'Rect', fields: [param('w', Int), param('h', Int)] }] }),
+    letb('shape', c.fieldNames === 'shapes' ? N('Call', { callee: id('Rect'), args: [num(3), num(4)] }) : N('Construct', { name: 'Rect', args: [{ name: 'w', value: num(3) }, { name: 'h', value: num(4) }] }))],
   fieldShorthand: (c) => [letb('start', point(c, id('x'), id('y')))],
   fieldRest: () => [takeApart(['x'], pFields('Point', { x: pBind('x'), y: pWild() }), id('start'))],
   fieldDefaults: (c, h) => [h.record('Point', pointFields({ default: num(0) }), { vis: 'plain' }), letb('start', point(c, num(1), c.fieldDefaults === 'on' ? null : num(0)))],

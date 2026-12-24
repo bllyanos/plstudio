@@ -27,6 +27,9 @@ export function hiddenField(type, field, from, cfg) {
   return null;
 }
 
+/** Whether the fields of a value can be given in order, by a language that has names for them. */
+const inOrder = (c, cfg) => c.distinct || constructStyle(cfg) === 'order' || (cfg.fieldNames === 'shapes' && cfg.blocks !== 'sexpr' && c.kind === 'adt' && c.fields.length > 0);
+
 /** How a value of a type is made here, with dots for what goes in: `Point { x: ..., y: ... }`. */
 export function madeLike(ctor, cfg, pattern = false) {
   const { name, fields } = ctor;
@@ -239,7 +242,7 @@ export function shapesOf(nodes, cfg) {
     if ((node.made ?? 'none') !== how) fail(how === 'none' ? `\`${c.name}\` is no class, so it is made as \`${madeLike(c, cfg)}\`` : `objects of \`${c.name}\` are made with \`${madeLike(c, cfg)}\``, loc);
     const named = args.filter((a) => a.name);
     if (c.distinct && named.length) fail(`\`${c.name}\` wraps one value: write \`${madeLike(c, cfg)}\``, loc);
-    if (args.length && !c.distinct && (byName ? named.length < args.length : named.length && cfg.callStyle !== 'named')) fail(`the fields of \`${c.name}\` are given ${byName ? 'by name' : 'in order'}, like \`${madeLike(c, cfg)}\``, loc);
+    if (args.length && !c.distinct && (byName ? named.length < args.length && (named.length || !inOrder(c, cfg)) : named.length && cfg.callStyle !== 'named')) fail(`the fields of \`${c.name}\` are given ${byName ? 'by name' : 'in order'}, like \`${madeLike(c, cfg)}\``, loc);
     const hidden = hiddenField(c.type, null, from, cfg);
     if (hidden) fail(`${hidden}. Call a function of that module to get one`, loc);
     for (const a of named) { const why = hiddenField(c.type, c.fields.find((f) => f.name === a.name), from, cfg); if (why) fail(why, loc); }
@@ -264,10 +267,11 @@ export function shapesOf(nodes, cfg) {
     reached(c, x.from, x.loc);
     const like = () => madeLike(c, cfg, true);
     if (c.distinct ? fields : !byName && fields) fail(`\`${c.name}\` is taken apart in order, like \`${like()}\``, x.loc);
-    if (byName && !c.distinct && x.args?.length) fail(`\`${c.name}\` is taken apart by name, like \`${like()}\``, x.loc);
+    if (x.args?.length && inOrder(c, cfg) && x.args.length !== c.fields.length) fail(`\`${c.name}\` has ${c.fields.length} field${c.fields.length === 1 ? '' : 's'}, got ${x.args.length}`, x.loc);
+    if (!inOrder(c, cfg) && x.args?.length) fail(`\`${c.name}\` is taken apart by name, like \`${like()}\``, x.loc);
     const marked = byName && !c.distinct && cfg.fieldRest === 'marked';
     const rested = cfg.blocks === 'sexpr' ? `(${c.name} ..)` : style === 'braces' ? `${c.name} { .. }` : `${c.name}(..)`;
-    if (marked && !fields && c.fields.length) fail(`\`${c.name}\` has fields: write \`${rested}\` if they do not matter`, x.loc);
+    if (marked && !fields && !x.args?.length && c.fields.length) fail(`\`${c.name}\` has fields: write \`${rested}\` if they do not matter`, x.loc);
     const uses = fields ?? (x.args ?? []).map((q, i) => ({ name: c.fields[i]?.name, pattern: q })).filter((f) => f.pattern.type !== 'PWild');
     for (const { name } of fields ?? []) if (!c.fields.some((f) => f.name === name)) fail(`${c.name} has no field \`${name}\``, x.loc);
     for (const { name } of uses) { const why = hiddenField(c.type, c.fields.find((f) => f.name === name), x.from, cfg); if (why) fail(why, x.loc); }

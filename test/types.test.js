@@ -12,6 +12,17 @@ const POINT = 'struct Point {\n  x: Int\n  y: Int\n}\n';
 const SHAPE = 'enum Shape {\n  Circle(r: Int)\n  Rect(w: Int, h: Int)\n  Dot\n}\n';
 
 // ---- numbers --------------------------------------------------------------
+test('shapes can go without the names of their fields, and structs cannot', () => {
+  const c = (over) => a({ construct: 'names', fieldNames: 'shapes', variants: 'type', ...over });
+  const type = 'type Shape = Rect(w: Int, h: Int) | Dot\nfn area(s: Shape) -> Int {\n  match s {\n    Rect(w, h) => w * h\n    Dot => 0\n  }\n}\n';
+  prints(c(), `${type}print(area(Rect(3, 4)), area(Rect(h: 2, w: 1)), area(Dot))`, '12 2 0');
+  prints(c({ construct: 'braces' }), `${type}print(area(Rect(3, 4)))`, '12');
+  fails(c(), `${type}print(area(Rect(3)))`, 'check', /Rect/);
+  fails(c(), `${type.replace('Rect(w, h) => w * h', 'Rect(w) => w')}print(area(Dot))`, 'check', /`Rect` has 2 fields, got 1/);
+  fails(c(), 'struct One { x: Int }\nprint(One(1).x)', 'check', /the fields of `One` are given by name/);
+  fails(c({ fieldNames: 'always' }), `${type}print(1)`, 'check', /`Rect` is taken apart by name/);
+});
+
 test('Int and Float in one calculation', () => {
   const explicit = a({ numberMix: 'explicit' });
   prints(a(), 'let n = 3\nprint(n * 1.5, n == 3.0, max(n, 2.5))', '4.5 true 3.0');

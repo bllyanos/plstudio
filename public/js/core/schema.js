@@ -15,7 +15,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   matching: 'match', matchArrow: 'fat', armGuard: 'when', listPattern: 'bar', wholePattern: 'none', joinPattern: 'none', bytesPattern: 'none', elseIf: 'else_if', conditional: 'if_expr', guards: 'none',
   loops: 'for_in', rangeSyntax: 'inclusive', indexed: 'pair', comprehension: 'none', forever: 'loop', loopExit: 'plain',
   dataModel: 'struct_trait', productForm: 'variant', traits: 'none', shapeForm: 'own', methodPlace: 'apart', inheritance: 'open', newWord: 'word', variants: 'enum',
-  construct: 'braces', fieldShorthand: 'on', fieldRest: 'marked', fieldDefaults: 'on', update: 'spread', typeAlias: 'alias',
+  construct: 'braces', fieldNames: 'always', fieldShorthand: 'on', fieldRest: 'marked', fieldDefaults: 'on', update: 'spread', typeAlias: 'alias',
   equality: 'content', ordering: 'none', copying: 'share', fieldChange: 'variable', visibility: 'pub_keyword', fieldPrivacy: 'all',
   maps: 'call', sets: 'none', indexing: 'crash',
   moduleUnit: 'file', importStyle: 'qualified', resolution: 'relative', cycles: 'forbid', entryPoint: 'main',
@@ -617,6 +617,12 @@ export const STEPS = [
           opt('order', 'In order', 'Short, but the reader has to know the order. Haskell, Java, Python.'),
           opt('names', 'By name', 'Like a call with named arguments. Kotlin, Swift, Gleam.'),
           opt('braces', 'By name, in braces', 'Looks different from a call. Rust, Go, Elixir.'),
+        ],
+      },
+      {
+        key: 'fieldNames', label: 'Leaving the names out', under: ['construct'], when: usesFieldNames, options: [
+          opt('always', 'Never', 'Whoever reads it always sees what is what.'),
+          opt('shapes', 'Also in shapes of a type', 'Rect(3, 4) reads like a message. A struct still needs its names. Swift.'),
         ],
       },
       {
