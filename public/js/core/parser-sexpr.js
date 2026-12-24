@@ -601,7 +601,7 @@ class SexprParser {
         handlers.push(this.node('Handler', item, { kind: 'down', name: 'Down', params: this.params(parts[0] ?? item, true), ret: null, ...(when && { when }), body: this.body(body) }));
       } else this.fail(`a server holds (state ...) and ${this.cfg.handlers === 'split' ? '(call ...) or (cast ...)' : '(on ...)'} handlers`, item);
     }
-    return this.node('ServerDecl', form, { name: this.symbol(name, 'a server name'), vis: null, params, state, handlers: this.joined(handlers, { counts: false, empty: true }) });
+    return this.node('ServerDecl', form, { name: this.symbol(name, 'a server name'), vis: null, params, state, handlers: this.joined(handlers, { empty: true }) });
   }
 
   /** `as name` or `as "name@registry"` after a call, and what is left. */

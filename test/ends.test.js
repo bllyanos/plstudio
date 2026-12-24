@@ -112,5 +112,11 @@ ${then}`;
   fails(cfg(c), 'protocol P { on A[T](a: T) }\nserver S { on A(a: Int) { print(a) } }\nlet p: Ref[P] = spawn S()', 'check', /A leaves no types open in S, not 1/);
   fails(cfg(c), 'protocol P { on A[T](a: T) }\nserver S { on A[T: Ord](a: T) { print(a) } }\nlet p: Ref[P] = spawn S()', 'check', /A asks for Ord in S, which P does not promise/);
   fails(cfg({ ...c, messageTypes: 'fixed' }), 'server S { on A[T](a: T) { print(a) } }', 'syntax', /carry the types they are declared with/);
+  // The same message with another number of values is one of its own.
+  const two = 'server Db {\n  on Find(a: String) -> String { a }\n  on Find[A](a: String, b: A) -> List[A] { [b] }\n}\nlet db = spawn Db()\n';
+  prints(cfg(c), `${two}print(db !? Find("x"), db !? Find("x", 2))`, 'x [2]');
+  fails(cfg(c), `${two}print(db !? Find())`, 'check', /Find carries 1 or 2 values, got 0/);
+  fails(cfg(c), 'server Db {\n  on Find(a: String) { print(a) }\n  on Find(b: Int) { print(b) }\n}', 'syntax', /twice|stand together|types/);
+  prints(cfg(c), `protocol One { on Find(a: String) -> String }\n${two}let one: Ref[One] = db\nprint(one !? Find("x"))`, 'x');
   assert.match(grammarText(cfg(c)), /"on" , type_name , \[ type_params \]/);
 });

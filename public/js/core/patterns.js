@@ -4,6 +4,9 @@
  */
 import { printBytes } from './values.js';
 
+/** Whether two messages are one: they share their name and, where functions can differ in it, how many values they carry. */
+export const sameMessage = (cfg, a, b) => a.name === b.name && (cfg.fnClauses !== 'clauses' || a.params.length === b.params.length);
+
 /** The versions inside a function or handler, or null if it has one body for everything. */
 export const versionsOf = (node) => (node?.body?.[0]?.type === 'Versions' ? node.body[0].arms : null);
 

@@ -211,7 +211,7 @@ let c = spawn Counter()
   prints(cfg, `${counter()}c ! Add(0)\nc ! Add(-1)\nc ! Add(4)\nprint(c !? Total(None), c !? Total(Some(" km")))`, 'nothing', 'less', '4 4 km');
   fails(cfg, `${counter()}c ! Add("a")`, 'check', /expects Int, got String/);
   fails(cfg, counter().replace('  cast Add(n) { next count = count + n }\n', ''), 'check', /`Add` is not exhaustive: `Add\(_\)` not covered/);
-  fails(cfg, counter('  cast Add(a, b) { print(1) }\n'), 'syntax', /versions of `Add` have to stand together|takes the same number of values/);
+  fails(cfg, counter('  cast Add(a, b) { print(1) }\n'), 'check', /`a` in `Add` needs a type/);
   prints(cfg, `server Job { cast Go() { panic("boom") } }
 server Boss {
   cast Start() { let job = spawn Job()

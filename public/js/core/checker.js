@@ -11,7 +11,7 @@ import { hiddenField } from './shapes.js';
 import { failingStep, typeToString } from './ast.js';
 import { LEADS, printPattern, printType } from './printer.js';
 import { LIBRARY_NOTES, fieldKey, isSingle, isWrittenOut, shapeKey, shapesIn, unreadable } from './formats.js';
-import { mapPattern, reachable, uncovered, versionsOf } from './patterns.js';
+import { mapPattern, reachable, sameMessage, uncovered, versionsOf } from './patterns.js';
 
 /** Whether the last thing this does is `io.inspect`, which gives back what somebody else has already. */
 function inspects(node) {
@@ -183,7 +183,7 @@ class Checker {
       this.promises.add(node.name);
       this.protocols.set(node.name, node.messages);
       node.messages.forEach((m, i, all) => {
-        if (all.findIndex((x) => x.name === m.name) < i) this.report(`${node.name} lists ${m.name} twice`, m.loc);
+        if (all.findIndex((x) => sameMessage(this.cfg, x, m)) < i) this.report(`${node.name} lists ${m.name} twice`, m.loc);
         if (m.name === 'Down') this.report('Down comes from `monitor`, so no protocol has to list it', m.loc);
         this.needsTypes({ ...m, type: 'Message' });
       });
@@ -296,7 +296,7 @@ class Checker {
     this.fitting.push([actor, protocol]);
     try {
       for (const m of this.protocols.get(protocol) ?? []) {
-        let own = (this.protocols.get(actor) ?? []).find((x) => x.name === m.name);
+        let own = (this.protocols.get(actor) ?? []).filter((x) => x.name === m.name).reduce((best, x) => (best && best.params.length === m.params.length ? best : x), null);
         if (!own) return `${actor} does not accept ${m.name}`;
         if (own.kind !== m.kind) return `${m.name} is a ${own.kind} in ${actor}, not a ${m.kind}`;
         const [asks, takes] = [own.typeParams ?? [], m.typeParams ?? []];
@@ -1334,7 +1334,7 @@ class Checker {
     }
     this.server = node;
     for (const m of node.handlers) {
-      if (node.handlers.some((other) => other !== m && other.name === m.name && other.loc.line < m.loc.line)) this.report(`${node.name} handles ${m.name} twice`, m.loc);
+      if (node.handlers.some((other) => other !== m && sameMessage(this.cfg, other, m) && other.loc.line < m.loc.line)) this.report(`${node.name} handles ${m.name} twice`, m.loc);
       const saved = this.fn, outside = this.generics;
       if (m.typeParams?.length) this.generics = new Map([...outside, ...m.typeParams.map((p) => [p.name, p])]);
       this.fn = { node: m, returns: false };
@@ -1374,7 +1374,10 @@ class Checker {
     const m = node.message;
     const message = m.type === 'Call' || m.type === 'Construct' ? m.callee?.name ?? m.name : m.type === 'Ident' ? m.name : null;
     if (!message || !/^\p{Lu}/u.test(message)) return this.report(`write the message to ${name} where it is sent, so it can be checked. ${all}`, node.loc);
-    const handler = accepted.find((x) => x.name === message);
+    const named = accepted.filter((x) => x.name === message);
+    const count = (m.args ?? []).length;
+    const handler = named.length > 1 ? named.find((x) => x.params.length === count) : named[0];
+    if (named.length && !handler) return this.report(`${message} carries ${named.map((x) => x.params.length).sort().join(' or ')} values, got ${count}`, node.loc);
     if (!handler) return this.report(`${name} does not accept ${message}. ${all}`, node.loc);
     if (handler.kind === 'cast' && node.type === 'Ask') this.report(`${message} is a cast: it never replies, so do not wait for it`, node.loc);
     if (handler.kind === 'call' && node.type === 'Tell') this.report(`${message} is a call: wait for its reply`, node.loc);

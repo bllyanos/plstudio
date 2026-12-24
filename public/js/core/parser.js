@@ -1149,7 +1149,7 @@ class Parser {
       }
     }
     this.close(opener);
-    return this.node('ServerDecl', t, { name, vis, params, state, handlers: this.joined(handlers, { counts: false }) });
+    return this.node('ServerDecl', t, { name, vis, params, state, handlers: this.joined(handlers) });
   }
 
   /** The types that whoever sends a message settles. */

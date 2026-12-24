@@ -1378,7 +1378,10 @@ class Interpreter {
 
   *handle(node, item, state) {
     const { value, asked, loc } = item;
-    const handler = node.handlers.find((m) => m.name === (value?.k === 'struct' ? value.ctor ?? value.type : value?.name));
+    const name = value?.k === 'struct' ? value.ctor ?? value.type : value?.name;
+    const named = node.handlers.filter((m) => m.name === name);
+    const count = value?.k === 'struct' ? value.fields.size : value?.args?.length;
+    const handler = named.find((m) => m.params.length === count) ?? named[0];
     if (!handler && this.cfg.unknownMessage === 'skip') {
       this.print(`[${node.name} skipped ${format(value, this.nil, true)}]`);
       if (asked) Object.assign(asked, { done: true, problem: `${node.name} has no handler for ${format(value, this.nil, true)}` });

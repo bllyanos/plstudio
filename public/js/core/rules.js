@@ -75,7 +75,7 @@ const RULES = [
     [(c) => c.fnClauses === 'clauses' && hasTypes(c), 'The types of a function with versions are written once, in a line above them. Modifiers like visibility go there too.'],
     [(c) => c.fnClauses === 'clauses' && c.typing !== 'dynamic', 'Versions that miss a case do not compile, and neither does one that can never run.'],
     [(c) => c.fnClauses === 'clauses' && c.typing === 'dynamic', 'Arguments that fit no version are a crash.'],
-    [(c) => c.fnClauses === 'clauses', 'The same name with another number of parameters is a function of its own. Methods and messages always have one number.'],
+    [(c) => c.fnClauses === 'clauses', (c) => `The same name with another number of parameters is a function of its own${isServerLanguage(c) ? ', and so it is with messages' : ''}. Methods${isServerLanguage(c) ? '' : ' and messages'} always have one number.`],
     [(c) => c.fnClauses === 'clauses' && isServerLanguage(c), 'Handlers can have versions as well, one for each kind of content a message can have.'],
     [(c) => hasPatterns(c) && c.armGuard !== 'none', 'A branch with a condition may not apply, so it covers nothing.'],
     [hasPatterns, (c) => `\`${c.listPattern === 'bar' ? '[first | rest]' : c.blocks === 'sexpr' ? '[first ..rest]' : '[first, ..rest]'}\` takes a list apart in a pattern, and puts one together anywhere else.`],
