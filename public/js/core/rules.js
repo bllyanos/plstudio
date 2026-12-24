@@ -1,4 +1,4 @@
-import { applies, asksKind, callsMessages, givesTasks, checksMessages, hasPatterns, hasProtocols, hasTraits, hasTypes, importsLibrary, describes, wholeSign } from './schema.js';
+import { applies, asksKind, callsMessages, givesTasks, checksMessages, hasPatterns, hasProtocols, hasTraits, hasTypes, importsLibrary, describes, joinsInPatterns, packsBytes, wholeSign } from './schema.js';
 import { callsRegistries, concatSign, constructStyle, declaresMessages, hasChars, hasRegistries, hasSupervisors, isServerLanguage, lambdaExample, listsTypes, recordWord, templateMark, traitWord, variantWord } from './lexer.js';
 import { BUILTINS, builtin, homesOf, inModules, libraryModules, onlyFunctions, packageOf } from './builtins.js';
 import { convertName } from './naming.js';
@@ -75,6 +75,10 @@ const RULES = [
     [(c) => c.fnClauses === 'clauses' && isServerLanguage(c), 'Handlers can have versions as well, one for each kind of content a message can have.'],
     [(c) => hasPatterns(c) && c.armGuard !== 'none', 'A branch with a condition may not apply, so it covers nothing.'],
     [hasPatterns, (c) => `\`${c.listPattern === 'bar' ? '[first | rest]' : c.blocks === 'sexpr' ? '[first ..rest]' : '[first, ..rest]'}\` takes a list apart in a pattern, and puts one together anywhere else.`],
+    [joinsInPatterns, (c) => { const s = concatSign(c); return `\`"GET " ${s} path\` fits a text that starts like this, and \`"/users/" ${s} id ${s} ".json"\` one that ends like that as well. One part is open, and may be empty.${c.bytesType === 'own' ? ` Bytes work the same: \`b"\\x89PNG" ${s} rest\`.` : ''}`; }],
+    [packsBytes, (c) => `\`<<size: U16, data: Bytes(size)${c.listPattern === 'bar' ? ' | rest' : ', ..rest'}>>\` takes bytes apart in a pattern, and makes them anywhere else. Parts are \`U8\` to \`U64\`, \`I8\` to \`I64\`, \`Bits(4)\` and \`Bytes(4)\`, or bytes as they are. The first byte of a number is the highest one, and \`Little(U16)\` turns that around.`],
+    [packsBytes, 'A size can use the parts before it, with `+`, `-` and `*`. Bytes that are too short or too long do not fit, which is no crash. Without a rest, nothing may be left. Bits have to fill whole bytes.'],
+    [packsBytes, 'A number that does not fit in its part is a crash where bytes are made.'],
     [wholeSign, (c) => `\`${c.blocks === 'sexpr' ? `(${wholeSign(c)} pattern name)` : `pattern ${wholeSign(c)} name`}\` also names the whole value, with the type it had before. It can stand at any part of a pattern${wholeSign(c) === '=' && c.blocks !== 'sexpr' ? `, but not around a whole binding: \`Point(x, y) ${c.assignOp} p\` takes \`p\` apart` : ''}. A name alone or \`_\` needs none.`],
     [(c) => c.blocks !== 'sexpr' && c.shortFn !== 'none', (c) => ((c.shortFn === 'block' ? 'A function on one line holds one statement.' : 'A function on one line is one value, so it needs no `return`.') + (c.shortFn === 'block' && c.returnStyle === 'explicit' ? ' It needs `return` like any other block.' : ''))],
     [(c) => c.blocks !== 'sexpr' && c.lambda === 'named', (c) => `Without a name, a function always has parentheses: \`${lambdaExample(c)}\`.`],

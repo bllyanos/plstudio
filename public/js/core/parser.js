@@ -1,11 +1,11 @@
 import { joinVersions, namedOnce, patternNames } from './patterns.js';
-import { applies, callsMessages, checksMessages, hasPatterns, hasTraits, hasTypes, wholeSign } from './schema.js';
+import { applies, callsMessages, checksMessages, hasPatterns, hasTraits, hasTypes, joinsInPatterns, packsBytes, wholeSign } from './schema.js';
 import { armSeparator, bytesValue, canUpdate, concatSign, constructStyle, elseIfWord, errorWords, hasDownHandler, hasMacros, hasRegistries, hasSupervisors, isChar, isTrivia, lambdaExample, marksFields, methodsInside, mutableKeyword, newWord, nullLiteral, numberValue, recordWord, setsNextState, stringValue, supervisorWords, templateParts, tokenize, traitWord, usesArrows, variantWord } from './lexer.js';
 import { PLError, foreignWordHint } from './errors.js';
 import { canonicalName, convertName } from './naming.js';
 import { parseSexpr } from './parser-sexpr.js';
 import { expandMacros } from './macros.js';
-import { Bytes, Char, Float, characters } from './values.js';
+import { Bytes, Char, Float, characters, isWhole } from './values.js';
 
 /** Source text to syntax tree, for whatever language the config describes. Throws PLError. */
 export function parse(code, cfg, tokens = tokenize(code, cfg)) {
@@ -26,6 +26,8 @@ export function holeTokens({ code, line, col }, cfg, at) {
 }
 
 const BINARY = [['??'], ['||', 'or'], ['&&', 'and'], ['==', '!='], ['<', '>', '<=', '>='], ['..', '..<'], ['+', '-'], ['*', '/', '%']];
+/** Where sums start, which hold no `>`. */
+const SUM = BINARY.findIndex((level) => level.includes('+'));
 const ALIASES = { or: '||', and: '&&' };
 const OPEN_ENDED = new Set(['=', ':=', '<-', '|>', '->', '<>', '++', '+', '-', '*', '/', '%', '==', '!=', '<=', '>=', '??', '&&', '||', '|', '&', 'and', 'or', 'not', '..', '..<', '!?', '!']);
 const CONTINUES = new Set(['|>', '.', '?.', '|', '??', '&&', '||']);
@@ -688,7 +690,8 @@ class Parser {
 
   pattern() {
     const { line, col } = this.tok;
-    const pattern = { ...this.anyPattern(), loc: { line, col } };
+    const first = { ...this.anyPattern(), loc: { line, col } };
+    const pattern = this.at(this.sign) ? { ...this.joinedPattern(first), loc: { line, col } } : first;
     return this.at('as', '=') ? this.whole(pattern) : pattern;
   }
 
@@ -705,6 +708,96 @@ class Parser {
     return { type: 'PWhole', pattern, name: t.value, nameLoc: { line: t.line, col: t.col }, loc };
   }
 
+  /** `"GET " + path`: known text or bytes around one part that is open. */
+  joinedPattern(first) {
+    const { cfg, sign } = this;
+    const at = this.tok;
+    if (!joinsInPatterns(cfg)) this.fail(`patterns in ${cfg.name} cannot join. Look at the start of a text inside`);
+    const parts = [first];
+    while (this.eat(sign)) { const { line, col } = this.tok; parts.push({ ...this.anyPattern(), loc: { line, col } }); }
+    const isOpen = (p) => p.type === 'PBind' || p.type === 'PWild';
+    const known = (p) => p.type === 'PLiteral' && (typeof p.value === 'string' || p.value instanceof Bytes);
+    const odd = parts.find((p) => !isOpen(p) && !known(p));
+    if (odd) this.fail(`a pattern joins texts or bytes with one name, like \`"GET " ${sign} path\``, { ...odd.loc });
+    const open = parts.filter(isOpen);
+    if (!open.length) this.fail('everything here is known, so write it as one', at);
+    if (open.length > 1) this.fail('only one part can be open, or nobody could say where it ends', { ...open[1].loc });
+    const given = parts.filter(known);
+    if (given.some((p) => typeof p.value !== typeof given[0].value)) this.fail('this joins a text and bytes, which no value is', at);
+    const all = (list) => (!list.length ? null : typeof list[0].value === 'string' ? list.map((p) => p.value).join('') : new Bytes(list.flatMap((p) => p.value.data)));
+    const place = parts.indexOf(open[0]);
+    const [before, after] = [parts.slice(0, place), parts.slice(place + 1)].map(all);
+    if (![before, after].some((v) => (typeof v === 'string' ? v : v?.data ?? '').length)) this.fail('nothing is known here, so the name is enough', at);
+    return { type: 'PJoin', before, after, items: open };
+  }
+
+  /** Whether `<<` stands here. A type parameter never starts a value. */
+  atPacked() { const next = this.peek(); return this.at('<') && this.is(next, '<') && next.line === this.tok.line && next.col === this.tok.col + 1; }
+
+  /** `<<size: U16, data: Bytes(size) | rest>>`: how bytes are taken apart, and how they are made. */
+  packed(read, taking) {
+    const { cfg } = this;
+    const opener = this.tok;
+    if (!packsBytes(cfg)) this.fail(`${cfg.name} has no \`<<...>>\` for the parts of bytes`);
+    this.pos += 2;
+    const [items, units] = [[], []];
+    const names = new Set();
+    let rest = null, bits = 0;
+    const whole = (at) => { if (bits % 8) this.fail(`the bits before this make ${bits}, and a byte has 8`, at); };
+    this.skipNewlines();
+    while (!this.at('>')) {
+      if (this.at('..')) { rest = this.restOf('spread', read); break; }
+      const t = this.tok;
+      const item = read();
+      const known = item.type === 'Bytes' || item.value instanceof Bytes;
+      const unit = known && !this.at(':') ? null : this.unit(taking, names);
+      if (unit?.name === 'Bits') bits += unit.size; else whole(t);
+      if (taking && !['PBind', 'PWild'].includes(item.type) && !(item.type === 'PLiteral' && (known ? !unit : unit?.name !== 'Bytes' && isWhole(item.value)))) this.fail('a part of bytes is a name, `_`, a whole number, or bytes as they are', t);
+      if (item.type === 'PBind') names.add(item.name);
+      items.push(item);
+      units.push(unit);
+      this.skipNewlines();
+      if (this.at('|')) { rest = this.restOf('bar', read); this.skipNewlines(); break; }
+      if (!this.eat(',')) break;
+      this.skipNewlines();
+    }
+    whole(this.tok);
+    if (!this.at('>') || !this.is(this.peek(), '>')) this.fail(`expected \`>>\` to close the bytes opened on line ${opener.line}, found ${this.describe(this.tok)}`);
+    this.pos += 2;
+    if (!items.length) this.fail(rest ? 'nothing is taken off here, so the name is enough' : 'no bytes at all are `b""`', opener);
+    if (taking && rest && !['PBind', 'PWild'].includes(rest.type)) this.fail('the rest is a name or `_`', opener);
+    return { items, units, rest };
+  }
+
+  /** `: U16`, `: Little(U16)`, `: Bits(4)` or `: Bytes(size)`: how a part is stored. */
+  unit(taking, names) {
+    this.expect(':', 'and how this is stored, like `: U8`');
+    const t = this.nameToken('how this is stored');
+    const number = (tok) => { if (!/^[UI](8|16|32|64)$/.test(tok.value)) this.fail(`\`${tok.value}\` does not say how many bytes this takes. There are U8 to U64, I8 to I64, Little(U16), Bits(4) and Bytes(4)`, tok); return tok.value; };
+    const inside = (get) => { this.expect('(', `after \`${t.value}\``); const value = get(); this.expect(')', `to close \`${t.value}\``); return value; };
+    if (t.value === 'Little') {
+      const name = inside(() => number(this.nameToken('a type')));
+      if (name.endsWith('8')) this.fail('a single byte has no order', t);
+      return { name, size: null, little: true };
+    }
+    if (t.value === 'Bits') {
+      const size = inside(() => { const n = this.tok; const value = n.type === 'number' ? numberValue(this.next()) : null; if (typeof value !== 'number' || value < 1 || value > 63) this.fail('Bits takes a number from 1 to 63', n); return value; });
+      return { name: 'Bits', size, little: false };
+    }
+    if (t.value !== 'Bytes') return { name: number(t), size: null, little: false };
+    if (!taking) { if (this.at('(')) this.fail('all of these bytes go in, so `Bytes` is enough'); return { name: 'Bytes', size: null, little: false }; }
+    if (!this.at('(')) this.fail(`say how many, like \`Bytes(4)\`, or take the rest with \`${this.cfg.listPattern === 'bar' ? '| rest' : '..rest'}\``);
+    const size = inside(() => this.binary(SUM));
+    const check = (n) => {
+      if (n.type === 'Num' && isWhole(n.value)) return;
+      if (n.type === 'Ident') { if (!names.has(n.name)) this.fail(`\`${n.name}\` is no part that stands before this one`, { ...n.loc }); return; }
+      if (n.type === 'Binary' && ['+', '-', '*'].includes(n.op)) { check(n.left); check(n.right); return; }
+      this.fail('a size is made of whole numbers and parts that stand before it, with `+`, `-` and `*`', { ...(n.loc ?? t) });
+    };
+    check(size);
+    return { name: 'Bytes', size, little: false };
+  }
+
   /** The rest of a list, after `|` or `..`. */
   restOf(sign, read) {
     const { cfg } = this;
@@ -715,6 +808,7 @@ class Parser {
 
   anyPattern() {
     const t = this.tok;
+    if (this.atPacked()) return { type: 'PBytes', ...this.packed(() => { const { line, col } = this.tok; return { ...this.anyPattern(), loc: { line, col } }; }, true) };
     if (this.eat('[')) {
       const items = [];
       let rest = null;
@@ -1144,7 +1238,7 @@ class Parser {
     const loc = { line: at.line, col: at.col };
     const named = () => { const p = { ...this.annotated('a parameter name'), loc }; return defaults ? this.defaulted(p) : p; };
     if (!patterns) return named();
-    const isPattern = !this.isName(at) || this.isUpper(at);
+    const isPattern = !this.isName(at) || this.isUpper(at) || (this.clauses && this.is(this.peek(), this.sign));
     if (!this.clauses) return isPattern && !(this.types && this.cfg.typeSyntax === 'prefix') ? this.fail(`parameters in ${this.cfg.name} have names. Look at their values inside the function`) : named();
     if (!isPattern) return named();
     const typed = this.types && this.cfg.typeSyntax === 'prefix' && this.attempt(() => { const p = named(); return p.ann ? p : null; });
@@ -1548,6 +1642,7 @@ class Parser {
 
   primary() {
     const t = this.tok;
+    if (this.atPacked()) return this.node('Packed', t, this.packed(() => this.binary(SUM), false));
     if (t.type === 'number') { this.next(); return this.node('Num', t, { value: numberValue(t) }); }
     if (t.type === 'string') { this.next(); return isChar(t, this.cfg) ? this.node('Char', t, { value: charValue(t, this.cfg) }) : this.text(t); }
     if (t.type === 'bytes') { this.next(); return this.node('Bytes', t, { value: new Bytes(bytesValue(t)) }); }

@@ -858,6 +858,7 @@ class Interpreter {
         return [...items, ...rest];
       }
       case 'Tuple': return tuple(yield* this.evalArgs(node.items, env));
+      case 'Packed': return this.pack(node, yield* this.evalArgs(node.items, env), node.rest ? yield* this.ev(node.rest, env) : undefined, loc);
       case 'Lambda': return this.closure(node, env);
       case 'Let': return yield* this.let(node, env);
       case 'Assign': return yield* this.assign(node, env);
@@ -1494,6 +1495,72 @@ class Interpreter {
     throw new PLError(`no branch matches ${format(value, this.nil, true)}`, node.loc);
   }
 
+  /** Known text or bytes around one open part. */
+  matchesJoined({ before, after, items: [part] }, v, env) {
+    const isText = typeof (before ?? after) === 'string';
+    if (isText ? typeof v !== 'string' : !(v instanceof Bytes)) return false;
+    const [all, start, end] = isText ? [v, before ?? '', after ?? ''] : [v.data, before?.data ?? [], after?.data ?? []];
+    const last = all.length - end.length;
+    if (last < start.length) return false;
+    const same = (known, at) => (isText ? all.startsWith(known, at) : known.every((n, i) => n === all[at + i]));
+    if (!same(start, 0) || !same(end, last)) return false;
+    const open = all.slice(start.length, last);
+    return this.matches(part, isText ? open : new Bytes(open), env);
+  }
+
+  /** Numbers and bytes one after the other. A size that cannot be is one that does not fit. */
+  matchesPacked({ items, units, rest }, data, env) {
+    const sizes = new Map();
+    let at = 0; // in bits
+    const left = () => data.length - at / 8;
+    const sizeOf = (n) => (n.type === 'Num' ? BigInt(n.value) : n.type === 'Ident' ? sizes.get(n.name) : { '+': (a, b) => a + b, '-': (a, b) => a - b, '*': (a, b) => a * b }[n.op](sizeOf(n.left), sizeOf(n.right)));
+    for (const [i, item] of items.entries()) {
+      const unit = units[i];
+      let value;
+      if (!unit || unit.name === 'Bytes') {
+        const size = unit ? sizeOf(unit.size) : BigInt(item.value.data.length);
+        if (size < 0n || size > left()) return false;
+        value = new Bytes(data.slice(at / 8, at / 8 + Number(size)));
+        at += Number(size) * 8;
+      } else {
+        const width = unit.name === 'Bits' ? unit.size : Number(unit.name.slice(1));
+        if (at + width > data.length * 8) return false;
+        let n = 0n;
+        if (unit.name === 'Bits') for (let b = at; b < at + width; b++) n = (n << 1n) | BigInt((data[b >> 3] >> (7 - (b % 8))) & 1);
+        else { const own = data.slice(at / 8, (at + width) / 8); for (const byte of unit.little ? own.reverse() : own) n = (n << 8n) | BigInt(byte); }
+        if (unit.name[0] === 'I') n = BigInt.asIntN(width, n);
+        at += width;
+        if (item.type === 'PBind') sizes.set(item.name, n);
+        if (item.type === 'PLiteral') { if (n !== BigInt(item.value)) return false; continue; }
+        value = this.sizes.has(unit.name) ? new Sized(unit.name, smallest(n)) : smallest(n);
+      }
+      if (!this.matches(item, value, env)) return false;
+    }
+    return rest ? this.matches(rest, new Bytes(data.slice(at / 8)), env) : left() === 0;
+  }
+
+  /** The bytes that `<<...>>` makes. */
+  pack({ items, units }, values, rest, loc) {
+    let bits = '';
+    values.forEach((v, i) => {
+      const unit = units[i], where = items[i].loc ?? loc;
+      if (!unit || unit.name === 'Bytes') {
+        if (!(v instanceof Bytes)) throw new PLError(`this part is stored as Bytes, and this is ${typeName(v)}`, where);
+        bits += v.data.map((n) => n.toString(2).padStart(8, '0')).join('');
+        return;
+      }
+      if (!isWhole(v)) throw new PLError(`this part is stored as ${unit.name}, and this is ${typeName(v)}`, where);
+      const n = BigInt(plainNumber(v));
+      const [low, high] = unit.name === 'Bits' ? [0n, (1n << BigInt(unit.size)) - 1n] : sizeLimits(unit.name);
+      if (n < low || n > high) throw new PLError(`${n} does not fit in ${unit.name === 'Bits' ? `${unit.size} bits` : unit.name}, which goes from ${low} to ${high}`, where);
+      const width = unit.name === 'Bits' ? unit.size : Number(unit.name.slice(1));
+      const digits = BigInt.asUintN(width, n).toString(2).padStart(width, '0');
+      bits += unit.little ? digits.match(/.{8}/g).reverse().join('') : digits;
+    });
+    if (rest !== undefined && !(rest instanceof Bytes)) throw new PLError(`the rest of some bytes has to be Bytes, not ${typeName(rest)}`, loc);
+    return new Bytes([...(bits.match(/.{8}/g) ?? []).map((x) => parseInt(x, 2)), ...(rest?.data ?? [])]);
+  }
+
   matches(p, v, env) {
     switch (p.type) {
       case 'PWild': return true;
@@ -1503,6 +1570,8 @@ class Interpreter {
         return true;
       case 'PBind': this.introduce(p.name, this.own(v), false, env, p.loc); return true;
       case 'PLiteral': return equal(p.value, v);
+      case 'PJoin': return this.matchesJoined(p, v, env);
+      case 'PBytes': return v instanceof Bytes && this.matchesPacked(p, v.data, env);
       case 'PTuple': return v?.k === 'tuple' && v.items.length === p.items.length && p.items.every((x, i) => this.matches(x, v.items[i], env));
       case 'PList':
         if (!Array.isArray(v) || (p.rest ? v.length < p.items.length : v.length !== p.items.length)) return false;

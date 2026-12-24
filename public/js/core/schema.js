@@ -12,7 +12,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   intSizes: 'one', intOverflow: 'checked', division: 'float', intRounding: 'zero', numberMix: 'auto', floatZero: 'crash', decimals: 'none',
   interpolation: 'none', concat: 'plus', textUnit: 'codepoint', charType: 'text', textAccess: 'direct', bytesType: 'list',
   fnKeyword: 'fn', fnClauses: 'clauses', shortFn: 'block', lambda: 'fat', returnStyle: 'implicit', returnArrow: 'arrow', callStyle: 'positional', pipeOp: 'enabled',
-  matching: 'match', matchArrow: 'fat', armGuard: 'when', listPattern: 'bar', wholePattern: 'none', elseIf: 'else_if', conditional: 'if_expr', guards: 'none',
+  matching: 'match', matchArrow: 'fat', armGuard: 'when', listPattern: 'bar', wholePattern: 'none', joinPattern: 'none', bytesPattern: 'none', elseIf: 'else_if', conditional: 'if_expr', guards: 'none',
   loops: 'for_in', rangeSyntax: 'inclusive', indexed: 'pair', comprehension: 'none', forever: 'loop', loopExit: 'plain',
   dataModel: 'struct_trait', productForm: 'variant', traits: 'none', shapeForm: 'own', methodPlace: 'apart', inheritance: 'open', newWord: 'word', variants: 'enum',
   construct: 'braces', fieldShorthand: 'on', fieldRest: 'marked', fieldDefaults: 'on', update: 'spread', typeAlias: 'alias',
@@ -61,6 +61,11 @@ const hasTasks = (c) => isActors(c) || c.concurrency === 'csp_channels';
 const isMonitored = (c) => isActors(c) && c.monitoring !== 'none';
 /** Patterns with results appear in `match`, and where a bare process receives messages. */
 const hasArms = (c) => c.matching === 'match' || (isActors(c) && c.actorForm === 'process');
+
+/** `"GET " + path` takes a text apart as it puts one together. */
+export const joinsInPatterns = (c) => c.joinPattern === 'join' && hasPatterns(c) && c.blocks !== 'sexpr';
+/** `<<size: U16, data: Bytes(size)>>`: numbers and their places in Bytes. */
+export const packsBytes = (c) => c.bytesPattern === 'typed' && c.bytesType === 'own' && hasPatterns(c) && c.blocks !== 'sexpr';
 
 /** Something in this language takes values apart. */
 /** What stands between a pattern and a name for the whole value, or null. */
@@ -446,6 +451,18 @@ export const STEPS = [
           opt('none', 'Not possible', 'Name the value first, and take it apart inside.'),
           opt('as', 'Circle(r) as shape', 'Reads like a sentence. Python, Gleam, OCaml, F#.'),
           opt('equals', 'Circle(r) = shape', 'No new word, but `=` then has two meanings. Elixir, Erlang.'),
+        ],
+      },
+      {
+        key: 'joinPattern', label: 'The start of a text', when: (c) => hasPatterns(c) && c.blocks !== 'sexpr', options: [
+          opt('none', 'With functions', 'A condition asks for the start, and slicing takes the rest.'),
+          opt('join', '"GET " + path', 'Joining, read backwards. One part is open, with known text before it, after it or both. Elixir and Gleam know the start only.'),
+        ],
+      },
+      {
+        key: 'bytesPattern', label: 'Numbers in bytes', when: (c) => hasPatterns(c) && c.blocks !== 'sexpr' && c.bytesType === 'own', options: [
+          opt('none', 'With functions', 'Every byte is taken by its position. Go, Python.'),
+          opt('typed', '<<size: U16, data: Bytes(size)>>', 'Each part has a name and says how it is stored. The same form makes the bytes. After Erlang, Elixir and Gleam.'),
         ],
       },
       {

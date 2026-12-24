@@ -11,7 +11,7 @@ import { EDITION, LANGUAGE_VERSION, PROJECT, commands, formatFile, lockFile, pac
  * Short programs that show what one option does to the source. They go through the
  * same printer as the samples, so an option previews in the language as designed so far.
  */
-const { N, T, make, joinTwo, pFields, id, num, str, nil, list, lambda, call, method, bin, pipe, iff, print, comment, letb, letMany, param, fn, versions, pBind, pLit, pWild, pWhole, pList, leadsTo, addressIn, spawn, tell, handler, child, supervisor, ret, doc, moduleDoc, text } = build;
+const { N, T, make, joinTwo, pFields, id, num, str, nil, list, lambda, call, method, bin, pipe, iff, print, comment, letb, letMany, param, fn, versions, pBind, pLit, pWild, pWhole, pJoin, pBytes, unit, pList, leadsTo, addressIn, spawn, tell, handler, child, supervisor, ret, doc, moduleDoc, text } = build;
 const Int = T('Int'), Str = T('String');
 const twice = (body) => fn('double', [param('n', Int)], Int, body);
 /** Shown with a block over several lines, whatever the short form is. */
@@ -96,6 +96,12 @@ const SPECIMENS = {
     return cases(c, 'n', Int, c.armGuard === 'none' ? [[pBind('n'), iff(positive, [str('up')], [str('down')])]] : [[pBind('n'), str('up'), positive], [pWild(), str('down')]]);
   },
   listPattern: (c) => cases(c, 'items', T('List', Int), [[pList([]), num(0)], [pList([pBind('first')], pBind('rest')), id('first')]]),
+  joinPattern: (c) => cases(c, 'line', Str, c.joinPattern === 'join'
+    ? [[pJoin('GET ', pBind('path')), id('path')], [pWild(), str('')]]
+    : [[pBind('line'), iff(call('startsWith', id('line'), str('GET ')), [str('get')], [str('')])]]),
+  bytesPattern: (c) => cases(c, 'data', T('Bytes'), c.bytesPattern === 'typed'
+    ? [[pBytes([[pBind('size'), unit('U16')], [pBind('text'), unit('Bytes', id('size'))]], pWild()), id('text')], [pWild(), id('data')]]
+    : [[pBind('data'), call('bytesSlice', id('data'), num(2), num(5))]]),
   wholePattern: (c) => {
     const known = c.wholePattern === 'none' ? pList([pBind('first')], pWild()) : pWhole(pList([pBind('first')], pWild()), 'all');
     return cases(c, 'items', T('List', Int), [[pList([]), num(0)], [known, c.wholePattern === 'none' ? id('first') : bin('+', id('first'), call('len', id('all')))]]);

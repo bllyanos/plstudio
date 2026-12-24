@@ -723,6 +723,16 @@ class Checker {
         return node.rest ? this.unify([items, this.rest(node.rest, this.infer(node.rest, scope))]) : items;
       }
       case 'Tuple': return T('Tuple', ...node.items.map((x) => this.infer(x, scope)));
+      case 'Packed': {
+        node.items.forEach((x, i) => {
+          const unit = node.units[i], got = this.infer(x, scope);
+          if (!unit || unit.name === 'Bytes') this.expect(BYTES, got, x.loc ?? loc, 'this part');
+          else if (got && !this.isWhole(got)) this.report(`this part is a whole number, stored as ${unit.name}, and not ${this.say(got)}`, x.loc ?? loc);
+          this.fitsUnit(x, unit);
+        });
+        if (node.rest) this.expect(BYTES, this.infer(node.rest, scope), node.rest.loc ?? loc, 'the rest');
+        return BYTES;
+      }
       case 'Lambda': return this.inferAs(node, null, scope);
       case 'Let': return this.let(node, scope);
       case 'Assign': return this.assign(node, scope);
@@ -1691,7 +1701,28 @@ class Checker {
     return types.filter((_, i) => !this.endsEarly(arms[i].body));
   }
 
+  isWhole(t) { return this.isNumber(t) && t.name !== 'Float' && t.name !== 'Decimal'; }
+
+  /** A number in the source has to fit in its part of the bytes. */
+  fitsUnit(node, unit) {
+    if (unit?.name !== 'Bits') { this.inRange(node, unit && T(unit.name)); return; }
+    if (isLiteral(node) && (literalValue(node) < 0n || literalValue(node) >> BigInt(unit.size))) this.report(`${literalValue(node)} does not fit in ${unit.size} bit${unit.size === 1 ? '' : 's'}`, node.loc);
+  }
+
   bind(p, type, scope) {
+    if (p.type === 'PJoin' || p.type === 'PBytes') {
+      const own = p.type === 'PJoin' && typeof (p.before ?? p.after) === 'string' ? STRING : BYTES;
+      if (type && !this.compatible(bare(type), own)) this.report(`this is ${this.say(type)}, which is never ${this.say(own)}`, p.loc);
+      p.items.forEach((x, i) => {
+        const unit = p.units?.[i];
+        if (x.type === 'PLiteral') { if (unit) this.fitsUnit({ type: 'Num', value: x.value, loc: x.loc }, unit); return; }
+        const sizes = (n) => { if (n.type === 'Binary') { sizes(n.left); sizes(n.right); } else if (n.type === 'Ident') { const t = this.infer(n, scope); if (t && !this.isWhole(t)) this.report(`a size is a whole number, and \`${n.name}\` is ${this.say(t)}`, n.loc); } };
+        if (unit?.size?.type) sizes(unit.size);
+        this.bind(x, !unit || unit.name === 'Bytes' ? own : this.numbers.has(unit.name) ? T(unit.name) : INT, scope);
+      });
+      if (p.rest) this.bind(p.rest, BYTES, scope);
+      return;
+    }
     if (p.type === 'PWhole') { this.bind(p.pattern, type, scope); this.introduce(p.name, type, scope, p.nameLoc ?? p.loc); return; }
     if (p.type === 'PBind') this.introduce(p.name, type, scope, p.loc);
     if (p.type === 'PLiteral' && type && p.value !== null) {

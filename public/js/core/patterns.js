@@ -62,6 +62,9 @@ function join(group, fail, empty) {
 /** Every name a pattern gives to a part of the value. */
 export const patternNames = (p) => (p.type === 'PBind' ? [p.name] : [...partsOf(p).flatMap(patternNames), ...(p.type === 'PWhole' ? [p.name] : [])]);
 
+/** Every name that stands for a size in a pattern, as in `Bytes(size)`. */
+export const patternSizes = (p) => [...(p.units ?? []).map((u) => u?.size).filter((x) => x?.type), ...partsOf(p).flatMap(patternSizes)];
+
 /** The patterns inside a pattern. Fields are in `fields` while they still have their names, and in `args` once they are in order. */
 const partsOf = (p) => [...(p.args ?? []), ...(p.fields ?? []).map((f) => f.pattern), ...(p.items ?? []), ...(p.rest ? [p.rest] : []), ...(p.type === 'PWhole' ? [p.pattern] : [])];
 
@@ -87,11 +90,28 @@ export function namedOnce(patterns, fail) {
 // ---- coverage -------------------------------------------------------------
 const literalKey = (value) => (typeof value === 'string' ? JSON.stringify(value) : value?.k === 'char' ? `'${value.v}'` : value?.k === 'bytes' ? printBytes(value.data) : String(value?.k === 'float' ? value.v : value));
 
+/** The same for two patterns that only differ in their names. */
+const lookOf = (p) => JSON.stringify(p, (key, v) => (key === 'loc' || key === 'nameLoc' ? undefined : v?.type === 'PBind' ? WILD : typeof v === 'bigint' ? `${v}n` : v));
+/** Text and bytes as something to compare. */
+const flat = (v) => (v?.k === 'bytes' ? String.fromCharCode(...v.data) : v ?? '');
+
+/** Whether a pattern for joined text or bytes takes everything that another one takes. */
+function covers(p, other) {
+  if (p?.type === 'PWhole') return covers(p.pattern, other);
+  if (other?.type === 'PWhole') return covers(p, other.pattern);
+  if (p?.type !== 'PJoin') return false;
+  const [before, after] = [flat(p.before), flat(p.after)];
+  if (other.type === 'PJoin') return flat(other.before).startsWith(before) && flat(other.after).endsWith(after);
+  const text = other.type === 'PLiteral' && (typeof other.value === 'string' || other.value?.k === 'bytes') ? flat(other.value) : null;
+  return text !== null && text.length >= before.length + after.length && text.startsWith(before) && text.endsWith(after);
+}
+
 /** What the outside of a pattern asks for, and the patterns inside. Null if anything fits. */
 function outside(p) {
   switch (p.type) {
     case 'PWhole': return outside(p.pattern);
     case 'PLiteral': return { key: literalKey(p.value), parts: [] };
+    case 'PJoin': case 'PBytes': return { key: lookOf(p), parts: [] };
     case 'PCtor': return { key: p.name, parts: p.args };
     case 'PTuple': return { key: 'tuple', parts: p.items };
     case 'PList':
@@ -111,9 +131,9 @@ function inside(key, parts) {
 }
 
 /** What a row still has to match once its first value is known to have this shape. */
-function narrowed(row, { key, types }) {
+function narrowed(row, { key, types, like }) {
   const own = outside(row[0]);
-  if (own && own.key !== key) return null;
+  if (own && own.key !== key) return like && covers(row[0], like) ? row.slice(1) : null;
   return [...types.map((_, i) => own?.parts[i] ?? WILD), ...row.slice(1)];
 }
 const narrow = (rows, shape) => rows.map((r) => narrowed(r, shape)).filter(Boolean);
@@ -148,6 +168,6 @@ export function reachable(rows, row, types, shapes) {
   const found = heads(own ? [row, ...rows] : rows);
   const all = shapes(type, found);
   const into = (shape) => reachable(narrow(rows, shape), narrowed(row, shape), [...shape.types, ...rest], shapes);
-  if (own) return into(all?.find((s) => s.key === own.key) ?? { key: own.key, types: own.parts.map(() => null) });
+  if (own) return into(all?.find((s) => s.key === own.key) ?? { key: own.key, types: own.parts.map(() => null), like: row[0] });
   return all ? all.some(into) : reachable(open(rows), row.slice(1), rest, shapes);
 }

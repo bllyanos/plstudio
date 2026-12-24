@@ -7,6 +7,7 @@ import { printSexpr, printSexprPattern, printSexprType } from './printer-sexpr.j
 import { versionsOf } from './patterns.js';
 import { printBytes, printChar } from './values.js';
 
+const SUM = 6;
 const PRECEDENCE = { '??': 1, '||': 2, '&&': 3, '==': 4, '!=': 4, '<': 5, '>': 5, '<=': 5, '>=': 5, '..': 5.5, '<>': 6, '+': 6, '-': 6, '*': 7, '/': 7, '%': 7 };
 const BLOCK_STATEMENTS = new Set(['Using', 'If', 'Guard', 'Match', 'Loop', 'ForIn', 'CFor', 'While', 'Try', 'Receive', 'Comment']);
 
@@ -400,11 +401,20 @@ class Printer {
     return !rest ? `[${list}]` : this.cfg.listPattern === 'bar' ? `[${list} | ${rest}]` : `[${list}${list && ', '}..${rest}]`;
   }
 
+  /** `<<size: U16, data: Bytes(size) | rest>>` */
+  packed({ items, units, rest }, print) {
+    const stored = (u) => { const name = u.size === null ? u.name : `${u.name}(${u.size.type ? this.expr(u.size) : u.size})`; return u.little ? `Little(${name})` : name; };
+    const inner = this.withRest(items.map((x, i) => print(x) + (units[i] ? `: ${stored(units[i])}` : '')), rest && print(rest)).slice(1, -1);
+    return `<<${inner.startsWith('-') ? ' ' : ''}${inner}>>`;
+  }
+
   pattern(p) {
     if (p.type === 'PWild') return '_';
     if (p.type === 'PList') return this.withRest(p.items.map((x) => this.pattern(x)), p.rest && this.pattern(p.rest));
     if (p.type === 'PTuple') return `(${p.items.map((x) => this.pattern(x)).join(', ')})`;
     if (p.type === 'PWhole') return `${this.pattern(p.pattern)} ${wholeSign(this.cfg)} ${this.local(p.name)}`;
+    if (p.type === 'PJoin') return [p.before, p.items[0], p.after].filter((x) => x !== null).map((x) => (x.type ? this.pattern(x) : printLiteral(x))).join(` ${concatSign(this.cfg)} `);
+    if (p.type === 'PBytes') return this.packed(p, (x) => this.pattern(x));
     if (p.type === 'PBind') return this.local(p.name);
     if (p.type === 'PAfter') return `after ${this.expr(p.ms)}`;
     if (p.type === 'PLiteral') return printLiteral(p.value);
@@ -445,6 +455,7 @@ class Printer {
       case 'Null': return nullLiteral(this.cfg);
       case 'List': return this.withRest(node.items.map((x) => this.expr(x)), node.rest && this.expr(node.rest));
       case 'Tuple': return `(${this.list(node.items)})`;
+      case 'Packed': return this.packed(node, (x) => this.expr(x, SUM));
       case 'Call': return `${node.callee.type === 'Ident' ? this.known(node.callee) : this.expr(node.callee, 9)}(${node.args.map((a, i) => (node.names?.[i] ? `${this.local(node.names[i])}: ` : '') + this.argument(a)).join(', ')})`;
       case 'MethodCall': return this.methodCall(node);
       case 'Field': return `${this.expr(node.object, 9)}.${this.member(node.name)}`;

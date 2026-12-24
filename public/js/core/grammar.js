@@ -1,4 +1,4 @@
-import { applies, checksMessages, hasProtocols, hasTraits, hasTypes, hasPatterns, wholeSign } from './schema.js';
+import { applies, checksMessages, hasProtocols, hasTraits, hasTypes, hasPatterns, joinsInPatterns, packsBytes, wholeSign } from './schema.js';
 import {
   armSeparator, canLink, canMonitor, canUpdate, commentPrefix, docBlock, docPrefix, elseIfWord, errorWords, hasDownHandler, hasMacros, hasRegistries, hasSupervisors, isServerLanguage, joinAddress,
   mutableKeyword, nullLiteral, setsNextState, supervisorWords, templateMark, usesArrows,
@@ -295,7 +295,12 @@ function surfaceGrammar(cfg) {
     const byName = style === 'order' ? '' : `| type_name , ${style === 'braces' ? '"{"' : '"("'} , [ field_pattern , { "," , field_pattern } ]${rest} , ${style === 'braces' ? '"}"' : '")"'}\n`;
     if (byName) statements.push(['field_pattern', namedField(cfg, 'pattern')]);
     if (wholeSign(cfg)) statements.push(['pattern', `plain_pattern , [ ${q(wholeSign(cfg))} , identifier ]`]);
-    statements.push([wholeSign(cfg) ? 'plain_pattern' : 'pattern', `"_" | literal | identifier\n| type_name , [ "(" , pattern , { "," , pattern } , ")" ]\n${byName}| "(" , pattern , { "," , pattern } , ")"\n| ${rests(cfg, 'pattern', true)}`]);
+    statements.push([wholeSign(cfg) ? 'plain_pattern' : 'pattern', `"_" | literal | identifier\n| type_name , [ "(" , pattern , { "," , pattern } , ")" ]\n${byName}| "(" , pattern , { "," , pattern } , ")"\n| ${rests(cfg, 'pattern', true)}${joinsInPatterns(cfg) ? '\n| joined' : ''}${packsBytes(cfg) ? '\n| packed' : ''}`]);
+    if (joinsInPatterns(cfg)) statements.push(['joined', `known , ${q(concatSign(cfg))} , part , [ ${q(concatSign(cfg))} , known ]\n| part , ${q(concatSign(cfg))} , known`], ['known', cfg.bytesType === 'own' ? 'string | bytes' : 'string'], ['part', '"_" | identifier']);
+    if (packsBytes(cfg)) {
+      const more = cfg.listPattern === 'bar' ? '[ "|" , sum ]' : '[ "," , ".." , sum ]';
+      statements.push(['packed', `"<<" , stored , { "," , stored } , ${more} , ">>"   (* parts are sums where bytes are made, and names, "_" or numbers in a pattern *)`], ['stored', 'bytes | sum , ":" , unit'], ['unit', 'number_type | "Little" , "(" , number_type , ")" | "Bits" , "(" , number , ")" | "Bytes" , [ "(" , sum , ")" ]'], ['number_type', '( "U" | "I" ) , ( "8" | "16" | "32" | "64" )']);
+    }
     if (condition) statements.push(['condition', `${q(cfg.armGuard)} , or`]);
   }
 
@@ -337,7 +342,7 @@ function surfaceGrammar(cfg) {
     ['arguments', '"(" , [ argument , { "," , argument } ] , ")"'],
     ['argument', cfg.callStyle === 'named' ? '[ identifier , ":" ] , expression' : 'expression'],
     ...(updates ? [['update', updates]] : []),
-    ['primary', alt('literal', 'identifier', hasTraits(cfg) && 'type_name , "." , identifier', '"self"', 'construct', updates && cfg.update === 'spread' && 'update', hasMacros(cfg) && 'identifier , "!" , arguments', 'list', cfg.maps !== 'call' && 'map', '"(" , expression , { "," , expression } , ")"', cfg.conditional === 'if_expr' && 'if', cfg.matching !== 'if_only' && cfg.matching)],
+    ['primary', alt('literal', 'identifier', hasTraits(cfg) && 'type_name , "." , identifier', '"self"', 'construct', packsBytes(cfg) && 'packed', updates && cfg.update === 'spread' && 'update', hasMacros(cfg) && 'identifier , "!" , arguments', 'list', cfg.maps !== 'call' && 'map', '"(" , expression , { "," , expression } , ")"', cfg.conditional === 'if_expr' && 'if', cfg.matching !== 'if_only' && cfg.matching)],
     ['construct', construct],
     ...(style !== 'order' ? [['field', namedField(cfg, 'expression')]] : []),
     ...(updates ? [['change', 'identifier , ":" , expression']] : []),

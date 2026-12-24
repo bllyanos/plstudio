@@ -1,6 +1,6 @@
-import { make, joinTwo, pFields, versions, pList, asText, doc, moduleDoc, importing, text, N, id, of, num, str, nil, list, tuple, call, method, onResult, field, bin, lambda, pipe, ret, iff, match, print, comment, pLit, pBind, pWild, pCtor, T, tInt, tString, tTuple, letb, letMany, param, fn, spawn, tell, handler, child, supervisor, finishProgram, leadsTo, addressIn } from './nodes.js';
+import { make, joinTwo, pFields, versions, pList, pJoin, pBytes, packed, unit, asText, doc, moduleDoc, importing, text, N, id, of, num, str, nil, list, tuple, call, method, onResult, field, bin, lambda, pipe, ret, iff, match, print, comment, pLit, pBind, pWild, pCtor, T, tInt, tString, tTuple, letb, letMany, param, fn, spawn, tell, handler, child, supervisor, finishProgram, leadsTo, addressIn } from './nodes.js';
 import { canUpdate, hasSupervisors, listsTypes, marksFields, methodsInside, setsNextState } from './lexer.js';
-import { hasTraits, applies, describes, checksMessages, hasPatterns, hasTypes } from './schema.js';
+import { hasTraits, applies, describes, checksMessages, hasPatterns, hasTypes, joinsInPatterns, packsBytes } from './schema.js';
 import { PROJECT, packageRef } from './packages.js';
 import { Bytes, characters, float } from './values.js';
 
@@ -15,6 +15,7 @@ export const SAMPLES = [
   { id: 'fib', label: 'Recursion', file: 'recursion' },
   { id: 'values', label: 'Values', file: 'values' },
   { id: 'data', label: 'Data types', file: 'data_types' },
+  { id: 'bytes', label: 'Text and bytes', file: 'text_and_bytes', when: (cfg) => takesListsApart(cfg) && (joinsInPatterns(cfg) || packsBytes(cfg)) },
   { id: 'pipeline', label: 'Pipeline', file: 'data_pipeline' },
   { id: 'flow', label: 'Control', file: 'control_flow' },
   { id: 'async', label: 'Tasks', file: 'health_check' },
@@ -804,7 +805,45 @@ function docsProgram(cfg) {
   ].filter(Boolean);
 }
 
-const BUILDERS = { user: userProgram, fib: fibProgram, values: valuesProgram, data: dataProgram, pipeline: pipelineProgram, async: asyncProgram, crash: crashProgram, flow: flowProgram, docs: docsProgram };
+/** A function that looks at one value: in versions, or in branches. */
+const looksAt = (cfg, name, value, type, ret, rows) => (cfg.fnClauses === 'clauses'
+  ? versions(name, [param(value, type)], ret, rows.map(([pattern, result]) => [[pattern], result]))
+  : fn(name, [param(value, type)], ret, [N('Match', { subject: id(value), arms: rows.map(([pattern, result]) => ({ pattern, body: [result] })) })]));
+
+/** Takes texts apart around what is known, and bytes by how their parts are stored. */
+function bytesProgram(cfg) {
+  const h = helpers(cfg);
+  const tBytes = T('Bytes'), raw = (value) => N('Bytes', { value: new Bytes(value) });
+  const [joins, packs] = [joinsInPatterns(cfg), packsBytes(cfg)];
+  const size = call(of('bytes', 'length'), id('name'));
+  return [
+    joins && doc('Says what a line asks for'),
+    joins && looksAt(cfg, 'asked', 'line', tString, tString, [
+      [pJoin('GET /users/', pBind('user'), '.json'), text('data of ', asText(id('user')))],
+      [pJoin('GET ', pBind('path')), text('page ', asText(id('path')))],
+      [pWild(), str('no idea')],
+    ]),
+    packs && doc('One byte for the kind, two for the size, and then the name'),
+    packs && fn('packed', [param('name', tBytes)], tBytes, [packed([[num(1), unit('U8')], [size, unit('U16')], [id('name'), unit('Bytes')]])]),
+    packs && doc('The name in such a message, whatever comes after it'),
+    packs && looksAt(cfg, 'nameIn', 'message', tBytes, tBytes, [
+      [pBytes([[pLit(1), unit('U8')], [pBind('size'), unit('U16')], [pBind('name'), unit('Bytes', id('size'))]], pWild()), id('name')],
+      [pWild(), raw([])],
+    ]),
+    packs && doc('Parts can be smaller than a byte: here it is the last four bits'),
+    packs && looksAt(cfg, 'kindOf', 'frame', tBytes, tInt, [
+      [pBytes([[pWild(), unit('Bits', 4)], [pBind('kind'), unit('Bits', 4)]], pWild()), id('kind')],
+      [pWild(), num(0)],
+    ]),
+    ...h.entry([
+      ...(joins ? ['GET /users/ada.json', 'GET /notes', 'hello'].map((line) => print(call('asked', str(line)))) : []),
+      ...(packs ? [letb('message', call('packed', raw([65, 100, 97])), tBytes), print(id('message')), print(call('nameIn', id('message'))), print(call('kindOf', raw([0x81, 5])))] : []),
+    ]),
+  ].filter(Boolean);
+}
+const bytesOutput = (cfg) => [...(joinsInPatterns(cfg) ? ['data of ada', 'page /notes', 'no idea'] : []), ...(packsBytes(cfg) ? ['b"\\x01\\x00\\x03Ada"', 'b"Ada"', '1'] : [])];
+
+const BUILDERS = { bytes: bytesProgram, user: userProgram, fib: fibProgram, values: valuesProgram, data: dataProgram, pipeline: pipelineProgram, async: asyncProgram, crash: crashProgram, flow: flowProgram, docs: docsProgram };
 
 /** What each sample prints. The ones about values and crashes depend on the design. */
 const EXPECTED_OUTPUT = {
@@ -816,7 +855,7 @@ const EXPECTED_OUTPUT = {
   project: ['Hello, Ada!', 'Hello, Linus!', 'Hello, stranger!', 'Done!'],
 };
 const recursionOutput = (cfg) => ['fibonacci(10) = 55', ...(takesListsApart(cfg) ? ['largest = 9'] : [])];
-export const expectedOutput = (sampleId, cfg) => EXPECTED_OUTPUT[sampleId] ?? (sampleId === 'fib' ? recursionOutput(cfg) : null) ?? { values: valuesOutput, data: dataOutput, crash: crashOutput }[sampleId](cfg);
+export const expectedOutput = (sampleId, cfg) => EXPECTED_OUTPUT[sampleId] ?? (sampleId === 'fib' ? recursionOutput(cfg) : null) ?? { bytes: bytesOutput, values: valuesOutput, data: dataOutput, crash: crashOutput }[sampleId](cfg);
 
 /** The complete tree for one single-file sample. */
 export const buildProgram = (sampleId, cfg) => finishProgram(BUILDERS[sampleOf(sampleId).id](cfg), cfg);

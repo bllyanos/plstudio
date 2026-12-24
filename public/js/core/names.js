@@ -1,4 +1,4 @@
-import { versionsOf } from './patterns.js';
+import { patternSizes, versionsOf } from './patterns.js';
 import { PLError } from './errors.js';
 
 /**
@@ -50,6 +50,7 @@ export function unusedNames(program, cfg) {
       // A name that stands for a whole argument is a parameter, and those may be there for others.
       for (const p of node.patterns ?? []) if (p.type === 'PBind') given(block, [p.name]);
       for (const p of [node.pattern ?? node.patterns.filter((x) => x.type !== 'PBind')].flat()) for (const b of bindings(p)) declare(block, b.name, b.loc ?? node.loc);
+      for (const p of node.patterns ?? [node.pattern]) all(patternSizes(p), block);
       walk(node.when, block);
       if (Array.isArray(node.body)) all(node.body, block); else walk(node.body, block);
     });
