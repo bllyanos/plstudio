@@ -18,4 +18,4 @@ export const C_LIBRARY = {
 export const FILES = { 'prices.txt': 'tea 4\njam 7', 'notes.txt': 'Buy tea' };
 
 /** Where the parts of a large standard library live when it is kept small. */
-export const PACKAGES = { http: ['httpGet'], files: ['open', 'close', 'readAll', 'readLine', 'writeLine'] };
+export const PACKAGES = { http: ['httpGet'], files: ['readFile', 'readLines', 'open', 'close', 'readAll', 'readLine', 'writeLine'] };

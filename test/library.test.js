@@ -107,3 +107,10 @@ test('samples import what they use', () => {
     }
   }
 });
+
+test('whole files are read by their path', () => {
+  const c = preset('aether', { errors: 'result', stdlibNames: 'modules', libraryCalls: 'function' });
+  prints(c, 'io.print(files.read("notes.txt"), files.lines("prices.txt"))\nio.print(files.lines("gone.txt"))', 'Ok("Buy tea") Ok(["tea 4", "jam 7"])', 'Err("there is no file gone.txt")');
+  prints({ ...c, errors: 'exceptions' }, 'io.print(lists.length(files.lines("prices.txt")))', '2');
+  fails(c, 'io.print(files.read(1))', 'check', /String/);
+});

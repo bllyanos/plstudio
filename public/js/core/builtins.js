@@ -31,6 +31,9 @@ const near = (v) => (v instanceof Decimal ? Number(format(v)) : Number(plainNumb
 /** A whole number made from a decimal one. */
 const whole = (rt, x, loc) => { need(Number.isFinite(x), `${format(float(x))} has no whole number`, loc); return rt.fit(BigInt(Math.trunc(x)), loc); };
 
+/** Why a file cannot be read, if it cannot. */
+const missing = (path, name, loc) => (Object.hasOwn(FILES, textArg(path, name, loc)) ? null : `there is no file ${path}`);
+
 /** Deterministic fake latency so runs are reproducible. */
 const latencyOf = (url) => 12 + ([...url].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % 40);
 
@@ -214,6 +217,8 @@ export const BUILTINS = {
       return pending.value;
     },
   },
+  readfile: { group: 'Files', name: 'readFile', about: 'Everything in a file, by its path', min: 1, max: 1, part: 'files', t: [[STRING], Fallible(STRING)], fn: (rt, [path], loc) => rt.outcome(missing(path, 'readFile', loc), FILES[path], loc) },
+  readlines: { group: 'Files', name: 'readLines', about: 'The lines of a file, by its path', min: 1, max: 1, part: 'files', t: [[STRING], Fallible(List(STRING))], fn: (rt, [path], loc) => { const problem = missing(path, 'readLines', loc); return rt.outcome(problem, problem ? null : FILES[path].split('\n'), loc); } },
   open: { group: 'Files', name: 'open', about: 'Opens a file', min: 1, max: 1, part: 'files', t: [[STRING], Fallible(FILE)], fn: (rt, [path], loc) => { const found = Object.hasOwn(FILES, textArg(path, 'open', loc)); return rt.outcome(found ? null : `there is no file ${path}`, found && rt.open(path, FILES[path], loc), loc); } },
   readall: { group: 'Files', name: 'readAll', about: 'Everything in an open file', min: 1, max: 1, part: 'files', t: [[FILE], STRING], fn: (rt, [file], loc) => fileArg(file, loc).content },
   readline: { group: 'Files', name: 'readLine', about: 'The next line, if there is one', min: 1, max: 1, part: 'files', t: [[FILE], Maybe(STRING)], fn: (rt, [file], loc) => { const at = fileArg(file, loc).at ?? 0, lines = file.content.split('\n'); file.at = at + 1; return rt.optional(at < lines.length, lines[at]); } },
@@ -281,7 +286,7 @@ const MODULES = {
   math: { toFloat: 'tofloat', toInt: 'toint', round: 'round', sqrt: 'sqrt', abs: 'abs', min: 'min', max: 'max', div: 'div' },
   options: { isSome: 'issome', isNone: 'isnone', unwrap: only('unwrap', 'an Option', isOption, [T('Option', A)], A), unwrapOr: only('unwrapor', 'an Option', isOption, [T('Option', A), A], A), okOr: 'okor' },
   results: { isOk: 'isok', isErr: 'iserr', unwrap: only('unwrap', 'a Result', isResult, [T('Result', A, B)], A), unwrapOr: only('unwrapor', 'a Result', isResult, [T('Result', A, B), A], A), unwrapErr: 'unwraperr', mapErr: 'maperr' },
-  files: { open: 'open', readAll: 'readall', readLine: 'readline', writeLine: 'writeline', close: 'close' },
+  files: { read: 'readfile', lines: 'readlines', open: 'open', readAll: 'readall', readLine: 'readline', writeLine: 'writeline', close: 'close' },
   http: { get: 'httpget' },
   time: { sleep: 'sleep', infinity: 'infinity' },
   actors: { cast: 'cast', call: 'call', alive: 'alive', registered: 'registered' },
