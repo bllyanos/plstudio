@@ -1,4 +1,4 @@
-import { applies, checksMessages, hasNotes, hasProtocols, hasTraits, hasTypes, hasPatterns, joinsInPatterns, packsBytes, delegates, saysMessages, wholeSign } from './schema.js';
+import { applies, checksMessages, hasNotes, hasProtocols, hasTraits, hasTypes, hasPatterns, joinsInPatterns, packsBytes, delegates, genericMessages, saysMessages, wholeSign } from './schema.js';
 import {
   endsWithState, repliesAnytime,
   armSeparator, canLink, canMonitor, canUpdate, commentPrefix, docBlock, docPrefix, elseIfWord, errorWords, hasDownHandler, hasMacros, hasRegistries, hasSupervisors, isServerLanguage, joinAddress,
@@ -228,14 +228,15 @@ function surfaceGrammar(cfg) {
     decls.push(['server', `${pre}"server" , type_name , [ "(" , [ params ] , ")" ] , ${enclose('{ state } , { handler }')}`]);
     decls.push(['state', `"state" , typed_name , ${q(cfg.assignOp)} , expression , terminator`]);
     const kinds = cfg.handlers === 'split' ? ['"call"', '"cast"'] : ['"on"'];
-    const heads = lines(...kinds.map((word) => `${word} , type_name , [ "(" , [ params ] , ")" ]${word === '"cast"' ? '' : ret}`), hasDownHandler(cfg) && '"down" , "(" , [ params ] , ")"');
+    const open = genericMessages(cfg) ? generic : '';
+    const heads = lines(...kinds.map((word) => `${word} , type_name${open} , [ "(" , [ params ] , ")" ]${word === '"cast"' ? '' : ret}`), hasDownHandler(cfg) && '"down" , "(" , [ params ] , ")"');
     decls.push(['handler', versioned ? 'accepts , body\n| [ accepts , terminator ] , answer , { answer }   (* one message *)' : 'accepts , body']);
     decls.push(['accepts', heads]);
     if (versioned) decls.push(['answer', lines(`${kinds.length > 1 ? `( ${kinds.join(' | ')} )` : kinds[0]} , type_name , [ "(" , [ patterns ] , ")" ]${condition} , body`, hasDownHandler(cfg) && `"down" , "(" , [ patterns ] , ")"${condition} , body`)]);
   }
   if (hasProtocols(cfg)) {
     decls.push(['protocol', `${pre}"protocol" , type_name , ${enclose('{ promised }')}`]);
-    decls.push(['promised', `( ${lines(...(cfg.handlers === 'split' ? ['"call"', '"cast"'] : ['"on"']).map((word) => `${word} , type_name , [ "(" , [ params ] , ")" ]${word === '"cast"' ? '' : ret}`)).replace(/\n/g, ' ')} ) , terminator`]);
+    decls.push(['promised', `( ${lines(...(cfg.handlers === 'split' ? ['"call"', '"cast"'] : ['"on"']).map((word) => `${word} , type_name${genericMessages(cfg) ? generic : ''} , [ "(" , [ params ] , ")" ]${word === '"cast"' ? '' : ret}`)).replace(/\n/g, ' ')} ) , terminator`]);
   }
   if (hasSupervisors(cfg)) {
     const { strategy, limit, strategies, restarts } = spelled(cfg);

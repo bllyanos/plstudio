@@ -191,7 +191,7 @@ class Printer {
       }
       case 'ServerDecl': return this.server(node);
       case 'SupervisorDecl': return this.supervisor(node);
-      case 'ProtocolDecl': return this.block(this.modified(node.vis, `protocol ${node.name}`), node.messages.map((m) => `${m.kind} ${m.name}${this.inputs(m)}${this.returns(m.ret)}${this.semi ? ';' : ''}`).join('\n'));
+      case 'ProtocolDecl': return this.block(this.modified(node.vis, `protocol ${node.name}`), node.messages.map((m) => `${m.kind} ${m.name}${this.typeParams(m.typeParams)}${this.inputs(m)}${this.returns(m.ret)}${this.semi ? ';' : ''}`).join('\n'));
       case 'RegistryDecl': return `registry ${this.annotated(callsRegistries(this.cfg) ? this.local(node.name) : node.name, node.ann)}`;
       case 'Monitor': case 'Link': return `${node.type.toLowerCase()} ${this.expr(node.value)}`;
       case 'Stop': return 'stop';
@@ -255,7 +255,8 @@ class Printer {
     const state = node.state.map((v) => `state ${this.annotated(this.local(v.name), v.ann)} ${this.cfg.assignOp} ${this.expr(v.value)}${this.semi ? ';' : ''}`).join('\n');
     const handlers = node.handlers.map((m) => {
       const start = m.kind === 'down' ? 'down' : `${m.kind} ${m.name}`;
-      const signature = `${start}${!m.params.length && m.kind !== 'down' && bareMessages(this.cfg) ? '' : `(${m.params.map((p) => this.param(p)).join(', ')})`}${this.returns(m.ret)}`;
+      const open = this.typeParams(m.typeParams);
+      const signature = `${start}${open}${!m.params.length && m.kind !== 'down' && bareMessages(this.cfg) ? '' : `(${m.params.map((p) => this.param(p)).join(', ')})`}${this.returns(m.ret)}`;
       const arms = versionsOf(m);
       return arms ? this.versions(m, arms, signature, start) : this.whole(signature, m);
     });

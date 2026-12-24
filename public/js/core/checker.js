@@ -296,9 +296,16 @@ class Checker {
     this.fitting.push([actor, protocol]);
     try {
       for (const m of this.protocols.get(protocol) ?? []) {
-        const own = (this.protocols.get(actor) ?? []).find((x) => x.name === m.name);
+        let own = (this.protocols.get(actor) ?? []).find((x) => x.name === m.name);
         if (!own) return `${actor} does not accept ${m.name}`;
         if (own.kind !== m.kind) return `${m.name} is a ${own.kind} in ${actor}, not a ${m.kind}`;
+        const [asks, takes] = [own.typeParams ?? [], m.typeParams ?? []];
+        if (asks.length !== takes.length) return `${m.name} leaves ${asks.length || 'no'} type${asks.length === 1 ? '' : 's'} open in ${actor}, not ${takes.length || 'none'}`;
+        // Both call their types what they like.
+        const vars = new Map(asks.map((p, i) => [p.name, T(takes[i].name)]));
+        const more = asks.flatMap((p, i) => p.bounds.filter((b) => !takes[i].bounds.includes(b)));
+        if (more.length) return `${m.name} asks for ${more.join(' and ')} in ${actor}, which ${protocol} does not promise`;
+        own = { ...own, params: own.params.map((p) => ({ ...p, ann: fill(p.ann, vars) })), ret: fill(own.ret, vars) };
         const list = (x) => (x.params.length ? `(${x.params.map((p) => this.say(p.ann ?? null)).join(', ')})` : 'nothing');
         if (own.params.length !== m.params.length || !own.params.every((p, i) => this.carries(p.ann, m.params[i].ann))) return `${m.name} carries ${list(own)} in ${actor}, not ${list(m)}`;
         if (Boolean(own.ret) !== Boolean(m.ret) ? this.writesReturns : !this.carries(m.ret, own.ret)) return `${actor} answers ${m.name} with ${this.say(own.ret ?? T('Unit'))}, not ${this.say(m.ret ?? T('Unit'))}`;
@@ -980,6 +987,11 @@ class Checker {
         if (node.delay) this.duration(node.delay, scope);
         if (node.limit) this.duration(node.limit, scope);
         if (node.type === 'Ask' && handler && !this.server?.handlers.includes(handler) && repliesAnytime(this.cfg) && handler.kind === 'on' && !this.replies(handler.body)) this.report(`${handler.name} never replies, so do not wait for it`, loc);
+        if (handler?.typeParams?.length) {
+          const reply = this.signature({ ...handler, body: null }, node.message.args ?? [], scope, loc);
+          this.takes(node.message.args ?? [], scope, loc);
+          return node.type === 'Ask' ? this.answer(reply) : node.gives ? target : UNIT;
+        }
         if (handler) {
           this.args(handler.name, handler.params, node.message.args ?? [], scope, loc);
           this.takes(node.message.args ?? [], scope, loc);
@@ -1060,7 +1072,10 @@ class Checker {
   finish({ value, changes, loc, delegated }, scope) {
     const handler = this.lambda || this.putOff ? null : this.fn?.node;
     const word = delegated ? 'delegate' : value ? 'reply' : 'next';
+    const around = this.putOff;
+    if (delegated) this.putOff = true; // nothing in there ends the handler
     const got = value && this.inferAs(value, handler?.ret, scope);
+    this.putOff = around;
     if (handler?.type !== 'Handler') this.report(`\`${word}\` only works inside a message handler`, loc);
     else if (value && handler.kind === 'cast') this.report(`nobody waits for a reply to ${handler.name}: write \`next with\``, loc);
     else if (delegated && !handler.ret && this.writesReturns) this.expect(T('Unit'), got, loc, `\`${handler.name}\``);
@@ -1320,7 +1335,8 @@ class Checker {
     this.server = node;
     for (const m of node.handlers) {
       if (node.handlers.some((other) => other !== m && other.name === m.name && other.loc.line < m.loc.line)) this.report(`${node.name} handles ${m.name} twice`, m.loc);
-      const saved = this.fn;
+      const saved = this.fn, outside = this.generics;
+      if (m.typeParams?.length) this.generics = new Map([...outside, ...m.typeParams.map((p) => [p.name, p])]);
       this.fn = { node: m, returns: false };
       const news = m.name === 'Down' ? DOWN.map((what) => (what === 'who' ? this.anyAddress() : STRING)) : [];
       if (m.name === 'Down' && m.params.length !== DOWN.length) this.report(`Down carries ${DOWN.join(' and ')}, not ${m.params.length} value${m.params.length === 1 ? '' : 's'}`, m.loc);
@@ -1339,6 +1355,7 @@ class Checker {
       }
       if (this.checked && !byValue && (m.kind === 'call' || (m.kind === 'on' && m.ret))) { if (!this.replies(m.body)) this.report(`${m.name} does not reply on every way through its handler, so its caller could wait for nothing`, m.loc); } else if (m.kind === 'call' && !this.fn.returns && (!byValue || (m.ret && this.cfg.returnStyle === 'explicit'))) this.report(`the handler for ${m.name} never replies`, m.loc);
       this.fn = saved;
+      this.generics = outside;
     }
     this.server = null;
   }

@@ -84,5 +84,33 @@ ${then}`;
   fails(cfg(c), code('print(shop !? Bad())'), 'runtime', /Shop.Bad crashed while answering: oh/);
   fails(cfg(c), 'server A { on B() -> Int { delegate "a" } }', 'check', /Int, got String/);
   fails(cfg(c), 'fn f() -> Int { delegate 1 }\nprint(f())', 'check', /`delegate` only works inside a message handler/);
+  fails(cfg(c), 'server A {\n  state n: Int = 0\n  on B() -> Int { delegate if n > 0 { reply 1 with { n: 1 } } else { 2 } }\n}', 'check', /`reply` only works inside a message handler/);
   assert.match(grammarText(cfg(c)), /"delegate" , expression/);
+});
+
+test('whoever sends a message settles the types it leaves open', () => {
+  const c = { messageTypes: 'generic', handlers: 'shared', protocols: 'shape', actorAddress: 'ref', askResult: 'crash', generics: 'square', bounds: 'named' };
+  const code = (then) => `protocol Store {
+  on First[X](of: List[X], other: X) -> X
+}
+server Shop {
+  state seen: Int = 0
+  on First[A](of: List[A], other: A) -> A { reply (if len(of) > 0 { of[0] } else { other }) with { seen: seen + 1 } }
+  on Most[A: Ord](a: A, b: A) -> A { if a > b { a } else { b } }
+  on Show[A](what: A) { print(what) }
+  on Seen() -> Int { seen }
+}
+fn ask(s: Ref[Store]) -> Int { s !? First([4], 1) }
+let shop = spawn Shop()
+${then}`;
+  prints(cfg(c), code('let word: String = shop !? First(["a"], "b")\nlet n: Int = shop !? First([], 7)\nprint(word, n, ask(shop), shop !? Most("a", "b"), shop !? Seen())\nshop !? Show([1])'), 'a 7 4 b 3', '[1]');
+  fails(cfg(c), code('let n: Int = shop !? First(["a"], "b")'), 'check', /Int, got String/);
+  fails(cfg(c), code('shop !? First(["a"], 1)'), 'check', /String, got Int/);
+  fails(cfg(c), code('shop !? Most([1], [2])'), 'check', /needs a type that can/);
+  fails(cfg(c), 'server S { on A[T](a: T, b: T) -> Bool { a > b } }', 'check', /Ord/);
+  fails(cfg(c), 'server S {\n state last: Int = 0\n on Keep[T](a: T) { next with { last: a } } }', 'check', /expects Int, got T/);
+  fails(cfg(c), 'protocol P { on A[T](a: T) }\nserver S { on A(a: Int) { print(a) } }\nlet p: Ref[P] = spawn S()', 'check', /A leaves no types open in S, not 1/);
+  fails(cfg(c), 'protocol P { on A[T](a: T) }\nserver S { on A[T: Ord](a: T) { print(a) } }\nlet p: Ref[P] = spawn S()', 'check', /A asks for Ord in S, which P does not promise/);
+  fails(cfg({ ...c, messageTypes: 'fixed' }), 'server S { on A[T](a: T) { print(a) } }', 'syntax', /carry the types they are declared with/);
+  assert.match(grammarText(cfg(c)), /"on" , type_name , \[ type_params \]/);
 });

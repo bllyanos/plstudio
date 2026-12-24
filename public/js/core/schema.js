@@ -21,7 +21,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   moduleUnit: 'file', importStyle: 'qualified', resolution: 'relative', cycles: 'forbid', entryPoint: 'main',
   memory: 'gc', cleanup: 'defer', errors: 'result', unusedResult: 'error',
   concurrency: 'async_await', awaitStyle: 'prefix', channelOps: 'arrow',
-  actorForm: 'server', handlers: 'split', protocol: 'checked', protocols: 'none', messageSyntax: 'operator', delegation: 'none', messageWords: 'none', emptyMessage: 'parens', messageCalls: 'none', tasks: 'none', addressKind: 'none', actorAddress: 'ref', actorState: 'next', replyStyle: 'value', addressForm: 'call', mailbox: 'unbounded', onCrash: 'supervisor', superviseStyle: 'otp',
+  actorForm: 'server', handlers: 'split', protocol: 'checked', protocols: 'none', messageSyntax: 'operator', messageTypes: 'fixed', delegation: 'none', messageWords: 'none', emptyMessage: 'parens', messageCalls: 'none', tasks: 'none', addressKind: 'none', actorAddress: 'ref', actorState: 'next', replyStyle: 'value', addressForm: 'call', mailbox: 'unbounded', onCrash: 'supervisor', superviseStyle: 'otp',
   monitoring: 'both', downStyle: 'message', askResult: 'crash', askTimeout: 'limit', lostMessage: 'drop', unknownMessage: 'crash',
   sharing: 'copy', scheduling: 'preempt', programEnd: 'wait',
   manifest: 'toml', registry: 'central', depStore: 'project', versioning: 'newest', lockfile: 'lock',
@@ -54,6 +54,9 @@ const canNote = (c) => hasTypes(c) && c.blocks !== 'sexpr';
 /** `@json.Name("userName")` stands before a type, a shape or a field. */
 export const hasNotes = (c) => canNote(c) && c.annotations === 'typed';
 export const importsLibrary = (c) => canImportLibrary(c) && c.stdlibImport === 'import';
+/** A message can take any type, when types have parameters and are checked where they are declared. */
+const canTakeAny = (c) => isServer(c) && checksMessages(c) && hasTypes(c) && c.inference !== 'full' && c.generics !== 'none' && c.bounds !== 'late' && c.blocks !== 'sexpr';
+export const genericMessages = (c) => canTakeAny(c) && c.messageTypes === 'generic';
 const canDelegate = (c) => isServer(c) && c.actorState === 'reply' && c.blocks !== 'sexpr';
 /** `delegate work(n)`: another process works out the reply, and the server goes on. */
 export const delegates = (c) => canDelegate(c) && c.delegation === 'delegate';
@@ -879,6 +882,12 @@ export const STEPS = [
         key: 'protocols', label: 'An address of more than one kind of server', under: ['protocol', 'checked'], when: canPromise, options: [
           opt('none', 'No', 'An address always leads to one kind of server.'),
           opt('shape', 'protocol', 'A protocol names some messages. Every server that accepts them fits, without saying so. TypeScript interfaces, for messages.'),
+        ],
+      },
+      {
+        key: 'messageTypes', label: 'Types a message leaves open', under: ['protocol', 'checked'], when: canTakeAny, options: [
+          opt('fixed', 'None', 'Every message carries the types it is declared with.'),
+          opt('generic', 'on Query[A](text: String) List[A]', 'Whoever sends it settles them, like with a generic function. The same server answers with users here and with orders there.'),
         ],
       },
       {

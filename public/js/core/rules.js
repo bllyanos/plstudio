@@ -1,5 +1,5 @@
 import { ignoreMark, ignoresByComment } from './names.js';
-import { applies, asksKind, bareMessages, callsMessages, givesTasks, checksMessages, hasPatterns, hasProtocols, hasTraits, hasTypes, delegates, importsLibrary, describes, hasNotes, joinsInPatterns, packsBytes, readsTypes, saysMessages, wholeSign } from './schema.js';
+import { applies, asksKind, bareMessages, callsMessages, givesTasks, checksMessages, hasPatterns, hasProtocols, hasTraits, hasTypes, delegates, genericMessages, importsLibrary, describes, hasNotes, joinsInPatterns, packsBytes, readsTypes, saysMessages, wholeSign } from './schema.js';
 import { endsWithState, callsRegistries, concatSign, constructStyle, declaresMessages, hasChars, hasRegistries, hasSupervisors, isServerLanguage, lambdaExample, listsTypes, recordWord, setsNextState, templateMark, traitWord, variantWord } from './lexer.js';
 import { BUILTINS, builtin, homesOf, inModules, libraryModules, onlyFunctions, packageOf } from './builtins.js';
 import { convertName } from './naming.js';
@@ -113,6 +113,7 @@ const RULES = [
     [(c) => isServerLanguage(c) && endsWithState(c), 'What is not named there stays as it is. If nothing changes, the value alone is the reply.'],
     [(c) => isServerLanguage(c) && endsWithState(c), 'The reply and all changes are worked out with the old state, and only then does it change. An error handed on in there, or a crash, changes nothing.'],
     [(c) => isServerLanguage(c) && endsWithState(c), '`reply` and `next` only stand in a handler, and not in a function inside of it or in what is put off.'],
+    [genericMessages, 'A message can leave types open, like a generic function. What it carries, or what its reply is used as, settles them. A server cannot keep a value of an open type in its state.'],
     [delegates, (c) => `\`delegate work(n)\` ends a handler: a process of its own works out the reply, and the server goes on with the next message. It sees the state as it was, and \`with\` changes that at once, as in \`delegate work(n) ${c.blocks === 'braces' ? 'with { started: started + 1 }' : 'with (started: started + 1)'}\`.`],
     [delegates, 'If what was delegated crashes, whoever waits hears that, and the server goes on. Replies that were delegated come in the order in which they are done.'],
     [(c) => isServerLanguage(c) && setsNextState(c) && !endsWithState(c), (c) => `\`next\` says what a part of the state is for the next message. Until this one is done, its name still gives the old value, also after \`next\`${c.cleanup === 'defer' ? ' and in what was put off with `defer`' : ''}.`],

@@ -186,6 +186,9 @@ const SPECIMENS = {
     tell(c.actorAddress === 'registry' ? addressIn(c, 'users', 'user:1') : id('user'), call('Renam', str('Ada'))),
     comment(c.protocol === 'checked' ? 'Does not compile: User accepts Rename' : 'Compiles, and goes wrong when it arrives'),
   ],
+  messageTypes: (c) => [N('ProtocolDecl', { name: 'Store', vis: 'plain', messages: [
+    { kind: c.handlers === 'split' ? 'call' : 'on', name: 'First', params: [param('of', T('List', c.messageTypes === 'generic' ? T('A') : Int))], ret: c.messageTypes === 'generic' ? T('A') : Int, ...(c.messageTypes === 'generic' ? { typeParams: [{ name: 'A', bounds: [] }] } : {}) },
+  ] })],
   protocols: (c) => {
     const kind = c.handlers === 'split' ? 'cast' : 'on';
     return c.protocols === 'none' ? [comment('An address leads to one kind of server')] : [

@@ -1,5 +1,5 @@
 import { joinVersions, namedOnce, patternNames } from './patterns.js';
-import { applies, callsMessages, saysMessages, checksMessages, hasNotes, hasPatterns, hasTraits, hasTypes, joinsInPatterns, packsBytes, wholeSign } from './schema.js';
+import { applies, callsMessages, saysMessages, checksMessages, genericMessages, hasNotes, hasPatterns, hasTraits, hasTypes, joinsInPatterns, packsBytes, wholeSign } from './schema.js';
 import { endsWithState, armSeparator, bytesValue, canUpdate, concatSign, constructStyle, elseIfWord, errorWords, hasDownHandler, hasMacros, hasRegistries, hasSupervisors, isChar, isTrivia, lambdaExample, marksFields, methodsInside, mutableKeyword, newWord, nullLiteral, numberValue, recordWord, setsNextState, stringValue, supervisorWords, templateParts, tokenize, traitWord, usesArrows, variantWord } from './lexer.js';
 import { PLError, foreignWordHint } from './errors.js';
 import { canonicalName, convertName } from './naming.js';
@@ -1144,12 +1144,19 @@ class Parser {
         const message = this.nameToken('a message name');
         if (!this.isUpper(message)) this.fail('message names start with a capital letter', message);
         if (message.value === 'Down' && hasDownHandler(cfg)) this.fail(`${cfg.name} takes this news in its own handler: \`down(who, reason)\``, message);
-        const handler = { kind: at.value, name: message.value, params: this.at('(') ? this.params(false, true) : [], ret: at.value === 'cast' ? null : this.returnType() };
+        const handler = { kind: at.value, name: message.value, ...this.openTypes(), params: this.at('(') ? this.params(false, true) : [], ret: at.value === 'cast' ? null : this.returnType() };
         handlers.push(this.handler(at, handler));
       }
     }
     this.close(opener);
     return this.node('ServerDecl', t, { name, vis, params, state, handlers: this.joined(handlers, { counts: false }) });
+  }
+
+  /** The types that whoever sends a message settles. */
+  openTypes() {
+    if (genericMessages(this.cfg)) return this.typeParams();
+    if (this.at('[') || this.at('<')) this.fail(`messages in ${this.cfg.name} carry the types they are declared with`);
+    return {};
   }
 
   /** Stops where a message is declared with a word of those who send it. */
@@ -1170,7 +1177,7 @@ class Parser {
       this.next();
       const message = this.nameToken('a message name');
       if (!this.isUpper(message)) this.fail('message names start with a capital letter', message);
-      messages.push({ kind: at.value, name: message.value, params: this.at('(') ? this.params() : [], ret: at.value === 'cast' ? null : this.returnType(), loc: { line: at.line, col: at.col } });
+      messages.push({ kind: at.value, name: message.value, ...this.openTypes(), params: this.at('(') ? this.params() : [], ret: at.value === 'cast' ? null : this.returnType(), loc: { line: at.line, col: at.col } });
       this.terminate({ type: 'Let' });
     }
     this.close(opener);
