@@ -1119,11 +1119,12 @@ class Parser {
     const { cfg } = this;
     const params = this.at('(') ? this.params() : [];
     const state = [], handlers = [];
+    const kinds = cfg.handlers === 'split' ? ['call', 'cast'] : ['on'];
     const opener = this.open();
     this.skipNewlines();
     while (!this.atBlockEnd()) {
       const at = this.tok;
-      if (at.type !== 'keyword' || !['state', 'on', 'call', 'cast', 'down'].includes(at.value)) this.fail(`a server holds \`state\` and ${[cfg.handlers === 'split' ? '`call` / `cast`' : '`on`', hasDownHandler(cfg) && '`down`'].filter(Boolean).join(' / ')} handlers, found ${this.describe(at)}`);
+      if (at.type !== 'keyword' || !['state', 'down', ...kinds].includes(at.value)) this.notSaid() ?? this.fail(`a server holds \`state\` and ${[cfg.handlers === 'split' ? '`call` / `cast`' : '`on`', hasDownHandler(cfg) && '`down`'].filter(Boolean).join(' / ')} handlers, found ${this.describe(at)}`);
       this.next();
       if (at.value === 'state') {
         const { name: field, ann } = this.annotated('a state name');
@@ -1144,6 +1145,12 @@ class Parser {
     return this.node('ServerDecl', t, { name, vis, params, state, handlers: this.joined(handlers, { counts: false }) });
   }
 
+  /** Stops where a message is declared with a word of those who send it. */
+  notSaid() {
+    if (this.cfg.handlers === 'shared' && (this.saysMessage('call') || this.saysMessage('cast'))) this.fail(`a message is declared with \`on ${this.peek().value}\`. Whoever sends it picks \`call\`, to wait for the reply, or \`cast\``);
+    return null;
+  }
+
   /** The messages of a protocol, each on a line of its own and without a body. */
   protocol(t, name, vis) {
     const kinds = this.cfg.handlers === 'split' ? ['call', 'cast'] : ['on'];
@@ -1152,7 +1159,7 @@ class Parser {
     this.skipNewlines();
     while (!this.atBlockEnd()) {
       const at = this.tok;
-      if (at.type !== 'keyword' || !kinds.includes(at.value)) this.fail(`a protocol lists messages with ${kinds.map((k) => `\`${k}\``).join(' / ')}, found ${this.describe(at)}`);
+      if (at.type !== 'keyword' || !kinds.includes(at.value)) this.notSaid() ?? this.fail(`a protocol lists messages with ${kinds.map((k) => `\`${k}\``).join(' / ')}, found ${this.describe(at)}`);
       this.next();
       const message = this.nameToken('a message name');
       if (!this.isUpper(message)) this.fail('message names start with a capital letter', message);

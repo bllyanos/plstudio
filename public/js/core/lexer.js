@@ -174,7 +174,7 @@ export function keywordsFor(cfg) {
   }
   if (isServerLanguage(cfg)) {
     add('state');
-    if (cfg.handlers === 'shared') add('on');
+    if (cfg.handlers === 'shared' && !saysMessages(cfg)) add('on');
     if (hasProtocols(cfg)) add('protocol');
     if (setsNextState(cfg)) add('next');
     if (repliesAnytime(cfg)) add('reply');
@@ -234,10 +234,11 @@ function softKeywords(cfg) {
   const beforeWord = (...words) => { const gap = lisp ? '\\s+' : '[ \\t]+', next = new RegExp(`^${gap}(?:opaque${gap}|open${gap})?(?:def)?(?:${words.join('|')})\\b`); return (after) => next.test(after); };
   if (cfg.fieldPrivacy === 'type') starts.opaque = beforeWord('struct', 'class', 'type', 'enum', 'newtype');
   if (cfg.dataModel === 'class_oop' && cfg.inheritance === 'marked') starts.open = beforeWord('class');
-  if (isServerLanguage(cfg) && cfg.handlers === 'split') starts.call = starts.cast = (after) => /^[ \t]+\p{Lu}/u.test(after);
-  // After a message, so `on` can be a name anywhere else.
+  if (isServerLanguage(cfg) && (cfg.handlers === 'split' || saysMessages(cfg))) starts.call = starts.cast = (after) => /^[ \t]+\p{Lu}/u.test(after);
+  // It declares a message, or stands after one, so `on` can be a name anywhere else.
   if (saysMessages(cfg)) {
     starts.on = (after, _, behind) => {
+      if (cfg.handlers === 'shared' && /(?:^|[\n{};])[ \t]*$/.test(behind) && /^[ \t]+\p{Lu}/u.test(after)) return true;
       const name = /^[ \t]+([\p{L}_][\p{L}\p{N}_]*)/u.exec(after)?.[1];
       return /(?:\)|(?:^|[^\p{L}\p{N}_])\p{Lu}[\p{L}\p{N}_]*)[ \t]+$/u.test(behind) && (/^[ \t]+["(]/.test(after) || (name !== undefined && (name === 'self' || !keywords.has(name))));
     };

@@ -54,8 +54,8 @@ const canNote = (c) => hasTypes(c) && c.blocks !== 'sexpr';
 /** `@json.Name("userName")` stands before a type, a shape or a field. */
 export const hasNotes = (c) => canNote(c) && c.annotations === 'typed';
 export const importsLibrary = (c) => canImportLibrary(c) && c.stdlibImport === 'import';
-const canSayMessages = (c) => isServer(c) && c.messageSyntax === 'operator' && c.handlers === 'split' && c.blocks !== 'sexpr';
-/** `call Total() on counter` and `cast Add(1) on counter`, with the words that a server declares them with. */
+const canSayMessages = (c) => isServer(c) && c.messageSyntax === 'operator' && c.blocks !== 'sexpr';
+/** `call Total() on counter` and `cast Add(1) on counter`, in words. */
 export const saysMessages = (c) => canSayMessages(c) && c.messageWords === 'on';
 const canLeaveParens = (c) => isServer(c) && c.blocks !== 'sexpr';
 /** `call Total on counter`: a message that carries nothing is only its name. */
@@ -829,7 +829,7 @@ export const STEPS = [
       {
         key: 'handlers', label: 'Kinds of messages', under: ['actorForm', 'server'], when: isServer, options: [
           opt('split', 'call and cast', 'The server says which messages get a reply. GenServer.'),
-          opt('shared', 'One kind: on', 'The sender decides whether to wait. Akka.'),
+          opt('shared', 'One kind: on', 'A server only says what it does on a message. Whoever sends it decides whether to wait. Akka.'),
         ],
       },
       {
@@ -888,7 +888,7 @@ export const STEPS = [
       {
         key: 'messageWords', group: 'Messages', label: 'Sending with words too', when: canSayMessages, options: [
           opt('none', 'Only operators', 'Short, but ! and !? have to be learned.'),
-          opt('on', 'call Total() on counter', 'Reads like a sentence, with the words that the server declares its messages with. The operators stay as short forms.'),
+          opt('on', 'call Total() on counter', 'Reads like a sentence. The operators stay as short forms.'),
         ],
       },
       {

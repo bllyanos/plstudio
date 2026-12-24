@@ -89,7 +89,7 @@ test('what is said wrong is explained', () => {
 test('every language that says messages writes, reads and runs them', () => {
   let seen = 0;
   for (const base of configurations(400, 12)) {
-    const c = { ...base, concurrency: 'actors', actorForm: 'server', messageSyntax: 'operator', handlers: 'split', messageWords: 'on' };
+    const c = { ...base, concurrency: 'actors', actorForm: 'server', messageSyntax: 'operator', messageWords: 'on' };
     if (!saysMessages(c)) continue;
     seen++;
     for (const sample of ['async', 'crash']) {
@@ -125,4 +125,19 @@ io.print(call Total on sum + 1, sum !? Total, call Total on sum within 50, sum |
     }
   }
   assert.ok(seen > 100, String(seen));
+});
+
+test('whoever sends a message decides whether to wait', () => {
+  const c = said({ handlers: 'shared', emptyMessage: 'bare', errors: 'result' });
+  const box = `server Box {
+  state saved: Int = 0
+  on Save(n: Int) -> Int { next saved = saved + n; n * 2 }
+  on Saved -> Int { saved }
+  on Clear { next saved = 0 }
+}
+let on = spawn Box()
+`;
+  prints(c, `${box}cast Save(2) on on\nio.print(call Save(3) on on, call Saved on on)\ncall Clear on on\non |> cast Save(1) |> cast Saved |> call Saved |> io.print\nio.print(on !? Saved)`, '6 5', '1', '1');
+  fails(c, 'server Box {\n  call Saved -> Int { 1 }\n}', 'syntax', /declared with `on Saved`/);
+  assert.match(markdownSpec(c), /Whoever sends a message decides/);
 });
