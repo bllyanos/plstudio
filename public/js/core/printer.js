@@ -1,5 +1,5 @@
 import { printComment } from './docs.js';
-import { callsMessages, importsLibrary, saysMessages, wholeSign } from './schema.js';
+import { bareMessages, callsMessages, importsLibrary, saysMessages, wholeSign } from './schema.js';
 import { callsRegistries, armSeparator, concatOp, concatSign, constructStyle, elseIfWord, errorWords, mutableKeyword, nullLiteral, recordWord, supervisorWords, templateMark, traitWord, usesArrows, variantWord } from './lexer.js';
 import { homesOf } from './builtins.js';
 import { convertName, fieldName, functionName, functionVisibility, visibilityModifier } from './naming.js';
@@ -223,7 +223,8 @@ class Printer {
   labelOf(node) { return node.label ? `${this.local(node.label)}: ` : ''; }
 
   message(node, operator, word, min = 0) {
-    const [target, message] = [this.expr(node.target, 9), this.expr(node.message)];
+    const empty = bareMessages(this.cfg) && node.message.type === 'Call' && !node.message.args.length;
+    const [target, message] = [this.expr(node.target, 9), this.expr(empty ? node.message.callee : node.message)];
     const time = node.limit ?? node.delay;
     if (saysMessages(this.cfg)) {
       // A `?` at the end is about the reply, so that of an address needs parentheses.
@@ -254,7 +255,7 @@ class Printer {
     const state = node.state.map((v) => `state ${this.annotated(this.local(v.name), v.ann)} ${this.cfg.assignOp} ${this.expr(v.value)}${this.semi ? ';' : ''}`).join('\n');
     const handlers = node.handlers.map((m) => {
       const start = m.kind === 'down' ? 'down' : `${m.kind} ${m.name}`;
-      const signature = `${start}(${m.params.map((p) => this.param(p)).join(', ')})${this.returns(m.ret)}`;
+      const signature = `${start}${!m.params.length && m.kind !== 'down' && bareMessages(this.cfg) ? '' : `(${m.params.map((p) => this.param(p)).join(', ')})`}${this.returns(m.ret)}`;
       const arms = versionsOf(m);
       return arms ? this.versions(m, arms, signature, start) : this.whole(signature, m);
     });

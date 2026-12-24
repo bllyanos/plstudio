@@ -189,6 +189,7 @@ const SPECIMENS = {
     ];
   },
   messageSyntax: (c) => [tell(id('counter'), call('Add', num(1))), c.actorForm === 'server' && letb('total', N('Ask', { target: id('counter'), message: call('Total') }))],
+  emptyMessage: () => [letb('total', N('Ask', { target: id('counter'), message: call('Total') }))],
   messageWords: (c) => [
     tell(id('counter'), call('Add', num(1))), letb('total', N('Ask', { target: id('counter'), message: call('Total') })),
     ...(c.messageWords === 'on' && c.pipeOp === 'enabled' ? [letb('more', N('Ask', { target: { ...tell(id('counter'), call('Add', num(2))), gives: true }, message: call('Total') }))] : []),

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { configurations, fails, preset, prints } from './helpers.js';
 import { generateCode, run } from '../public/js/core/engine.js';
 import { markdownSpec } from '../public/js/core/spec.js';
-import { callsMessages, saysMessages } from '../public/js/core/schema.js';
+import { bareMessages, callsMessages, saysMessages } from '../public/js/core/schema.js';
 
 /** `actors.cast` and `actors.call` beside the operators: `messageCalls: module`. */
 const cfg = (over = {}) => preset('aether', { concurrency: 'actors', actorAddress: 'ref', onCrash: 'stop', stdlibNames: 'modules', libraryCalls: 'function', messageCalls: 'module', ...over });
@@ -78,7 +78,7 @@ test('what is said wrong is explained', () => {
   const no = (code, stage, message, over) => fails(said(over), SUM + code, stage, message);
   no('call Add(1) on sum', 'check', /Add is a cast: it never replies/);
   no('cast Total() on sum', 'check', /Total is a call: wait for its reply/);
-  no('call Total()', 'syntax', /expected `on` and an address, as in `call Total\(\) on actor`/);
+  no('call Total()', 'syntax', /expected `on` and an address, as in `call Total on actor`/);
   no('sum |> cast Add(1) on sum', 'syntax', /the address comes from/);
   no('sum |> cast Add(1) within 5', 'syntax', /nobody waits for a cast/);
   no('call Total() on sum after 5', 'syntax', /a call is sent at once/);
@@ -101,6 +101,28 @@ test('every language that says messages writes, reads and runs them', () => {
       assert.match(code, /ca(ll|st) .* on /);
     }
     if (seen % 40 === 0) assert.match(markdownSpec(c), /`cast Add\(1\) on counter`/);
+  }
+  assert.ok(seen > 100, String(seen));
+});
+
+test('a message that carries nothing needs no parentheses', () => {
+  const bare = SUM.replace('Total()', 'Total');
+  prints(said({ messageCalls: 'module', errors: 'result' }), `${bare}sum |> cast Add(2) |> call Total |> io.print
+io.print(call Total on sum + 1, sum !? Total, call Total on sum within 50, sum |> call Total within 50, sum |> actors.call(Total))`, '3', '4 3 3 3 3');
+  prints(cfg({ messageSyntax: 'method' }), `${bare}io.print(sum.call(Total))`, '1');
+  let seen = 0;
+  for (const base of configurations(400, 13)) {
+    const c = { ...base, concurrency: 'actors', actorForm: 'server', emptyMessage: 'bare' };
+    if (!bareMessages(c)) continue;
+    seen++;
+    for (const sample of ['async', 'crash']) {
+      const old = { ...c, emptyMessage: 'parens' };
+      const code = generateCode(sample, c);
+      const [now, before] = [run(code, c), run(generateCode(sample, old), old)];
+      assert.equal(now.error?.message, before.error?.message, code);
+      assert.deepEqual(now.output, before.output);
+      assert.doesNotMatch(code, /\b(Report|Total)\(\)/);
+    }
   }
   assert.ok(seen > 100, String(seen));
 });

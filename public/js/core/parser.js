@@ -1559,7 +1559,7 @@ class Parser {
     this.needsWords(word);
     this.next();
     const message = this.postfix(this.primary());
-    if (!this.eatWord('on')) this.fail(`expected \`on\` and an address, as in \`${word} ${message.name ?? message.callee?.name ?? 'Message'}() on actor\``);
+    if (!this.eatWord('on')) this.fail(`expected \`on\` and an address, as in \`${word} ${message.name ?? message.callee?.name ?? 'Message'} on actor\``);
     return message;
   }
 
