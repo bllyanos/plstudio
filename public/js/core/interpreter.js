@@ -2,10 +2,10 @@ import { endsWithState, repliesAnytime, callsRegistries, concatSign, hasChars, j
 import { applies, hasTraits } from './schema.js';
 import { canonicalName, convertName } from './naming.js';
 import { PLError, foreignWordHint } from './errors.js';
-import { BUILTINS, asFunction, builtin, inModules, onlyFunctions } from './builtins.js';
+import { BUILTINS, ProgramEnd, asFunction, builtin, inModules, onlyFunctions } from './builtins.js';
 import { failingStep } from './ast.js';
 import { Bytes, Char, Decimal, Float, INFINITY, NONE, Sized, characters, compareDecimals, decimalMath, deepCopy, dict, equal, errorValue, float, format, isInt, isNumeric, isWhole, keyOf, plainNumber, sizeLimits, smallest, struct, toDecimal, tuple, typeName, variant } from './values.js';
-import { C_LIBRARY } from './library.js';
+import { C_LIBRARY, FILES } from './library.js';
 import { versionsOf } from './patterns.js';
 import { hiddenField } from './shapes.js';
 import { readJson } from './formats.js';
@@ -53,10 +53,11 @@ export function execute(program, cfg, test = null) {
     rt.run(test ? program.library : program.body, test);
   } catch (e) {
     if (e instanceof PLError) error = e;
+    else if (e instanceof ProgramEnd) rt.exitCode = e.code;
     else if (e instanceof RangeError) error = new PLError('stack overflow: the recursion is too deep', rt.lastLoc);
     else throw e;
   }
-  return { output: rt.output, error, steps: rt.steps, clock: rt.clock, freed: rt.freed, asleep: rt.asleep };
+  return { output: rt.output, error, steps: rt.steps, clock: rt.clock, freed: rt.freed, asleep: rt.asleep, exitCode: rt.exitCode };
 }
 
 class Interpreter {
@@ -67,6 +68,10 @@ class Interpreter {
     this.steps = 0;
     this.depth = 0;
     this.clock = 0;
+    this.began = Date.now(); // the clock of the world, for programs that ask
+    this.disk = new Map(Object.entries(FILES)); // each run has its own
+    this.exitCode = 0;
+    this.half = false; // whether the last line of output has not ended
     this.asleep = false; // main waits forever, and nothing else is left to do
     this.freed = 0;
     this.timers = [];
@@ -147,6 +152,7 @@ class Interpreter {
     try {
       step = task.gen.next();
     } catch (e) {
+      if (e instanceof ProgramEnd) throw e;
       this.end(task, task.ref && e instanceof Signal && e.kind === 'stop' ? null : e);
       return;
     }
@@ -322,8 +328,20 @@ class Interpreter {
   // ---- services used by builtins
   print(text) {
     if (this.compiling) throw new PLError('code that runs while compiling cannot print', this.lastLoc);
-    for (const line of text.split('\n')) this.output.push(line);
+    this.write(`${text}\n`);
     if (this.output.length > MAX_LINES) throw new LimitError(`stopped after ${MAX_LINES} lines of output`, this.lastLoc);
+  }
+
+  /** Adds to the output, which is kept in lines. */
+  write(text) {
+    if (this.compiling) throw new PLError('code that runs while compiling cannot print', this.lastLoc);
+    text.split('\n').forEach((part, i) => {
+      if (i > 0 && !this.half) this.output.push('');
+      if (i > 0) this.half = false;
+      if (!part) return;
+      if (this.half) this.output[this.output.length - 1] += part; else this.output.push(part);
+      this.half = true;
+    });
   }
 
   bool(v, loc) {
@@ -515,15 +533,16 @@ class Interpreter {
   *framed(env, work) {
     const frame = { later: [], opened: [] };
     env.frame = frame;
-    let result;
+    let result, ends = false;
     try {
       result = yield* work();
       return result;
     } catch (e) {
       if (e instanceof Signal && e.kind === 'return') result = e.value;
+      ends = e instanceof ProgramEnd;
       throw e;
     } finally {
-      while (frame.later.length) { const { node, env: at } = frame.later.pop(); yield* this.ev(node, at); }
+      while (frame.later.length && !ends) { const { node, env: at } = frame.later.pop(); yield* this.ev(node, at); }
       for (const file of frame.opened.reverse()) if (!file.closed && !holds(result, file)) this.close(file, null);
     }
   }

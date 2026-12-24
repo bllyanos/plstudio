@@ -4,7 +4,6 @@ import { PLError } from './errors.js';
 import { canonicalName } from './naming.js';
 import { applies, readsTypes } from './schema.js';
 import { Bytes, Char, Decimal, Float, INFINITY, characters, dict, equal, errorValue, float, format, inspect, isInt, isNumeric, isWhole, keyOf, parseDecimal, plainNumber, setOf, struct, toDecimal, tuple, typeName, variant } from './values.js';
-import { FILES } from './library.js';
 import { writeJson } from './formats.js';
 
 /**
@@ -33,7 +32,27 @@ const near = (v) => (v instanceof Decimal ? Number(format(v)) : Number(plainNumb
 const whole = (rt, x, loc) => { need(Number.isFinite(x), `${format(float(x))} has no whole number`, loc); return rt.fit(BigInt(Math.trunc(x)), loc); };
 
 /** Why a file cannot be read, if it cannot. */
-const missing = (path, name, loc) => (Object.hasOwn(FILES, textArg(path, name, loc)) ? null : `there is no file ${path}`);
+const missing = (rt, path, name, loc) => (rt.disk.has(textArg(path, name, loc)) ? null : `there is no file ${path}`);
+
+const MODULES_ONLY = { only: ['stdlibNames', 'modules'] };
+/** Ends a program from inside, with the number it leaves behind. */
+export class ProgramEnd { constructor(code) { this.code = code; } }
+const putFile = (rt, path, text, loc) => { rt.disk.set(textArg(path, 'files.write', loc), text); return rt.outcome(null, undefined, loc); };
+const dateOf = (ms, name, loc) => { const d = new Date(Number(plainNumber(numArg(ms, name, loc)))); need(!Number.isNaN(d.getTime()), 'this moment is too far away', loc); return d; };
+/** The moment in a text, or null. Without a zone it is UTC, and there is no 30th of February. */
+const momentOf = (text) => {
+  const m = /^(\d{4})-(\d\d)-(\d\d)(?:[T ](\d\d):(\d\d)(?::(\d\d)(?:[.,](\d+))?)?(Z|[+-]\d\d(?::?\d\d)?)?)?$/i.exec(text);
+  if (!m) return null;
+  const [year, month, day, h = 0, min = 0, s = 0] = m.slice(1, 7).map((x) => (x === undefined ? undefined : Number(x)));
+  const d = new Date(0);
+  d.setUTCFullYear(year, month - 1, day);
+  if (d.getUTCMonth() !== month - 1 || d.getUTCDate() !== day || h > 23 || min > 59 || s > 59) return null;
+  const zone = /^([+-])(\d\d):?(\d\d)?$/.exec(m[8] ?? '');
+  const off = zone ? (zone[1] === '-' ? -1 : 1) * (Number(zone[2]) * 60 + Number(zone[3] ?? 0)) : 0;
+  return d.setUTCHours(h, min, s, Number((m[7] ?? '').slice(0, 3).padEnd(3, '0'))) - off * 60000;
+};
+/** 128 bits by chance. */
+const chance = () => crypto.getRandomValues(new BigUint64Array(2)).reduce((all, part) => (all << 64n) + part, 0n);
 
 /** Deterministic fake latency so runs are reproducible. */
 const latencyOf = (url) => 12 + ([...url].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % 40);
@@ -279,14 +298,43 @@ export const BUILTINS = {
       return pending.value;
     },
   },
-  readfile: { group: 'Files', name: 'readFile', about: 'Everything in a file, by its path', min: 1, max: 1, part: 'files', t: [[STRING], Fallible(STRING)], fn: (rt, [path], loc) => rt.outcome(missing(path, 'readFile', loc), FILES[path], loc) },
-  readfilebytes: { group: 'Files', name: 'readFileBytes', about: 'Everything in a file, also if it is no text', only: ['bytesType', 'own'], min: 1, max: 1, part: 'files', t: [[STRING], Fallible(BYTES)], fn: (rt, [path], loc) => { const problem = missing(path, 'readFileBytes', loc); return rt.outcome(problem, problem ? null : encoded(FILES[path]), loc); } },
-  readlines: { group: 'Files', name: 'readLines', about: 'The lines of a file, by its path', min: 1, max: 1, part: 'files', t: [[STRING], Fallible(List(STRING))], fn: (rt, [path], loc) => { const problem = missing(path, 'readLines', loc); return rt.outcome(problem, problem ? null : FILES[path].split('\n'), loc); } },
-  open: { group: 'Files', name: 'open', about: 'Opens a file', min: 1, max: 1, part: 'files', t: [[STRING], Fallible(FILE)], fn: (rt, [path], loc) => { const found = Object.hasOwn(FILES, textArg(path, 'open', loc)); return rt.outcome(found ? null : `there is no file ${path}`, found && rt.open(path, FILES[path], loc), loc); } },
+  readfile: { group: 'Files', name: 'readFile', about: 'Everything in a file, by its path', min: 1, max: 1, part: 'files', t: [[STRING], Fallible(STRING)], fn: (rt, [path], loc) => rt.outcome(missing(rt, path, 'readFile', loc), rt.disk.get(path), loc) },
+  readfilebytes: { group: 'Files', name: 'readFileBytes', about: 'Everything in a file, also if it is no text', only: ['bytesType', 'own'], min: 1, max: 1, part: 'files', t: [[STRING], Fallible(BYTES)], fn: (rt, [path], loc) => { const problem = missing(rt, path, 'readFileBytes', loc); return rt.outcome(problem, problem ? null : encoded(rt.disk.get(path)), loc); } },
+  readlines: { group: 'Files', name: 'readLines', about: 'The lines of a file, by its path', min: 1, max: 1, part: 'files', t: [[STRING], Fallible(List(STRING))], fn: (rt, [path], loc) => { const problem = missing(rt, path, 'readLines', loc); return rt.outcome(problem, problem ? null : rt.disk.get(path).split('\n'), loc); } },
+  open: { group: 'Files', name: 'open', about: 'Opens a file', min: 1, max: 1, part: 'files', t: [[STRING], Fallible(FILE)], fn: (rt, [path], loc) => { const found = rt.disk.has(textArg(path, 'open', loc)); return rt.outcome(found ? null : `there is no file ${path}`, found && rt.open(path, rt.disk.get(path), loc), loc); } },
   readall: { group: 'Files', name: 'readAll', about: 'Everything in an open file', min: 1, max: 1, part: 'files', t: [[FILE], STRING], fn: (rt, [file], loc) => fileArg(file, loc).content },
   readline: { group: 'Files', name: 'readLine', about: 'The next line, if there is one', min: 1, max: 1, part: 'files', t: [[FILE], Maybe(STRING)], fn: (rt, [file], loc) => { const at = fileArg(file, loc).at ?? 0, lines = file.content.split('\n'); file.at = at + 1; return rt.optional(at < lines.length, lines[at]); } },
   writeline: { group: 'Files', name: 'writeLine', about: 'Adds a line at the end', min: 2, max: 2, part: 'files', t: [[FILE, STRING], UNIT], fn: (rt, [file, line], loc) => { fileArg(file, loc).content += `\n${textArg(line, 'writeLine', loc)}`; } },
   close: { group: 'Files', name: 'close', about: 'Closes a file', min: 1, max: 1, part: 'files', t: [[FILE], UNIT], fn: (rt, [file], loc) => rt.close(file, loc) },
+  writefile: { group: 'Files', name: 'writeFile', about: 'Makes a file with this text, or puts it in the place of what was there', ...MODULES_ONLY, min: 2, max: 2, part: 'files', t: [[STRING, STRING], Fallible(UNIT)], fn: (rt, [path, text], loc) => putFile(rt, path, textArg(text, 'files.write', loc), loc) },
+  appendfile: { group: 'Files', name: 'appendFile', about: 'Adds a text at the end of a file, and makes the file if there is none', ...MODULES_ONLY, min: 2, max: 2, part: 'files', t: [[STRING, STRING], Fallible(UNIT)], fn: (rt, [path, text], loc) => putFile(rt, path, (rt.disk.get(textArg(path, 'files.append', loc)) ?? '') + textArg(text, 'files.append', loc), loc) },
+  fileexists: { group: 'Files', name: 'fileExists', about: 'Whether there is such a file', ...MODULES_ONLY, min: 1, max: 1, part: 'files', t: [[STRING], BOOL], fn: (rt, [path], loc) => rt.disk.has(textArg(path, 'files.exists', loc)) },
+  deletefile: { group: 'Files', name: 'deleteFile', about: 'Deletes a file', ...MODULES_ONLY, min: 1, max: 1, part: 'files', t: [[STRING], Fallible(UNIT)], fn: (rt, [path], loc) => { const problem = missing(rt, path, 'files.delete', loc); rt.disk.delete(path); return rt.outcome(problem, undefined, loc); } },
+
+  // ---- around a program, only in modules: these names are too common to stand alone
+  writeout: { group: 'Basics', name: 'writeOut', about: 'Writes a text without ending the line', ...MODULES_ONLY, min: 1, max: 1, t: [[STRING], UNIT], fn: (rt, [text], loc) => rt.write(textArg(text, 'io.write', loc)) },
+  readinput: { group: 'Basics', name: 'readInput', about: 'The next line somebody types, if there is one', ...MODULES_ONLY, min: 0, max: 0, t: [[], Maybe(STRING)], fn: (rt) => rt.optional(false) },
+  arguments: { group: 'System', name: 'arguments', about: 'What stands behind the program on the command line', ...MODULES_ONLY, min: 0, max: 0, t: [[], List(STRING)], fn: () => [] },
+  environment: { group: 'System', name: 'environment', about: 'What a name stands for in the environment, if it is there', ...MODULES_ONLY, min: 1, max: 1, t: [[STRING], Maybe(STRING)], fn: (rt, [name], loc) => { textArg(name, 'system.env', loc); return rt.optional(false); } },
+  exitprogram: { group: 'System', name: 'exitProgram', about: 'Ends the whole program at once. 0 says that all went well', ...MODULES_ONLY, min: 1, max: 1, t: [[INT], UNIT], fn: (rt, [code], loc) => {
+    const n = numArg(code, 'system.exit', loc);
+    need(n >= 0 && n <= 255, `a program ends with a number from 0 to 255, not ${format(n)}`, loc);
+    throw new ProgramEnd(Number(plainNumber(n)));
+  } },
+  now: { group: 'Time', name: 'now', about: 'This moment, in milliseconds since 1970', ...MODULES_ONLY, min: 0, max: 0, t: [[], INT], fn: (rt, _, loc) => whole(rt, rt.began + rt.clock, loc) },
+  ticks: { group: 'Time', name: 'ticks', about: 'Milliseconds that only go up, to see how long something takes', ...MODULES_ONLY, min: 0, max: 0, t: [[], INT], fn: (rt, _, loc) => whole(rt, rt.clock, loc) },
+  weekday: { group: 'Time', name: 'weekday', about: 'The day of the week of a moment, from 1 for Monday to 7 for Sunday, in UTC', ...MODULES_ONLY, min: 1, max: 1, t: [[INT], INT], fn: (rt, [ms], loc) => whole(rt, (dateOf(ms, 'time.weekday', loc).getUTCDay() + 6) % 7 + 1, loc) },
+  toiso: { group: 'Time', name: 'toIso', about: 'A moment as other programs write it, like 2026-12-24T07:27:35.599Z', ...MODULES_ONLY, min: 1, max: 1, t: [[INT], STRING], fn: (rt, [ms], loc) => dateOf(ms, 'time.to_iso', loc).toISOString() },
+  parseiso: { group: 'Time', name: 'parseIso', about: 'The moment a text like 2026-12-24 or 2026-12-24T07:27:35+07:00 stands for, if it is one', ...MODULES_ONLY, min: 1, max: 1, t: [[STRING], Maybe(INT)], fn: (rt, [text], loc) => { const ms = momentOf(textArg(text, 'time.parse_iso', loc)); return rt.optional(ms !== null, ms === null ? null : whole(rt, ms, loc)); } },
+  randomint: { group: 'Chance', name: 'randomInt', about: 'Any whole number between these two, which can come up themselves', ...MODULES_ONLY, min: 2, max: 2, t: [[INT, INT], INT], fn: (rt, [from, to], loc) => {
+    const [a, b] = [from, to].map((n) => BigInt(plainNumber(numArg(n, 'random.int', loc))));
+    need(a <= b, `there is no number from ${a} to ${b}`, loc);
+    return rt.fit(a + chance() % (b - a + 1n), loc);
+  } },
+  randomfloat: { group: 'Chance', name: 'randomFloat', about: 'A number from 0.0 up to 1.0, but never 1.0 itself', ...MODULES_ONLY, min: 0, max: 0, t: [[], FLOAT], fn: () => float(Math.random()) },
+  randombytes: { group: 'Chance', name: 'randomBytes', about: 'So many bytes that nobody can guess', ...MODULES_ONLY, min: 1, max: 1, t: [[INT], BYTES], fn: (rt, [n], loc) => { const count = Number(plainNumber(numArg(n, 'random.bytes', loc))); need(count >= 0 && count <= 65536, `cannot make ${count} bytes`, loc); return new Bytes([...crypto.getRandomValues(new Uint8Array(count))]); } },
+  randompick: { group: 'Chance', name: 'randomPick', about: 'One of a list, if there is any', ...MODULES_ONLY, min: 1, max: 1, t: [[List(A)], Maybe(A)], fn: (rt, [list], loc) => { const all = listArg(list, 'random.pick', loc); return rt.optional(all.length > 0, all[Math.floor(Math.random() * all.length)]); } },
+  randomshuffle: { group: 'Chance', name: 'randomShuffle', about: 'The same list in any order', ...MODULES_ONLY, min: 1, max: 1, t: [[List(A)], List(A)], fn: (rt, [list], loc) => listArg(list, 'random.shuffle', loc).map((item) => [Math.random(), item]).sort((a, b) => a[0] - b[0]).map((x) => x[1]) },
   free: {
     group: 'Memory', name: 'free', about: 'Gives the memory of a value back', min: 1, max: 1, only: ['memory', 'manual'], t: [[A], UNIT], fn: (rt, [v], loc) => {
       need(v?.k === 'struct', `only heap values can be freed, not ${typeName(v)}`, loc);
@@ -328,7 +376,7 @@ const [aList, aMap, aSet, aText] = [['lists', Array.isArray], ['maps', isKind('m
 
 /** Where a function stands if the library is in modules: with those that work on the same thing. */
 const MODULES = {
-  io: { print: 'print', inspect: 'inspect' },
+  io: { print: 'print', inspect: 'inspect', write: 'writeout', readLine: 'readinput' },
   lists: {
     length: only('length', ...aList, [List(A)], INT), isEmpty: only('isempty', ...aList, [List(A)], BOOL), get: only('get', ...aList, [List(A), INT], Maybe(A)), contains: only('contains', ...aList, [List(A), A], BOOL),
     append: 'append', reverse: 'reverse', join: 'join', sum: 'sum', sort: 'sort', sortBy: 'sortby', map: 'map', filter: 'filter', reduce: 'reduce', forEach: 'foreach', enumerate: 'enumerate', range: 'range',
@@ -352,10 +400,12 @@ const MODULES = {
   math: { toFloat: 'tofloat', toInt: 'toint', round: 'round', sqrt: 'sqrt', abs: 'abs', min: 'min', max: 'max', div: 'div' },
   options: { isSome: 'issome', isNone: 'isnone', unwrap: only('unwrap', 'an Option', isOption, [T('Option', A)], A), unwrapOr: only('unwrapor', 'an Option', isOption, [T('Option', A), A], A), okOr: 'okor' },
   results: { isOk: 'isok', isErr: 'iserr', unwrap: only('unwrap', 'a Result', isResult, [T('Result', A, B)], A), unwrapOr: only('unwrapor', 'a Result', isResult, [T('Result', A, B), A], A), unwrapErr: 'unwraperr', mapErr: 'maperr' },
-  files: { read: 'readfile', readBytes: 'readfilebytes', lines: 'readlines', open: 'open', readAll: 'readall', readLine: 'readline', writeLine: 'writeline', close: 'close' },
+  files: { read: 'readfile', readBytes: 'readfilebytes', lines: 'readlines', open: 'open', readAll: 'readall', readLine: 'readline', writeLine: 'writeline', close: 'close', write: 'writefile', append: 'appendfile', exists: 'fileexists', delete: 'deletefile' },
   http: { get: 'httpget' },
   json: { read: 'jsonread', write: 'jsonwrite' },
-  time: { sleep: 'sleep', infinity: 'infinity' },
+  time: { sleep: 'sleep', infinity: 'infinity', now: 'now', ticks: 'ticks', weekday: 'weekday', toIso: 'toiso', parseIso: 'parseiso' },
+  random: { int: 'randomint', float: 'randomfloat', bytes: 'randombytes', pick: 'randompick', shuffle: 'randomshuffle' },
+  system: { args: 'arguments', env: 'environment', exit: 'exitprogram' },
   actors: { cast: 'cast', call: 'call', alive: 'alive', as: 'addressas', registered: 'registered' },
   tasks: { async: 'taskasync', await: 'taskawait', map: 'taskmap' },
   assert: { isTrue: 'assert', equal: 'assertequal' },
@@ -396,6 +446,7 @@ function inModule(full, cfg) {
   const [module, name] = full.split('.');
   if (!Object.hasOwn(MODULES, module)) return null;
   if (module === 'json' && !readsTypes(cfg)) return null;
+  if (module === 'random' && name === 'bytes' && cfg.bytesType !== 'own') return null;
   if ((module === 'sets' && cfg.sets !== 'builtin') || (module === 'bytes' && cfg.bytesType !== 'own')) return null;
   if ((module === 'options' && name !== 'okor' && cfg.nullSafety !== 'option') || (module === 'results' && cfg.errors !== 'result')) return null;
   const own = Object.keys(MODULES[module]).find((n) => n.toLowerCase() === name);
