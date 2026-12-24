@@ -21,7 +21,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   moduleUnit: 'file', importStyle: 'qualified', resolution: 'relative', cycles: 'forbid', entryPoint: 'main',
   memory: 'gc', cleanup: 'defer', errors: 'result', unusedResult: 'error',
   concurrency: 'async_await', awaitStyle: 'prefix', channelOps: 'arrow',
-  actorForm: 'server', handlers: 'split', protocol: 'checked', protocols: 'none', messageSyntax: 'operator', messageCalls: 'none', tasks: 'none', addressKind: 'none', actorAddress: 'ref', actorState: 'next', replyStyle: 'value', addressForm: 'call', mailbox: 'unbounded', onCrash: 'supervisor', superviseStyle: 'otp',
+  actorForm: 'server', handlers: 'split', protocol: 'checked', protocols: 'none', messageSyntax: 'operator', messageWords: 'none', messageCalls: 'none', tasks: 'none', addressKind: 'none', actorAddress: 'ref', actorState: 'next', replyStyle: 'value', addressForm: 'call', mailbox: 'unbounded', onCrash: 'supervisor', superviseStyle: 'otp',
   monitoring: 'both', downStyle: 'message', askResult: 'crash', askTimeout: 'limit', lostMessage: 'drop', unknownMessage: 'crash',
   sharing: 'copy', scheduling: 'preempt', programEnd: 'wait',
   manifest: 'toml', registry: 'central', depStore: 'project', versioning: 'newest', lockfile: 'lock',
@@ -54,6 +54,9 @@ const canNote = (c) => hasTypes(c) && c.blocks !== 'sexpr';
 /** `@json.Name("userName")` stands before a type, a shape or a field. */
 export const hasNotes = (c) => canNote(c) && c.annotations === 'typed';
 export const importsLibrary = (c) => canImportLibrary(c) && c.stdlibImport === 'import';
+const canSayMessages = (c) => isServer(c) && c.messageSyntax === 'operator' && c.handlers === 'split' && c.blocks !== 'sexpr';
+/** `call Total() on counter` and `cast Add(1) on counter`, with the words that a server declares them with. */
+export const saysMessages = (c) => canSayMessages(c) && c.messageWords === 'on';
 const canCallMessages = (c) => isServer(c) && c.messageSyntax === 'operator' && c.stdlibNames === 'modules' && c.blocks !== 'sexpr';
 /** Messages can also be sent with `actors.cast` and `actors.call`, which take the address first. */
 export const callsMessages = (c) => canCallMessages(c) && c.messageCalls === 'module';
@@ -877,6 +880,12 @@ export const STEPS = [
           opt('operator', 'Operators', '! sends and moves on, !? waits for the reply. Erlang, Scala.'),
           opt('method', 'Methods', 'Looks like any other call. Akka Typed, Swift.'),
           opt('function', 'Functions', 'cast and call take the address first. Elixir.'),
+        ],
+      },
+      {
+        key: 'messageWords', group: 'Messages', label: 'Sending with words too', when: canSayMessages, options: [
+          opt('none', 'Only operators', 'Short, but ! and !? have to be learned.'),
+          opt('on', 'call Total() on counter', 'Reads like a sentence, with the words that the server declares its messages with. The operators stay as short forms.'),
         ],
       },
       {

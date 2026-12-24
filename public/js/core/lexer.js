@@ -1,4 +1,4 @@
-import { applies, checksMessages, givesTasks, hasNotes, hasPatterns, hasProtocols, hasTraits, wholeSign } from './schema.js';
+import { applies, checksMessages, givesTasks, hasNotes, hasPatterns, hasProtocols, hasTraits, saysMessages, wholeSign } from './schema.js';
 import { canonicalName } from './naming.js';
 import { Float } from './values.js';
 
@@ -235,6 +235,13 @@ function softKeywords(cfg) {
   if (cfg.fieldPrivacy === 'type') starts.opaque = beforeWord('struct', 'class', 'type', 'enum', 'newtype');
   if (cfg.dataModel === 'class_oop' && cfg.inheritance === 'marked') starts.open = beforeWord('class');
   if (isServerLanguage(cfg) && cfg.handlers === 'split') starts.call = starts.cast = (after) => /^[ \t]+\p{Lu}/u.test(after);
+  // After a message, so `on` can be a name anywhere else.
+  if (saysMessages(cfg)) {
+    starts.on = (after, _, behind) => {
+      const name = /^[ \t]+([\p{L}_][\p{L}\p{N}_]*)/u.exec(after)?.[1];
+      return /(?:\)|(?:^|[^\p{L}\p{N}_])\p{Lu}[\p{L}\p{N}_]*)[ \t]+$/u.test(behind) && (/^[ \t]+["(]/.test(after) || (name !== undefined && (name === 'self' || !keywords.has(name))));
+    };
+  }
   const watch = (after, before) => {
     if (lisp) return before === '(';
     const name = startsName.exec(after)?.[1];
@@ -376,7 +383,7 @@ export function tokenize(code, cfg) {
       if (lisp && code.slice(i, j) === 'set' && code[j] === '!') j++;
       const word = code.slice(i, j);
       if (DECLARES_TYPE.has(lastWord)) declared.add(word);
-      const type = keywords.has(word) || isSoftKeyword(word, code.slice(j, j + 40), code[i - 1], code.slice(Math.max(0, i - 12), i)) ? 'keyword' : types.has(word) || declared.has(word) ? 'type' : 'ident';
+      const type = keywords.has(word) || isSoftKeyword(word, code.slice(j, j + 40), code[i - 1], code.slice(Math.max(0, i - 40), i)) ? 'keyword' : types.has(word) || declared.has(word) ? 'type' : 'ident';
       push(type, j);
       lastWord = word;
       continue;

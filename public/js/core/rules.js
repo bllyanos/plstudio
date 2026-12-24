@@ -1,5 +1,5 @@
 import { ignoreMark, ignoresByComment } from './names.js';
-import { applies, asksKind, callsMessages, givesTasks, checksMessages, hasPatterns, hasProtocols, hasTraits, hasTypes, importsLibrary, describes, hasNotes, joinsInPatterns, packsBytes, readsTypes, wholeSign } from './schema.js';
+import { applies, asksKind, callsMessages, givesTasks, checksMessages, hasPatterns, hasProtocols, hasTraits, hasTypes, importsLibrary, describes, hasNotes, joinsInPatterns, packsBytes, readsTypes, saysMessages, wholeSign } from './schema.js';
 import { endsWithState, callsRegistries, concatSign, constructStyle, declaresMessages, hasChars, hasRegistries, hasSupervisors, isServerLanguage, lambdaExample, listsTypes, recordWord, setsNextState, templateMark, traitWord, variantWord } from './lexer.js';
 import { BUILTINS, builtin, homesOf, inModules, libraryModules, onlyFunctions, packageOf } from './builtins.js';
 import { convertName } from './naming.js';
@@ -66,6 +66,7 @@ const RULES = [
     [(c) => inModules(c) && !onlyFunctions(c), 'A value finds the module of its type by itself: `value.length()`.'],
     [onlyFunctions, (c) => `Values have no methods from the library. A dot stands before a field${inModules(c) ? ', or after a module' : ''}.`],
     [(c) => c.pipeOp === 'enabled', '`|>` hands a value to the function after it, as the first argument: `x |> f(y)` is `f(x, y)`.'],
+    [(c) => isServerLanguage(c) && c.errors === 'result' && c.messageSyntax === 'operator', '`?` right after a message counts for its reply: `file !? ReadLine()?` is `(file !? ReadLine())?`, and the expression can go on from there. With `within` it needs the parentheses.'],
     [(c) => c.pipeOp === 'enabled' && c.errors === 'result', '`?` after a step of `|>` counts for the whole step: `x |> f(y)?` is `f(x, y)?`.'],
     [ignoresByComment, (c) => `A name nobody uses does not compile, unless its line ends with \`${ignoreMark(c)}\`. A reason can follow. Parameters may stay unused, and \`_\` alone is a place for a value nobody needs.`],
     [(c) => c.unusedName !== 'allow' && !ignoresByComment(c), 'Parameters may stay unused, and so may names that start with `_`. `_` alone is a place for a value nobody needs.'],
@@ -115,6 +116,7 @@ const RULES = [
     [(c) => isServerLanguage(c) && setsNextState(c) && !endsWithState(c), (c) => `\`next\` says what a part of the state is for the next message. Until this one is done, its name still gives the old value, also after \`next\`${c.cleanup === 'defer' ? ' and in what was put off with `defer`' : ''}.`],
     [(c) => isServerLanguage(c) && setsNextState(c) && !endsWithState(c), 'The last `next` for a name counts, also in a loop. A part without one stays as it is. Leaving a handler early keeps what `next` set before, and a crash drops all of it.'],
     [(c) => isServerLanguage(c) && setsNextState(c) && !endsWithState(c), '`next` only stands in a handler, and not in a function inside of it. It is no value.'],
+    [saysMessages, (c) => `\`call Total() on counter\` is \`counter !? Total()\`, and \`cast Add(1) on counter\` is \`counter ! Add(1)\`. The time comes last: ${c.askTimeout === 'limit' ? '`call Total() on counter within 500` and ' : ''}\`cast Add(1) on counter after 500\`.${c.errors === 'result' ? ' A `?` at the end is about the reply: `call ReadLine() on file?`. An address that needs one of its own stands in parentheses.' : ''} What follows is about the reply too, so \`call Total() on counter + 1\` adds to it.`],
     [callsMessages, '`actors.cast(to, Message())` is `to ! Message()` and gives the address back, and `actors.call(to, Message())` is `to !? Message()`. A third argument is the time for `after` or `within`. The message is written right there, as it is no value of its own.'],
     [givesTasks, (c) => `A task is an actor that runs one function. If it crashed, ${{ result: '`tasks.await` gives an `Err` that says why', exceptions: '`tasks.await` throws an error that says why', multi_return: '`tasks.await` returns an error that says why' }[c.errors]}, and the same goes for one that ${c.askTimeout === 'limit' ? 'takes more than 5 seconds. A second argument is another limit in milliseconds' : 'takes longer than a second argument, a limit in milliseconds'}. A task that is not done yet can be asked again. \`tasks.map\` waits as long as it takes.`],
     [givesTasks, 'Only the actor that started a task can wait for it, and once. When that actor ends, its tasks end too. A task that crashes does not take that actor along.'],

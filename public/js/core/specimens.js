@@ -189,6 +189,7 @@ const SPECIMENS = {
     ];
   },
   messageSyntax: (c) => [tell(id('counter'), call('Add', num(1))), c.actorForm === 'server' && letb('total', N('Ask', { target: id('counter'), message: call('Total') }))],
+  messageWords: (c) => [tell(id('counter'), call('Add', num(1))), letb('total', N('Ask', { target: id('counter'), message: call('Total') }))],
   actorAddress: (c) => {
     const restarts = (c.onCrash === 'restart' || hasSupervisors(c)) && comment(c.actorAddress === 'pid' ? 'Stale after a restart' : 'Survives a restart');
     if (c.actorAddress === 'registry') {

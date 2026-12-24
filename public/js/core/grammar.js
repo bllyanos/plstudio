@@ -1,4 +1,4 @@
-import { applies, checksMessages, hasNotes, hasProtocols, hasTraits, hasTypes, hasPatterns, joinsInPatterns, packsBytes, wholeSign } from './schema.js';
+import { applies, checksMessages, hasNotes, hasProtocols, hasTraits, hasTypes, hasPatterns, joinsInPatterns, packsBytes, saysMessages, wholeSign } from './schema.js';
 import {
   endsWithState, repliesAnytime,
   armSeparator, canLink, canMonitor, canUpdate, commentPrefix, docBlock, docPrefix, elseIfWord, errorWords, hasDownHandler, hasMacros, hasRegistries, hasSupervisors, isServerLanguage, joinAddress,
@@ -286,7 +286,7 @@ function surfaceGrammar(cfg) {
   if (csp) statements.push(['send', usesArrows(cfg) ? 'expression , "<-" , expression' : 'postfix , "." , "send" , "(" , expression , ")"']);
   if (actors) {
     // The spelling with a method or function also covers waiting, which is an ordinary call.
-    statements.push(['send', { operator: 'expression , "!" , expression , [ "after" , sum ]', method: 'postfix , "." , "cast" , "(" , expression , [ "," , expression ] , ")"', function: '"cast" , "(" , expression , "," , expression , [ "," , expression ] , ")"' }[cfg.messageSyntax]]);
+    statements.push(['send', { operator: `expression , "!" , expression , [ "after" , sum ]${saysMessages(cfg) ? '\n| "cast" , postfix , "on" , postfix , [ "after" , sum ]' : ''}`, method: 'postfix , "." , "cast" , "(" , expression , [ "," , expression ] , ")"', function: '"cast" , "(" , expression , "," , expression , [ "," , expression ] , ")"' }[cfg.messageSyntax]]);
     if (servers && endsWithState(cfg)) {
       const [open, close] = cfg.blocks === 'braces' ? '{}' : '()';
       statements.push(['next', '"next" , state_changes'], ['reply', '"reply" , expression , state_changes'],
@@ -344,7 +344,8 @@ function surfaceGrammar(cfg) {
     ...(ranges ? [['range', `sum , [ ${cfg.rangeSyntax === 'inclusive' ? '".."' : '"..<"'} , sum ]`]] : []),
     ['sum', `product , { ( "+" | "-"${cfg.concat === 'plus' ? '' : ` | ${q(concatSign(cfg))}`} ) , product }`],
     ['product', 'unary , { ( "*" | "/" | "%" ) , unary }'],
-    ['unary', `( ${alt(...unary)} ) , unary | postfix${clauses ? ` | "spawn" , unary${clauses}` : ''}`],
+    ['unary', `( ${alt(...unary)} ) , unary | postfix${saysMessages(cfg) ? ' | said' : ''}${clauses ? ` | "spawn" , unary${clauses}` : ''}`],
+    ...(saysMessages(cfg) ? [['said', `"call" , postfix , "on" , postfix${cfg.askTimeout === 'limit' ? ' , [ "within" , postfix ]' : ''}`]] : []),
     ['postfix', `primary , { arguments | ${updates && cfg.update !== 'spread' ? 'update | ' : ''} "[" , expression , "]" | ${nullable ? '( "." | "?." )' : '"."'} , identifier${isAsync && cfg.awaitStyle === 'postfix' ? ' | "." , "await"' : ''}${cfg.errors === 'result' ? ' | "?"' : ''} }`],
     ['arguments', '"(" , [ argument , { "," , argument } ] , ")"'],
     ['argument', cfg.callStyle === 'named' ? '[ identifier , ":" ] , expression' : 'expression'],

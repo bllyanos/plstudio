@@ -163,3 +163,14 @@ test('registries as functions in open and dynamic languages', () => {
   fails(relay, 'registry users\ncast(users("a"), Go())\ncast("a", Go())', 'runtime', /"a" is no address: ask a registry for one, like users\("name"\)/);
   fails(relay, 'registry users\nprint(registered("users"))', 'runtime', /registered needs a registry, not users/);
 });
+
+test('`?` after a message is about its reply', () => {
+  const shop = `server Shop { on Price(n: Int) -> Result<Int, String> { if n > 5 { Err("too much") } else { Ok(n * 2) } } }
+let shop = spawn Shop()
+fn both(a: Int, b: Int) -> Result<Int, String> { Ok(shop !? Price(a)? + 1 + (shop !? Price(b)?)) }
+fn old(a: Int) -> Result<Int, String> { Ok((shop !? Price(a))? + 1) }
+fn first(n: Int) -> Result<Int, String> { let x = shop !? Price(n)?; Ok(x) }
+`;
+  prints(servers(), `${shop}print(both(1, 2), both(1, 9), old(3), first(4), first(6))`, 'Ok(7) Err("too much") Ok(7) Ok(8) Err("too much")');
+  fails(servers(), `${shop}fn no(n: Int) -> Result<Int, String> { Ok(shop !? Price(n) + 1) }`, 'check', /./);
+});

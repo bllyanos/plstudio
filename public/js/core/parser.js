@@ -1,5 +1,5 @@
 import { joinVersions, namedOnce, patternNames } from './patterns.js';
-import { applies, callsMessages, checksMessages, hasNotes, hasPatterns, hasTraits, hasTypes, joinsInPatterns, packsBytes, wholeSign } from './schema.js';
+import { applies, callsMessages, saysMessages, checksMessages, hasNotes, hasPatterns, hasTraits, hasTypes, joinsInPatterns, packsBytes, wholeSign } from './schema.js';
 import { endsWithState, armSeparator, bytesValue, canUpdate, concatSign, constructStyle, elseIfWord, errorWords, hasDownHandler, hasMacros, hasRegistries, hasSupervisors, isChar, isTrivia, lambdaExample, marksFields, methodsInside, mutableKeyword, newWord, nullLiteral, numberValue, recordWord, setsNextState, stringValue, supervisorWords, templateParts, tokenize, traitWord, usesArrows, variantWord } from './lexer.js';
 import { PLError, foreignWordHint } from './errors.js';
 import { canonicalName, convertName } from './naming.js';
@@ -448,6 +448,10 @@ class Parser {
     if (cfg.varKeyword === 'none') {
       const decl = this.takenApart(t, { mutable: false }) ?? this.implicitDeclaration();
       if (decl) return decl;
+    }
+    if (this.saysMessage('cast')) {
+      const message = this.saidMessage('cast');
+      return this.node('Tell', t, { target: this.postfix(this.primary()), message, ...(this.eatWord('after') && { delay: this.binary(0) }) });
     }
     const target = this.expression();
     if (this.at('=', ':=', '<-') && (this.at(cfg.assignOp) || !this.at('<-') || cfg.concurrency !== 'csp_channels')) {
@@ -1366,8 +1370,11 @@ class Parser {
       const t = this.tok;
       this.sends('operator');
       this.next();
-      const message = this.binary(0);
-      left = this.node('Ask', t, { target: left, message, ...(this.eatWord('within') && { limit: this.binary(0) }) });
+      // A `?` right after the message is about the reply, as with a step of `|>`.
+      const ask = { t, target: left };
+      if (!this.at('-', '!', 'not', '<-', '&') && !['comptime', 'await', 'spawn'].some((w) => this.atKeyword(w))) this.first = this.postfix(this.primary(), ask);
+      const whole = this.binary(0);
+      left = ask.sent ? whole : this.node('Ask', t, { target: left, message: whole, ...(this.eatWord('within') && { limit: this.binary(0) }) });
     }
     while (this.at('|>')) {
       const t = this.tok;
@@ -1477,12 +1484,18 @@ class Parser {
   }
 
   unary() {
+    if (this.first) {
+      const { first } = this;
+      this.first = null;
+      return first;
+    }
     const t = this.tok;
     const { cfg } = this;
     if (this.at('-', '!', 'not')) {
       this.next();
       return this.node('Unary', t, { op: t.value === '-' ? '-' : '!', value: this.unary() });
     }
+    if (this.saysMessage('call')) return this.asked();
     if (this.atKeyword('comptime')) { this.next(); return this.node('Comptime', t, { value: this.unary() }); }
     if (this.atKeyword('await')) { if (cfg.awaitStyle === 'postfix') this.fail(`${cfg.name} waits with \`.await\` after the value`); this.next(); return this.node('Await', t, { value: this.unary() }); }
     if (this.atKeyword('spawn')) {
@@ -1504,7 +1517,44 @@ class Parser {
     return this.postfix(this.primary());
   }
 
-  postfix(node) {
+  /** `call Total() on counter`, or `cast Add(1) on counter`. */
+  saysMessage(word) { return this.actors && this.atKeyword(word) && this.isUpper(this.peek()); }
+
+  /** The message and the word before the address. */
+  saidMessage(word) {
+    if (!saysMessages(this.cfg)) {
+      if (this.cfg.messageSyntax === 'operator') this.fail(`messages in ${this.cfg.name} are sent with \`${word === 'call' ? 'actor !? Message()' : 'actor ! Message()'}\``);
+      this.sends('words');
+    }
+    this.next();
+    const message = this.postfix(this.primary());
+    if (!this.eatWord('on')) this.fail(`expected \`on\` and an address, as in \`${word} ${message.name ?? message.callee?.name ?? 'Message'}() on actor\``);
+    return message;
+  }
+
+  /** A `?` after the address or the limit is about the reply, and so is what follows it. */
+  asked() {
+    const t = this.tok;
+    const message = this.saidMessage('call');
+    const ask = { t, message };
+    const target = this.postfix(this.primary(), ask);
+    if (ask.sent) return target;
+    if (!this.eatWord('within')) return this.node('Ask', t, { target, message });
+    const timed = { t, message, target };
+    const limit = this.postfix(this.primary(), timed);
+    return timed.sent ? limit : this.node('Ask', t, { target, message, limit });
+  }
+
+  /** What stands after a value. With `ask`, that is a message, and the first `?` sends it. */
+  postfix(node, ask) {
+    const failing = (t) => {
+      if (ask && !ask.sent) {
+        ask.sent = true;
+        // What stands here is the part of it that was not read before.
+        node = this.node('Ask', ask.t, ask.message ? (ask.target ? { target: ask.target, message: ask.message, limit: node } : { target: node, message: ask.message }) : { target: ask.target, message: node });
+      }
+      return this.propagate(node, t);
+    };
     for (;;) {
       const t = this.tok;
       // A parenthesis after `end` or `}` starts the next statement.
@@ -1516,13 +1566,13 @@ class Parser {
       } else if (this.at('.', '?.')) {
         this.next();
         const safe = t.value === '?.' && this.cfg.nullSafety === 'nullable';
-        if (t.value === '?.' && !safe) node = this.propagate(node, t);
+        if (t.value === '?.' && !safe) node = failing(t);
         node = this.member(node, t, safe);
       } else if (this.at('?')) {
         // With a ternary, only a `?` that touches the value hands errors on.
         if (this.cfg.conditional === 'ternary' && (this.cfg.errors !== 'result' || this.prev.end !== t.start)) return node;
         this.next();
-        node = this.propagate(node, t);
+        node = failing(t);
       } else if (hasMacros(this.cfg) && node.type === 'Ident' && this.at('!') && this.prev.end === t.start && this.is(this.peek(), '(') && this.peek().start === t.end) {
         this.pos += 2;
         node = this.node('MacroCall', node.loc, { name: node.name, args: this.args().map((a) => a.value) });

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { configurations, fails, preset, prints } from './helpers.js';
 import { generateCode, run } from '../public/js/core/engine.js';
 import { markdownSpec } from '../public/js/core/spec.js';
-import { callsMessages } from '../public/js/core/schema.js';
+import { callsMessages, saysMessages } from '../public/js/core/schema.js';
 
 /** `actors.cast` and `actors.call` beside the operators: `messageCalls: module`. */
 const cfg = (over = {}) => preset('aether', { concurrency: 'actors', actorAddress: 'ref', onCrash: 'stop', stdlibNames: 'modules', libraryCalls: 'function', messageCalls: 'module', ...over });
@@ -38,7 +38,7 @@ test('they are checked like the operators', () => {
 test('every language that has them writes, reads and runs them', () => {
   let seen = 0;
   for (const base of configurations(400, 11)) {
-    const c = { ...base, concurrency: 'actors', actorForm: 'server', messageSyntax: 'operator', stdlibNames: 'modules', messageCalls: 'module' };
+    const c = { ...base, concurrency: 'actors', actorForm: 'server', messageSyntax: 'operator', stdlibNames: 'modules', messageCalls: 'module', messageWords: 'none' };
     if (!callsMessages(c)) continue;
     seen++;
     for (const sample of ['async', 'crash']) {
@@ -49,6 +49,51 @@ test('every language that has them writes, reads and runs them', () => {
     assert.match(code, /actors\.ca/);
     }
     if (seen % 40 === 0) assert.match(markdownSpec(c), /`actors.call/);
+  }
+  assert.ok(seen > 100, String(seen));
+});
+
+/** `call Total() on sum` beside the operators: `messageWords: on`. */
+const said = (over = {}) => cfg({ messageCalls: 'none', messageWords: 'on', ...over });
+
+test('messages are said with words', () => {
+  const ok = (code, ...lines) => prints(said({ errors: 'result' }), SUM + code, ...lines);
+  ok('cast Add(2) on sum\nio.print(call Total() on sum, sum !? Total())', '3 3');
+  ok('let n = call Total() on sum + 1\nio.print(n * 2, (call Total() on sum within 500) + n)', '4 3');
+  ok('cast Add(2) on sum after 10\nio.print(call Total() on sum)\ntime.sleep(30)\nif call Total() on sum > 2 { io.print("more") }', '1', 'more');
+  // `on`, `call` and `cast` are names everywhere else.
+  ok('let on = 4\nlet call = 1\ncast Add(on) on sum\nio.print(call Total() on sum + call, on)', '6 4');
+  const shop = `server Shop { call Price(n: Int) -> Result<Int, String> { if n > 5 { Err("too much") } else { Ok(n * 2) } } }
+fn open(n: Int) -> Result<Address<Shop>, String> { if n > 0 { Ok(spawn Shop()) } else { Err("closed") } }
+fn ask(o: Int, n: Int) -> Result<Int, String> { Ok(call Price(n) on (open(o)?)? + 1) }
+fn slow(o: Int, n: Int) -> Result<Int, String> { let shop = open(o)?; Ok(call Price(n) on shop within 500? + 1) }
+`;
+  prints(said({ errors: 'result', actorAddress: 'registry', addressForm: 'call' }), `${shop}io.print(ask(1, 2), ask(1, 9), ask(0, 2), slow(1, 2), slow(1, 9))`, 'Ok(5) Err("too much") Err("closed") Ok(5) Err("too much")');
+});
+
+test('what is said wrong is explained', () => {
+  const no = (code, stage, message, over) => fails(said(over), SUM + code, stage, message);
+  no('call Add(1) on sum', 'check', /Add is a cast: it never replies/);
+  no('cast Total() on sum', 'check', /Total is a call: wait for its reply/);
+  no('call Total()', 'syntax', /expected `on` and an address, as in `call Total\(\) on actor`/);
+  no('call Total() on sum', 'syntax', /sent with `actor !\? Message\(\)`/, { messageWords: 'none' });
+});
+
+test('every language that says messages writes, reads and runs them', () => {
+  let seen = 0;
+  for (const base of configurations(400, 12)) {
+    const c = { ...base, concurrency: 'actors', actorForm: 'server', messageSyntax: 'operator', handlers: 'split', messageWords: 'on' };
+    if (!saysMessages(c)) continue;
+    seen++;
+    for (const sample of ['async', 'crash']) {
+      const old = { ...c, messageWords: 'none' };
+      const code = generateCode(sample, c);
+      const [now, before] = [run(code, c), run(generateCode(sample, old), old)];
+      assert.equal(now.error?.message, before.error?.message, code);
+      assert.deepEqual(now.output, before.output);
+      assert.match(code, /ca(ll|st) .* on /);
+    }
+    if (seen % 40 === 0) assert.match(markdownSpec(c), /`cast Add\(1\) on counter`/);
   }
   assert.ok(seen > 100, String(seen));
 });

@@ -1,5 +1,5 @@
 import { printComment } from './docs.js';
-import { callsMessages, importsLibrary, wholeSign } from './schema.js';
+import { callsMessages, importsLibrary, saysMessages, wholeSign } from './schema.js';
 import { callsRegistries, armSeparator, concatOp, concatSign, constructStyle, elseIfWord, errorWords, mutableKeyword, nullLiteral, recordWord, supervisorWords, templateMark, traitWord, usesArrows, variantWord } from './lexer.js';
 import { homesOf } from './builtins.js';
 import { convertName, fieldName, functionName, functionVisibility, visibilityModifier } from './naming.js';
@@ -225,6 +225,13 @@ class Printer {
   message(node, operator, word, min = 0) {
     const [target, message] = [this.expr(node.target, 9), this.expr(node.message)];
     const time = node.limit ?? node.delay;
+    if (saysMessages(this.cfg)) {
+      // A `?` at the end is about the reply, so that of an address needs parentheses.
+      const fails = (n) => n && (n.type === 'Propagate' || fails(n.object ?? (n.type === 'Call' ? n.callee : null)));
+      const own = (n, text) => (word === 'call' && fails(n) && !text.startsWith('(') ? `(${text})` : text);
+      const said = `${word} ${message} on ${own(node.target, target)}${time ? ` ${node.limit ? 'within' : 'after'} ${node.limit ? own(time, this.expr(time, 9)) : this.expr(time, 6)}` : ''}`;
+      return min > 8 ? `(${said})` : said;
+    }
     const more = time ? `, ${this.expr(time)}` : '';
     if (callsMessages(this.cfg)) {
       this.used.add('actors');
@@ -475,7 +482,14 @@ class Printer {
       case 'Field': return `${this.expr(node.object, 9)}.${this.member(node.name)}`;
       case 'Index': return `${this.expr(node.object, 9)}[${this.expr(node.index)}]`;
       case 'Construct': return this.construct(node);
-      case 'Propagate': return `${this.expr(node.value, 9)}?`;
+      case 'Propagate': {
+        // `to !? Message()?` is about the reply, and so is a step of `|>`.
+        const steps = node.value.type === 'Ask' && !node.value.limit && (callsMessages(this.cfg) ? this.cfg.pipeOp === 'enabled' : this.cfg.messageSyntax === 'operator');
+        if (node.value.type === 'Ask' && saysMessages(this.cfg)) return `${this.message(node.value, '!?', 'call')}?`;
+        if (!steps) return `${this.expr(node.value, 9)}?`;
+        const written = `${this.message(node.value, '!?', 'call')}?`;
+        return min > 0 ? `(${written})` : written;
+      }
       case 'Borrow': return `&${this.expr(node.value, 9)}`;
       case 'Await': return this.cfg.awaitStyle === 'postfix' ? `${this.expr(node.value, 9)}.await` : `await ${this.expr(node.value, 8)}`;
       case 'Spawn': {
