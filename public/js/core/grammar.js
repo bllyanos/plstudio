@@ -1,4 +1,4 @@
-import { applies, checksMessages, hasProtocols, hasTraits, hasTypes, hasPatterns } from './schema.js';
+import { applies, checksMessages, hasProtocols, hasTraits, hasTypes, hasPatterns, wholeSign } from './schema.js';
 import {
   armSeparator, canLink, canMonitor, canUpdate, commentPrefix, docBlock, docPrefix, elseIfWord, errorWords, hasDownHandler, hasMacros, hasRegistries, hasSupervisors, isServerLanguage, joinAddress,
   mutableKeyword, nullLiteral, setsNextState, supervisorWords, templateMark, usesArrows,
@@ -250,7 +250,7 @@ function surfaceGrammar(cfg) {
   const keyword = cfg.varKeyword === 'none' ? (mut ? `[ ${q(mut)} ]` : '') : mut === 'var' ? `( ${q(cfg.varKeyword)} | "var" )` : `${q(cfg.varKeyword)}${mut ? ` , [ ${q(mut)} ]` : ''}`;
   const cases = cfg.blocks === 'indent' ? '":" , NEWLINE , INDENT , { statement } , DEDENT' : '":" , { statement }';
   const statements = [
-    ['binding', `${keyword ? `${keyword} , ` : ''}typed_name , { "," , identifier } , ${op} , expression${hasPatterns(cfg) ? `\n| ${keyword ? `${keyword} , ` : ''}pattern , ${op} , expression   (* a value with one shape, taken apart *)` : ''}`],
+    ['binding', `${keyword ? `${keyword} , ` : ''}typed_name , { "," , identifier } , ${op} , expression${hasPatterns(cfg) ? `\n| ${keyword ? `${keyword} , ` : ''}${wholeSign(cfg) === '=' ? 'plain_pattern' : 'pattern'} , ${op} , expression   (* a value with one shape, taken apart *)` : ''}`],
     ...(cfg.mutability !== 'pure_immutable' ? [['assignment', `postfix , ${op} , expression`]] : []),
     ['return', '"return" , [ expression , { "," , expression } ]'],
     ...(cfg.cleanup === 'defer' ? [['defer', '"defer" , expression']] : []),
@@ -294,7 +294,8 @@ function surfaceGrammar(cfg) {
     const rest = cfg.fieldRest === 'marked' ? ' , [ [ "," ] , ".." ]' : '';
     const byName = style === 'order' ? '' : `| type_name , ${style === 'braces' ? '"{"' : '"("'} , [ field_pattern , { "," , field_pattern } ]${rest} , ${style === 'braces' ? '"}"' : '")"'}\n`;
     if (byName) statements.push(['field_pattern', namedField(cfg, 'pattern')]);
-    statements.push(['pattern', `"_" | literal | identifier\n| type_name , [ "(" , pattern , { "," , pattern } , ")" ]\n${byName}| "(" , pattern , { "," , pattern } , ")"\n| ${rests(cfg, 'pattern', true)}`]);
+    if (wholeSign(cfg)) statements.push(['pattern', `plain_pattern , [ ${q(wholeSign(cfg))} , identifier ]`]);
+    statements.push([wholeSign(cfg) ? 'plain_pattern' : 'pattern', `"_" | literal | identifier\n| type_name , [ "(" , pattern , { "," , pattern } , ")" ]\n${byName}| "(" , pattern , { "," , pattern } , ")"\n| ${rests(cfg, 'pattern', true)}`]);
     if (condition) statements.push(['condition', `${q(cfg.armGuard)} , or`]);
   }
 
@@ -437,7 +438,7 @@ function sexprGrammar(cfg) {
   if (cfg.matching === 'switch') special.push(['switch', '"(" , "case" , form , { arm } , ")"']);
   if (cfg.matching !== 'if_only' || actors) special.push(['arm', `"[" , pattern${condition} , form , { form } , "]"`]);
   if (hasPatterns(cfg)) {
-    special.push(['pattern', `"_" | "else" | literal | identifier | type_name\n| "(" , type_name , { pattern } , ")"\n${style === 'order' ? '' : `| "(" , type_name , { ":" , identifier , ${cfg.fieldShorthand === 'on' ? '[ pattern ]' : 'pattern'} }${cfg.fieldRest === 'marked' ? ' , [ ".." ]' : ''} , ")"\n`}| "(" , "values" , { pattern } , ")"\n| "[" , { pattern } , [ ${cfg.listPattern === 'bar' ? '"|" , pattern' : '".." , [ pattern ]'} ] , "]"`]);
+    special.push(['pattern', `"_" | "else" | literal | identifier | type_name\n| "(" , type_name , { pattern } , ")"\n${style === 'order' ? '' : `| "(" , type_name , { ":" , identifier , ${cfg.fieldShorthand === 'on' ? '[ pattern ]' : 'pattern'} }${cfg.fieldRest === 'marked' ? ' , [ ".." ]' : ''} , ")"\n`}${wholeSign(cfg) ? `| "(" , ${q(wholeSign(cfg))} , pattern , identifier , ")"\n` : ''}| "(" , "values" , { pattern } , ")"\n| "[" , { pattern } , [ ${cfg.listPattern === 'bar' ? '"|" , pattern' : '".." , [ pattern ]'} ] , "]"`]);
     if (condition) special.push(['condition', `${q(cfg.armGuard)} , form`]);
   }
   if (loops) {

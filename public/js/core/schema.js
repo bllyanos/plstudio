@@ -12,7 +12,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   intSizes: 'one', intOverflow: 'checked', division: 'float', intRounding: 'zero', numberMix: 'auto', floatZero: 'crash', decimals: 'none',
   interpolation: 'none', concat: 'plus', textUnit: 'codepoint', charType: 'text', textAccess: 'direct', bytesType: 'list',
   fnKeyword: 'fn', fnClauses: 'clauses', shortFn: 'block', lambda: 'fat', returnStyle: 'implicit', returnArrow: 'arrow', callStyle: 'positional', pipeOp: 'enabled',
-  matching: 'match', matchArrow: 'fat', armGuard: 'when', listPattern: 'bar', elseIf: 'else_if', conditional: 'if_expr', guards: 'none',
+  matching: 'match', matchArrow: 'fat', armGuard: 'when', listPattern: 'bar', wholePattern: 'none', elseIf: 'else_if', conditional: 'if_expr', guards: 'none',
   loops: 'for_in', rangeSyntax: 'inclusive', indexed: 'pair', comprehension: 'none', forever: 'loop', loopExit: 'plain',
   dataModel: 'struct_trait', productForm: 'variant', traits: 'none', shapeForm: 'own', methodPlace: 'apart', inheritance: 'open', newWord: 'word', variants: 'enum',
   construct: 'braces', fieldShorthand: 'on', fieldRest: 'marked', fieldDefaults: 'on', update: 'spread', typeAlias: 'alias',
@@ -63,6 +63,8 @@ const isMonitored = (c) => isActors(c) && c.monitoring !== 'none';
 const hasArms = (c) => c.matching === 'match' || (isActors(c) && c.actorForm === 'process');
 
 /** Something in this language takes values apart. */
+/** What stands between a pattern and a name for the whole value, or null. */
+export const wholeSign = (c) => (hasPatterns(c) ? { as: 'as', equals: '=' }[c.wholePattern] ?? null : null);
 export const hasPatterns = (c) => c.matching !== 'if_only' || c.fnClauses === 'clauses' || isActors(c);
 
 /** Values are made and taken apart by the names of their fields. */
@@ -437,6 +439,13 @@ export const STEPS = [
         key: 'listPattern', label: 'First item and the rest', when: hasPatterns, options: [
           opt('bar', '[first | rest]', 'Elixir, Erlang, Prolog.'),
           opt('spread', '[first, ..rest]', 'Gleam. JavaScript and Rust look similar.'),
+        ],
+      },
+      {
+        key: 'wholePattern', label: 'A name for the whole value', when: hasPatterns, options: [
+          opt('none', 'Not possible', 'Name the value first, and take it apart inside.'),
+          opt('as', 'Circle(r) as shape', 'Reads like a sentence. Python, Gleam, OCaml, F#.'),
+          opt('equals', 'Circle(r) = shape', 'No new word, but `=` then has two meanings. Elixir, Erlang.'),
         ],
       },
       {

@@ -1,4 +1,4 @@
-import { applies, asksKind, callsMessages, givesTasks, checksMessages, hasPatterns, hasProtocols, hasTraits, hasTypes, importsLibrary, describes } from './schema.js';
+import { applies, asksKind, callsMessages, givesTasks, checksMessages, hasPatterns, hasProtocols, hasTraits, hasTypes, importsLibrary, describes, wholeSign } from './schema.js';
 import { callsRegistries, concatSign, constructStyle, declaresMessages, hasChars, hasRegistries, hasSupervisors, isServerLanguage, lambdaExample, listsTypes, recordWord, templateMark, traitWord, variantWord } from './lexer.js';
 import { BUILTINS, builtin, homesOf, inModules, libraryModules, onlyFunctions, packageOf } from './builtins.js';
 import { convertName } from './naming.js';
@@ -75,6 +75,7 @@ const RULES = [
     [(c) => c.fnClauses === 'clauses' && isServerLanguage(c), 'Handlers can have versions as well, one for each kind of content a message can have.'],
     [(c) => hasPatterns(c) && c.armGuard !== 'none', 'A branch with a condition may not apply, so it covers nothing.'],
     [hasPatterns, (c) => `\`${c.listPattern === 'bar' ? '[first | rest]' : c.blocks === 'sexpr' ? '[first ..rest]' : '[first, ..rest]'}\` takes a list apart in a pattern, and puts one together anywhere else.`],
+    [wholeSign, (c) => `\`${c.blocks === 'sexpr' ? `(${wholeSign(c)} pattern name)` : `pattern ${wholeSign(c)} name`}\` also names the whole value, with the type it had before. It can stand at any part of a pattern${wholeSign(c) === '=' && c.blocks !== 'sexpr' ? `, but not around a whole binding: \`Point(x, y) ${c.assignOp} p\` takes \`p\` apart` : ''}. A name alone or \`_\` needs none.`],
     [(c) => c.blocks !== 'sexpr' && c.shortFn !== 'none', (c) => ((c.shortFn === 'block' ? 'A function on one line holds one statement.' : 'A function on one line is one value, so it needs no `return`.') + (c.shortFn === 'block' && c.returnStyle === 'explicit' ? ' It needs `return` like any other block.' : ''))],
     [(c) => c.blocks !== 'sexpr' && c.lambda === 'named', (c) => `Without a name, a function always has parentheses: \`${lambdaExample(c)}\`.`],
     [() => true, 'A function without a name holds one value or a whole block. `return` leaves that function, and not the one around it.'],

@@ -14,7 +14,7 @@ class Block {
 }
 
 const BLOCKS = new Set(['body', 'then', 'else', 'handler']);
-const bindings = (p) => (p.type === 'PBind' ? [p] : [...(p.args ?? []), ...(p.fields ?? []).map((f) => f.pattern), ...(p.items ?? []), ...(p.rest ? [p.rest] : [])].flatMap(bindings));
+const bindings = (p) => (p.type === 'PBind' ? [p] : p.type === 'PWhole' ? [...bindings(p.pattern), { name: p.name, loc: p.nameLoc ?? p.loc }] : [...(p.args ?? []), ...(p.fields ?? []).map((f) => f.pattern), ...(p.items ?? []), ...(p.rest ? [p.rest] : [])].flatMap(bindings));
 
 export function unusedNames(program, cfg) {
   const found = [];

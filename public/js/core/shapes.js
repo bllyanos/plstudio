@@ -282,6 +282,7 @@ export function shapesOf(nodes, cfg) {
   /** A binding has no other branch, so its pattern has to fit whatever comes. */
   function fitsAlways(p) {
     if (p.type === 'PBind' || p.type === 'PWild') return;
+    if (p.type === 'PWhole') { fitsAlways(p.pattern); return; }
     if (p.type === 'PTuple') { p.items.forEach(fitsAlways); return; }
     const c = p.type === 'PCtor' ? ctors.get(p.name) : null;
     if (!c) fail(`this may not fit, and a binding has no other branch: use \`${cfg.matching === 'if_only' ? 'a function with versions' : cfg.matching === 'switch' && cfg.blocks !== 'sexpr' ? 'switch' : cfg.matching === 'switch' ? 'case' : 'match'}\``, p.loc);

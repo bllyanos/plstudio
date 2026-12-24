@@ -352,7 +352,7 @@ function rewriter(mod, file, order, cfg) {
         const value = walk(node.value, scope);
         if (scope) for (const n of node.names) scope.own.add(n);
         const own = (n) => (scope ? n : names.get(n));
-        return { ...node, value, names: node.names.map(own), ...(node.pattern && { pattern: mapPattern(marked(node.pattern), (p) => (p.type === 'PBind' ? { ...p, name: own(p.name) } : p)) }) };
+        return { ...node, value, names: node.names.map(own), ...(node.pattern && { pattern: mapPattern(marked(node.pattern), (p) => (p.type === 'PBind' || p.type === 'PWhole' ? { ...p, name: own(p.name) } : p)) }) };
       }
       case 'Lambda': return { ...node, body: walk(node.body, child(scope, node.params)) };
       case 'ForIn': return { ...node, iter: walk(node.iter, scope), body: block(node.body, scope, [node.name, node.index]) };

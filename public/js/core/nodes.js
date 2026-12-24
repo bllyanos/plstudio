@@ -43,6 +43,8 @@ export const text = (...parts) => N('Template', { parts: parts.map((p) => (typeo
 
 export const pLit = (value) => N('PLiteral', { value });
 export const pBind = (name) => N('PBind', { name });
+/** A name for the whole value, next to a pattern that takes it apart. */
+export const pWhole = (pattern, name) => N('PWhole', { pattern, name });
 export const pWild = () => N('PWild');
 export const pCtor = (name, ...args) => N('PCtor', { name, args });
 /** The shape of a declared type, with a pattern for each of its fields: `{ x: pBind('a') }`. `rest` leaves out the others. */
@@ -189,4 +191,4 @@ export function importing(cfg, ref, module, ...names) {
 }
 
 /** The builders as one object, for modules that write small programs. */
-export const build = { N, T, make, joinTwo, pFields, id, num, str, nil, list, tuple, call, method, field, bin, lambda, pipe, iff, match, print, comment, letb, letMany, param, fn, versions, leadsTo, addressIn, spawn, tell, handler, child, supervisor, ret, pCtor, pBind, pLit, pWild, pList, doc, moduleDoc, text };
+export const build = { N, T, make, joinTwo, pFields, id, num, str, nil, list, tuple, call, method, field, bin, lambda, pipe, iff, match, print, comment, letb, letMany, param, fn, versions, leadsTo, addressIn, spawn, tell, handler, child, supervisor, ret, pCtor, pBind, pLit, pWild, pWhole, pList, doc, moduleDoc, text };

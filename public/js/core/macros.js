@@ -41,7 +41,7 @@ function introduced(node, out = new Set()) {
   else if (node && typeof node === 'object') {
     if (node.type === 'Let') node.names.forEach((n) => out.add(n));
     if (node.type === 'Lambda') node.params.forEach((n) => out.add(n));
-    if (['ForIn', 'Collect', 'PBind', 'Using', 'Try'].includes(node.type)) [node.name, node.index].filter(Boolean).forEach((n) => out.add(n));
+    if (['ForIn', 'Collect', 'PBind', 'PWhole', 'Using', 'Try'].includes(node.type)) [node.name, node.index].filter(Boolean).forEach((n) => out.add(n));
     Object.values(node).forEach((v) => introduced(v, out));
   }
   return out;
@@ -56,7 +56,7 @@ function fill(macro, args, loc, use) {
     if (!node || typeof node !== 'object' || node.k) return node;
     if (node.type === 'Ident' && values.has(node.name)) return values.get(node.name);
     const out = Object.fromEntries(Object.entries(node).map(([key, value]) => [key, key === 'loc' ? loc : copy(value)]));
-    if (['Ident', 'ForIn', 'Collect', 'PBind', 'Using', 'Try'].includes(node.type)) for (const key of ['name', 'index']) if (typeof node[key] === 'string') out[key] = fresh(node[key]);
+    if (['Ident', 'ForIn', 'Collect', 'PBind', 'PWhole', 'Using', 'Try'].includes(node.type)) for (const key of ['name', 'index']) if (typeof node[key] === 'string') out[key] = fresh(node[key]);
     return out;
   };
   return copy(macro.body);

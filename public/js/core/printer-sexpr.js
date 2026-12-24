@@ -1,4 +1,5 @@
 import { printComment } from './docs.js';
+import { wholeSign } from './schema.js';
 import { callsRegistries, concatSign, constructStyle, mutableKeyword, nullLiteral, recordWord, supervisorWords, traitWord, usesArrows } from './lexer.js';
 import { convertName, fieldName, functionName, visibilityModifier } from './naming.js';
 import { joined, printLiteral, printNumber, printSource, printTemplate, printText, typed } from './printer.js';
@@ -176,6 +177,7 @@ class SexprPrinter {
     if (p.type === 'PList') return `[${[...p.items.map((x) => this.pattern(x)), ...(p.rest ? this.restSign(this.pattern(p.rest)) : [])].join(' ')}]`;
     if (p.type === 'PTuple') return `(values ${p.items.map((x) => this.pattern(x)).join(' ')})`;
     if (p.type === 'PWild') return '_';
+    if (p.type === 'PWhole') return `(${wholeSign(this.cfg)} ${this.pattern(p.pattern)} ${this.local(p.name)})`;
     if (p.type === 'PBind') return this.local(p.name);
     if (p.type === 'PLiteral') return printLiteral(p.value);
     if (p.fields) return `(${[p.name, ...p.fields.flatMap((f) => this.given(this.member(f.name), this.pattern(f.pattern))), ...(p.open && this.cfg.fieldRest === 'marked' ? ['..'] : [])].join(' ')})`;

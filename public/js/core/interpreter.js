@@ -1496,6 +1496,10 @@ class Interpreter {
   matches(p, v, env) {
     switch (p.type) {
       case 'PWild': return true;
+      case 'PWhole':
+        if (!this.matches(p.pattern, v, env)) return false;
+        this.introduce(p.name, this.own(v), false, env, p.nameLoc ?? p.loc);
+        return true;
       case 'PBind': this.introduce(p.name, this.own(v), false, env, p.loc); return true;
       case 'PLiteral': return equal(p.value, v);
       case 'PTuple': return v?.k === 'tuple' && v.items.length === p.items.length && p.items.every((x, i) => this.matches(x, v.items[i], env));

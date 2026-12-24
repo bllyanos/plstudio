@@ -1,5 +1,5 @@
 import { joinVersions, namedOnce, patternNames } from './patterns.js';
-import { applies, callsMessages, checksMessages, hasPatterns, hasTraits, hasTypes } from './schema.js';
+import { applies, callsMessages, checksMessages, hasPatterns, hasTraits, hasTypes, wholeSign } from './schema.js';
 import { armSeparator, bytesValue, canUpdate, concatSign, constructStyle, elseIfWord, errorWords, hasDownHandler, hasMacros, hasRegistries, hasSupervisors, isChar, isTrivia, lambdaExample, marksFields, methodsInside, mutableKeyword, newWord, nullLiteral, numberValue, recordWord, setsNextState, stringValue, supervisorWords, templateParts, tokenize, traitWord, usesArrows, variantWord } from './lexer.js';
 import { PLError, foreignWordHint } from './errors.js';
 import { canonicalName, convertName } from './naming.js';
@@ -510,9 +510,12 @@ class Parser {
       if (this.is(this.peek(end), '(', '[', '{')) depth++;
       if (this.is(this.peek(end), ')', ']', '}') && --depth === 0) break;
     }
-    if (!this.is(this.peek(end + 1), this.cfg.assignOp)) return null;
+    // With `=` for both, the one of the binding comes first.
+    const named = wholeSign(this.cfg) === 'as' && this.is(this.peek(end + 1), 'as') && this.is(this.peek(end + 3), this.cfg.assignOp);
+    if (!named && !this.is(this.peek(end + 1), this.cfg.assignOp)) return null;
     if (!hasPatterns(this.cfg)) this.fail(`${this.cfg.name} has no patterns. Read the fields one by one`, at);
-    const pattern = this.pattern();
+    const { line, col } = this.tok;
+    const pattern = named ? this.pattern() : { ...this.anyPattern(), loc: { line, col } };
     this.once([pattern]);
     this.next();
     return this.node('Let', at, { names: patternNames(pattern), ...props, ann: null, pattern, value: this.expression() });
@@ -685,7 +688,21 @@ class Parser {
 
   pattern() {
     const { line, col } = this.tok;
-    return { ...this.anyPattern(), loc: { line, col } };
+    const pattern = { ...this.anyPattern(), loc: { line, col } };
+    return this.at('as', '=') ? this.whole(pattern) : pattern;
+  }
+
+  /** `Circle(r) as shape`: a name for the whole value, next to what is in it. */
+  whole(pattern) {
+    const { loc } = pattern;
+    const sign = wholeSign(this.cfg);
+    if (!this.at(sign)) this.fail(sign ? `a name for the whole value stands after \`${sign}\` in ${this.cfg.name}` : `patterns in ${this.cfg.name} have no name for the whole value. Name it first, and take it apart inside`);
+    if (pattern.type === 'PWild' || pattern.type === 'PBind') this.fail('this stands for the whole value already, so one name is enough', { ...loc });
+    this.next();
+    const t = this.tok;
+    if (!this.isName(t) || this.isUpper(t) || t.value === '_') this.fail(`expected a name for the whole value, found ${this.describe(t)}`);
+    this.next();
+    return { type: 'PWhole', pattern, name: t.value, nameLoc: { line: t.line, col: t.col }, loc };
   }
 
   /** The rest of a list, after `|` or `..`. */

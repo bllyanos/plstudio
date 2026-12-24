@@ -198,7 +198,7 @@ const WEIGHTS = {
   blocks: 3, typing: 3, memory: 3, errors: 2.5, nullSafety: 2, concurrency: 2, dataModel: 2, paradigm: 2, execution: 1.5, matching: 1.5, mutability: 1.5, fnKeyword: 1.5,
   semicolons: 1, returnStyle: 1, typeSyntax: 1, varKeyword: 1, generics: 1, visibility: 1, loops: 1, pipeOp: 1, assignOp: 1, comments: 1, domain: 1,
   returnArrow: 0.5, naming: 0.5, inference: 0.5, compatibility: 0.5,
-  fnClauses: 1, shortFn: 0.5, lambda: 0.25, armGuard: 0.5, listPattern: 0.25,
+  fnClauses: 1, shortFn: 0.5, lambda: 0.25, armGuard: 0.5, listPattern: 0.25, wholePattern: 0.25,
   conditional: 0.5, elseIf: 0.5, matchArrow: 0.5, comprehension: 0.5, rangeSyntax: 0.5, guards: 0.25, manifest: 0.25, toolchain: 0.25,
   onCrash: 0.5, monitoring: 0.5, actorAddress: 0.5, backend: 0.5, target: 0.5,
   numberMix: 0.25, intSizes: 0.25, intRounding: 0.25, concat: 0.25, textAccess: 0.25, charType: 0.25, variants: 0.5, construct: 0.5, fieldDefaults: 0.25, equality: 0.25, ordering: 0.25, copying: 0.25, typeAlias: 0.25, fieldPrivacy: 0.25, sets: 0.25, rebinding: 0.25, unusedName: 0.25, testing: 0.25, testPlace: 0.25, docComments: 0.25, docParams: 0.25, docExamples: 0.25,
@@ -249,8 +249,8 @@ const HABITS = {
   Haskell: 'fnClauses:clauses shortFn:equals backend:own/llvm elseIf:else_if conditional:if_expr matchArrow:thin comprehension:bar rangeSyntax:inclusive toolchain:separate lambda:thin',
   OCaml: 'fnClauses:one shortFn:equals armGuard:when backend:own elseIf:else_if conditional:if_expr matchArrow:thin comprehension:none guards:none toolchain:separate lambda:thin',
   'F#': 'fnClauses:one shortFn:equals armGuard:when elseIf:elif conditional:if_expr matchArrow:thin comprehension:for rangeSyntax:inclusive guards:none toolchain:single lambda:thin',
-  Elixir: 'fnClauses:clauses shortFn:block armGuard:when listPattern:bar conditional:if_expr matchArrow:thin comprehension:for rangeSyntax:inclusive guards:unless manifest:code toolchain:single onCrash:supervisor monitoring:both actorAddress:pid/name/registry lambda:named/thin',
-  Erlang: 'fnClauses:clauses armGuard:when listPattern:bar matchArrow:thin comprehension:bar guards:none manifest:code toolchain:separate onCrash:supervisor monitoring:both actorAddress:pid/name lambda:named',
+  Elixir: 'fnClauses:clauses shortFn:block armGuard:when listPattern:bar wholePattern:equals conditional:if_expr matchArrow:thin comprehension:for rangeSyntax:inclusive guards:unless manifest:code toolchain:single onCrash:supervisor monitoring:both actorAddress:pid/name/registry lambda:named/thin',
+  Erlang: 'fnClauses:clauses armGuard:when listPattern:bar wholePattern:equals matchArrow:thin comprehension:bar guards:none manifest:code toolchain:separate onCrash:supervisor monitoring:both actorAddress:pid/name lambda:named',
   Ruby: 'fnClauses:one shortFn:equals armGuard:if elseIf:elsif conditional:ternary/if_expr comprehension:none rangeSyntax:inclusive guards:unless manifest:code toolchain:separate lambda:bars',
   Lua: 'fnClauses:one shortFn:none comprehension:none guards:none toolchain:separate lambda:named',
   Clojure: 'fnClauses:one conditional:if_expr comprehension:for rangeSyntax:call manifest:code toolchain:separate',
@@ -263,7 +263,7 @@ const HABITS = {
   Scala: 'fnClauses:one shortFn:equals armGuard:if elseIf:else_if conditional:if_expr matchArrow:fat comprehension:for guards:none manifest:code toolchain:separate monitoring:monitor actorAddress:ref lambda:fat',
   Julia: 'shortFn:equals conditional:ternary/if_expr comprehension:for rangeSyntax:inclusive guards:none manifest:toml toolchain:single lambda:thin',
   R: 'fnClauses:one shortFn:none elseIf:else_if conditional:if_expr comprehension:none rangeSyntax:inclusive guards:none toolchain:separate lambda:named',
-  Gleam: 'fnClauses:one shortFn:none armGuard:if listPattern:spread matchArrow:thin comprehension:none manifest:toml toolchain:single onCrash:supervisor monitoring:both actorAddress:ref lambda:named target:erlang/js',
+  Gleam: 'fnClauses:one shortFn:none armGuard:if listPattern:spread wholePattern:as matchArrow:thin comprehension:none manifest:toml toolchain:single onCrash:supervisor monitoring:both actorAddress:ref lambda:named target:erlang/js',
 };
 /** Numbers, text, clean-up and everything around the language. */
 const EDGES = {

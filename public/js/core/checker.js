@@ -1117,8 +1117,10 @@ class Checker {
     const all = [...(actor?.messages ?? []), ...(hears ? [{ name: 'Down', params: DOWN.map((name) => ({ name, ann: name === 'who' ? this.anyAddress() : STRING })) }] : [])];
     const names = all.map((m) => m.name).join(', ');
     let unknown = false;
-    this.branches(arms.map(({ pattern: p, body, when }) => () => {
+    this.branches(arms.map(({ pattern, body, when }) => () => {
       const inner = new Scope(scope);
+      const p = pattern.type === 'PWhole' ? pattern.pattern : pattern;
+      if (p !== pattern) this.introduce(pattern.name, null, inner, pattern.nameLoc ?? pattern.loc);
       const message = p.type === 'PCtor' && all.find((m) => m.name === p.name);
       if (p.type === 'PBind' || p.type === 'PWild') this.bind(p, null, inner); else if (!message) {
         unknown = true;
@@ -1689,6 +1691,7 @@ class Checker {
   }
 
   bind(p, type, scope) {
+    if (p.type === 'PWhole') { this.bind(p.pattern, type, scope); this.introduce(p.name, type, scope, p.nameLoc ?? p.loc); return; }
     if (p.type === 'PBind') this.introduce(p.name, type, scope, p.loc);
     if (p.type === 'PLiteral' && type && p.value !== null) {
       const own = this.infer({ type: { string: 'Str', boolean: 'Bool' }[typeof p.value] ?? (p.value.k === 'char' ? 'Char' : 'Num'), value: p.value }, scope);

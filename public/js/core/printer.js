@@ -1,5 +1,5 @@
 import { printComment } from './docs.js';
-import { callsMessages, importsLibrary } from './schema.js';
+import { callsMessages, importsLibrary, wholeSign } from './schema.js';
 import { callsRegistries, armSeparator, concatOp, concatSign, constructStyle, elseIfWord, errorWords, mutableKeyword, nullLiteral, recordWord, supervisorWords, templateMark, traitWord, usesArrows, variantWord } from './lexer.js';
 import { homesOf } from './builtins.js';
 import { convertName, fieldName, functionName, functionVisibility, visibilityModifier } from './naming.js';
@@ -404,6 +404,7 @@ class Printer {
     if (p.type === 'PWild') return '_';
     if (p.type === 'PList') return this.withRest(p.items.map((x) => this.pattern(x)), p.rest && this.pattern(p.rest));
     if (p.type === 'PTuple') return `(${p.items.map((x) => this.pattern(x)).join(', ')})`;
+    if (p.type === 'PWhole') return `${this.pattern(p.pattern)} ${wholeSign(this.cfg)} ${this.local(p.name)}`;
     if (p.type === 'PBind') return this.local(p.name);
     if (p.type === 'PAfter') return `after ${this.expr(p.ms)}`;
     if (p.type === 'PLiteral') return printLiteral(p.value);

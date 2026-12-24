@@ -1,4 +1,4 @@
-import { applies, checksMessages, givesTasks, hasPatterns, hasProtocols, hasTraits } from './schema.js';
+import { applies, checksMessages, givesTasks, hasPatterns, hasProtocols, hasTraits, wholeSign } from './schema.js';
 import { canonicalName } from './naming.js';
 import { Float } from './values.js';
 
@@ -157,6 +157,7 @@ export function keywordsFor(cfg) {
     add('try', w.raise, w.handle);
     if (cfg.blocks === 'indent') add('as');
   }
+  if (wholeSign(cfg) === 'as') add('as');
   if (cfg.concurrency === 'async_await') add('async', 'await');
   if (cfg.concurrency === 'csp_channels') add('spawn');
   if (cfg.concurrency === 'actors') {

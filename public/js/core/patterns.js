@@ -59,16 +59,16 @@ function join(group, fail, empty) {
 }
 
 /** Every name a pattern gives to a part of the value. */
-export const patternNames = (p) => (p.type === 'PBind' ? [p.name] : partsOf(p).flatMap(patternNames));
+export const patternNames = (p) => (p.type === 'PBind' ? [p.name] : [...partsOf(p).flatMap(patternNames), ...(p.type === 'PWhole' ? [p.name] : [])]);
 
 /** The patterns inside a pattern. Fields are in `fields` while they still have their names, and in `args` once they are in order. */
-const partsOf = (p) => [...(p.args ?? []), ...(p.fields ?? []).map((f) => f.pattern), ...(p.items ?? []), ...(p.rest ? [p.rest] : [])];
+const partsOf = (p) => [...(p.args ?? []), ...(p.fields ?? []).map((f) => f.pattern), ...(p.items ?? []), ...(p.rest ? [p.rest] : []), ...(p.type === 'PWhole' ? [p.pattern] : [])];
 
 /** The same pattern with every part inside it, and then itself, replaced by what `change` makes of it. */
 export function mapPattern(p, change) {
   const into = (x) => mapPattern(x, change);
   return change({
-    ...p, ...(p.args && { args: p.args.map(into) }), ...(p.items && { items: p.items.map(into) }), ...(p.rest && { rest: into(p.rest) }),
+    ...p, ...(p.args && { args: p.args.map(into) }), ...(p.items && { items: p.items.map(into) }), ...(p.rest && { rest: into(p.rest) }), ...(p.type === 'PWhole' && { pattern: into(p.pattern) }),
     ...(p.fields && { fields: p.fields.map((f) => ({ ...f, pattern: into(f.pattern) })) }),
   });
 }
@@ -77,8 +77,8 @@ export function mapPattern(p, change) {
 export function namedOnce(patterns, fail) {
   const seen = new Set();
   const walk = (p) => {
-    if (p.type === 'PBind') { if (seen.has(p.name)) fail(`\`${p.name}\` stands for two parts of this pattern. Give them different names, and compare those`, p.loc); seen.add(p.name); }
     partsOf(p).forEach(walk);
+    if (p.type === 'PBind' || p.type === 'PWhole') { if (seen.has(p.name)) fail(`\`${p.name}\` stands for two parts of this pattern. Give them different names, and compare those`, p.nameLoc ?? p.loc); seen.add(p.name); }
   };
   patterns.forEach(walk);
 }
@@ -89,6 +89,7 @@ const literalKey = (value) => (typeof value === 'string' ? JSON.stringify(value)
 /** What the outside of a pattern asks for, and the patterns inside. Null if anything fits. */
 function outside(p) {
   switch (p.type) {
+    case 'PWhole': return outside(p.pattern);
     case 'PLiteral': return { key: literalKey(p.value), parts: [] };
     case 'PCtor': return { key: p.name, parts: p.args };
     case 'PTuple': return { key: 'tuple', parts: p.items };

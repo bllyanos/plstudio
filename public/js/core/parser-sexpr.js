@@ -1,6 +1,6 @@
 import { bytesValue, canUpdate, concatSign, hasDownHandler, hasRegistries, hasSupervisors, isChar, methodsInside, mutableKeyword, nullLiteral, numberValue, recordWord, stringValue, supervisorWords, templateParts, usesArrows } from './lexer.js';
 import { canonicalName, convertName } from './naming.js';
-import { checksMessages, hasPatterns, hasTraits, hasTypes } from './schema.js';
+import { checksMessages, hasPatterns, hasTraits, hasTypes, wholeSign } from './schema.js';
 import { PLError, foreignWordHint } from './errors.js';
 import { joinVersions, namedOnce, patternNames } from './patterns.js';
 import { charValue, checkedField, ctorPattern, holeTokens, received } from './parser.js';
@@ -212,6 +212,7 @@ class SexprParser {
     if (form.items?.[0]?.atom === 'values') return { type: 'PTuple', items: form.items.slice(1).map((x) => this.pattern(x)) };
     if (form.list) {
       const [head, ...args] = form.items;
+      if (['as', '='].includes(head?.atom)) return this.whole(form, head, args);
       return this.ctor(this.symbol(head, 'a constructor'), args, form);
     }
     const { type } = form.tok;
@@ -223,6 +224,18 @@ class SexprParser {
     if (form.atom === this.nil) return { type: 'PLiteral', value: null };
     const name = this.symbol(form, 'a pattern');
     return /^\p{Lu}/u.test(name) ? { type: 'PCtor', name, args: [] } : { type: 'PBind', name };
+  }
+
+  /** `(as (Circle r) shape)`: a name for the whole value. */
+  whole(form, head, args) {
+    const sign = wholeSign(this.cfg);
+    if (head.atom !== sign) this.fail(sign ? `a name for the whole value looks like \`(${sign} pattern name)\` in ${this.cfg.name}` : `patterns in ${this.cfg.name} have no name for the whole value`, head);
+    if (args.length !== 2) this.fail(`\`${sign}\` takes a pattern and a name`, form);
+    const pattern = this.pattern(args[0]);
+    if (pattern.type === 'PWild' || pattern.type === 'PBind') this.fail('this stands for the whole value already, so one name is enough', args[0]);
+    const name = this.symbol(args[1], 'a name for the whole value');
+    if (name === '_' || /^\p{Lu}/u.test(name)) this.fail('expected a name for the whole value', args[1]);
+    return { type: 'PWhole', pattern, name, nameLoc: { line: args[1].tok.line, col: args[1].tok.col } };
   }
 
   /** `(Point a b)` or `(Point :x a :y)`. `..` stands for the fields that are left out. */
