@@ -1563,7 +1563,7 @@ class Checker {
     if (['length', 'len', 'isempty'].includes(key) && first && !['List', 'String', 'Map', 'Set', 'Bytes'].includes(first.name)) return this.report(`${this.say(first)} has no length`, loc);
     if (key === 'contains' && first && !['List', 'String'].includes(first.name)) return this.report(`cannot search in ${this.say(first)}`, loc);
     if (key === 'get') return this.element(first, types[1], loc, false) && this.optional(this.element(first, null, loc, false));
-    const type = result?.maybe ? this.optional(fill(result.maybe, vars)) : result?.fallible ? this.fallible(result.fallible) : fill(result, vars);
+    const type = result?.maybe ? this.optional(fill(result.maybe, vars)) : result?.fallible ? this.fallible(fill(result.fallible, vars)) : fill(result, vars);
     return spec.waits && this.cfg.concurrency === 'async_await' ? T('Future', type) : type;
   }
 

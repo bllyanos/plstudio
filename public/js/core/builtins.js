@@ -189,24 +189,19 @@ export const BUILTINS = {
   },
 
   taskasync: { group: 'Tasks', name: 'taskAsync', about: 'Runs a function in an actor of its own, and goes on at once', only: ['tasks', 'module'], min: 1, max: 1, t: [[Fn(A)], T('Task', A)], fn: (rt, [f], loc) => rt.startWork(f, [], loc) },
-  taskawait: { group: 'Tasks', name: 'taskAwait', about: 'Waits for what comes out of a task, maybe only for some milliseconds. Crashes if there is nothing', only: ['tasks', 'module'], min: 1, max: 2, t: [[T('Task', A), INT], A], shown: () => [[T('Task', A)], A], limit: 1, fn: function* (rt, [task, ms], loc) {
+  taskawait: { group: 'Tasks', name: 'taskAwait', about: 'Waits for what comes out of a task, maybe only for some milliseconds. A crash in there is an error here, which says why', only: ['tasks', 'module'], min: 1, max: 2, t: [[T('Task', A), INT], Fallible(A)], shown: () => [[T('Task', A)], Fallible(A)], limit: 1, fn: function* (rt, [task, ms], loc) {
     const { value, error } = yield* rt.waitForWork(task, ms, loc);
-    if (error) throw new PLError(error, loc);
-    return value;
+    return rt.outcome(error, value, loc);
   } },
-  taskresult: { group: 'Tasks', name: 'taskResult', about: 'The same, but a crash is an error that says why', only: ['tasks', 'module'], min: 1, max: 2, t: [[T('Task', A), INT], T('Result', A, STRING)], shown: () => [[T('Task', A)], T('Result', A, STRING)], limit: 1, fn: function* (rt, [task, ms], loc) {
-    const { value, error } = yield* rt.waitForWork(task, ms, loc);
-    return error ? variant('Err', error) : variant('Ok', value);
-  } },
-  taskmap: { group: 'Tasks', name: 'taskMap', about: 'Applies a function to every item, all at the same time, and gives the results in the order of the items', only: ['tasks', 'module'], min: 2, max: 2, t: [[List(A), Fn(A, B)], List(B)], fn: function* (rt, [items, f], loc) {
+  taskmap: { group: 'Tasks', name: 'taskMap', about: 'Applies a function to every item, all at the same time, and gives the results in the order of the items, or the first error', only: ['tasks', 'module'], min: 2, max: 2, t: [[List(A), Fn(A, B)], Fallible(List(B))], fn: function* (rt, [items, f], loc) {
     const all = listArg(items, 'tasks.map', loc).map((item) => rt.startWork(f, [item], loc));
     const out = [];
     for (const task of all) {
       const { value, error } = yield* rt.waitForWork(task, INFINITY, loc);
-      if (error) throw new PLError(error, loc);
+      if (error) return rt.outcome(error, null, loc);
       out.push(value);
     }
-    return out;
+    return rt.outcome(null, out, loc);
   } },
 
   // ---- the world outside
@@ -290,7 +285,7 @@ const MODULES = {
   http: { get: 'httpget' },
   time: { sleep: 'sleep', infinity: 'infinity' },
   actors: { cast: 'cast', call: 'call', alive: 'alive', registered: 'registered' },
-  tasks: { async: 'taskasync', await: 'taskawait', result: 'taskresult', map: 'taskmap' },
+  tasks: { async: 'taskasync', await: 'taskawait', map: 'taskmap' },
   assert: { isTrue: 'assert', equal: 'assertequal' },
   memory: { free: 'free' },
 };
@@ -329,7 +324,7 @@ function inModule(full, cfg) {
   const [module, name] = full.split('.');
   if (!Object.hasOwn(MODULES, module)) return null;
   if ((module === 'sets' && cfg.sets !== 'builtin') || (module === 'bytes' && cfg.bytesType !== 'own')) return null;
-  if ((module === 'options' && name !== 'okor' && cfg.nullSafety !== 'option') || (module === 'results' && cfg.errors !== 'result') || (full === 'tasks.result' && cfg.errors !== 'result')) return null;
+  if ((module === 'options' && name !== 'okor' && cfg.nullSafety !== 'option') || (module === 'results' && cfg.errors !== 'result')) return null;
   const own = Object.keys(MODULES[module]).find((n) => n.toLowerCase() === name);
   const x = own && MODULES[module][own];
   const b = x && !(cfg.stdlib === 'small' && packageOf(x.key ?? x, cfg)) && builtin(x.key ?? x, cfg);

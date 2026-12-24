@@ -189,7 +189,7 @@ const SPECIMENS = {
   onCrash: (c) => (c.onCrash === 'supervisor' ? [supervisor('App', 'one', [child(call('Store'), c.actorAddress === 'registry' ? addressIn(c, 'stores', 'store:1') : 'store'), child(call('Mailer'), null, 'transient')], { vis: 'plain' })] : plain('')),
   monitoring: (c) => (c.monitoring === 'none' ? plain('') : [N('Monitor', { value: id('worker') }), c.monitoring === 'both' && N('Link', { value: id('worker') })]),
   tasks: (c) => (c.tasks === 'none' ? [letb('page', N('Ask', { target: id('loader'), message: call('Load') }))]
-    : [letb('page', call('taskAsync', lambda([], call('load')))), print(call('taskAwait', id('page')))]),
+    : [letb('page', call('taskAsync', lambda([], call('load')))), letb('found', call('taskAwait', id('page')))]),
   askTimeout: (c) => [letb('total', N('Ask', { target: id('counter'), message: call('Total'), ...(c.askTimeout === 'limit' && { limit: num(100) }) }))],
   askResult: (c, h) => { const { before, value } = h.answer('found', N('Ask', { target: id('counter'), message: call('Total') })); return [...before, letb('total', value)]; },
 

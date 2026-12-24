@@ -13,22 +13,23 @@ const works = (code, ...lines) => prints(cfg(), written(code), ...lines);
 const wrong = (code, stage, message, over) => fails(cfg(over), written(code), stage, message);
 
 test('tasks run at the same time and give a value back', () => {
-  works('let t = tasks.async(() ~> 6 * 7)\nio.print(tasks.await(t) + 1)', '43');
-  works('fn slow(n: Int) -> Int {\n  time.sleep(100 - n * 20)\n  io.print("done", n)\n  n * n\n}\nio.print([1, 2, 3] |> tasks.map(slow))', 'done 3', 'done 2', 'done 1', '[1, 4, 9]');
-  works('fn deep(n: Int) -> Int { if n == 0 { 1 } else { tasks.await(tasks.async(() ~> deep(n - 1))) + 1 } }\nio.print(deep(5))', '6');
-  works('fn twice(t: Task<Int>) -> Int { tasks.await(t) * 2 }\nio.print(twice(tasks.async(() ~> 4)))', '8');
+  works('let t = tasks.async(() ~> 6 * 7)\nio.print(tasks.await(t))', 'Ok(42)');
+  works('fn slow(n: Int) -> Int {\n  time.sleep(100 - n * 20)\n  io.print("done", n)\n  n * n\n}\nio.print([1, 2, 3] |> tasks.map(slow))', 'done 3', 'done 2', 'done 1', 'Ok([1, 4, 9])');
+  works('io.print([2, 0, 1] |> tasks.map(n ~> 6 / n))', '[a task crashed: division by zero. Stopped]', 'Err("a task crashed: division by zero")');
+  works('fn deep(n: Int) -> Result<Int, String> {\n  if n == 0 { return Ok(1) }\n  let below = tasks.await(tasks.async(() ~> deep(n - 1)))?\n  Ok(below? + 1)\n}\nio.print(deep(5))', 'Ok(6)');
+  works('fn twice(t: Task<Int>) -> Result<Int, String> { Ok(tasks.await(t)? * 2) }\nio.print(twice(tasks.async(() ~> 4)))', 'Ok(8)');
 });
 
-test('a crash stays in the task until somebody waits with await', () => {
-  works('let t = tasks.async(() ~> 1 / 0)\nio.print(tasks.result(t))', '[a task crashed: division by zero. Stopped]', 'Err("a task crashed: division by zero")');
-  wrong('let t = tasks.async(() ~> 1 / 0)\nio.print(tasks.await(t))', 'runtime', /a task crashed: division by zero/);
+test('a crash stays in the task and await says so', () => {
+  works('let t = tasks.async(() ~> 1 / 0)\nio.print(tasks.await(t))', '[a task crashed: division by zero. Stopped]', 'Err("a task crashed: division by zero")');
+  prints(cfg({ errors: 'exceptions' }), written('fn f() {\n  try {\n    io.print(tasks.await(tasks.async(() ~> 1 / 0)))\n  } catch e {\n    io.print(e.message)\n  }\n}\nf()\nio.print(tasks.await(tasks.async(() ~> 2)) + 1)'), '[a task crashed: division by zero. Stopped]', 'a task crashed: division by zero', '3');
 });
 
 test('waiting has a limit, and works once', () => {
-  works('fn late() -> Int {\n  time.sleep(50)\n  7\n}\nlet t = tasks.async(late)\nio.print(tasks.result(t, 10))\nio.print(tasks.result(t, time.infinity))\nio.print(tasks.result(t))',
+  works('fn late() -> Int {\n  time.sleep(50)\n  7\n}\nlet t = tasks.async(late)\nio.print(tasks.await(t, 10))\nio.print(tasks.await(t, time.infinity))\nio.print(tasks.await(t))',
     'Err("the task is not done after 10 ms")', 'Ok(7)', 'Err("only the actor that started a task can wait for it, and once")');
-  wrong('fn never() -> Int {\n  time.sleep(time.infinity)\n  7\n}\nio.print(tasks.await(tasks.async(never)))', 'runtime', /not done after 5000 ms/);
-  works('let mine = tasks.async(() ~> 1)\nlet other = tasks.async(() ~> tasks.result(mine))\nio.print(tasks.await(other), tasks.await(mine))', 'Err("only the actor that started a task can wait for it, and once") 1');
+  works('fn never() -> Int {\n  time.sleep(time.infinity)\n  7\n}\nio.print(tasks.await(tasks.async(never)))', 'Err("the task is not done after 5000 ms")');
+  works('let mine = tasks.async(() ~> 1)\nlet other = tasks.async(() ~> tasks.await(mine))\nio.print(tasks.await(other), tasks.await(mine))', 'Ok(Err("only the actor that started a task can wait for it, and once")) Ok(1)');
 });
 
 test('tasks end with the actor that started them', () => {
@@ -51,7 +52,7 @@ io.print(actors.alive(s))`, 'false');
 });
 
 test('they are checked', () => {
-  wrong('let t = tasks.async(() ~> 1)\nio.print(tasks.await(t) + "x")', 'check', /String/);
+  wrong('let t = tasks.async(() ~> 1)\nio.print(tasks.await(t) + 1)', 'check', /Result/);
   wrong('io.print(tasks.await(1))', 'check', /Task/);
   wrong('io.print(tasks.async(5))', 'check', /Int/);
   works('struct Task { n: Int }\nlet t = Task { n: 3 }\nio.print(t.n)', '3');
