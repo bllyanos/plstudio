@@ -1,6 +1,6 @@
 # PL Studio
 
-Design a programming language in seventeen steps and run it as you go. Every choice rewrites the sample
+Design a programming language in eighteen steps and run it as you go. Every choice rewrites the sample
 programs, the grammar, the token stream, the syntax tree and the scorecard.
 
 ## Run it
