@@ -21,7 +21,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   moduleUnit: 'file', importStyle: 'qualified', resolution: 'relative', cycles: 'forbid', entryPoint: 'main',
   memory: 'gc', cleanup: 'defer', errors: 'result', unusedResult: 'error',
   concurrency: 'async_await', awaitStyle: 'prefix', channelOps: 'arrow',
-  actorForm: 'server', handlers: 'split', protocol: 'checked', protocols: 'none', messageSyntax: 'operator', messageCalls: 'none', actorAddress: 'ref', actorState: 'next', replyStyle: 'value', addressForm: 'call', mailbox: 'unbounded', onCrash: 'supervisor', superviseStyle: 'otp',
+  actorForm: 'server', handlers: 'split', protocol: 'checked', protocols: 'none', messageSyntax: 'operator', messageCalls: 'none', tasks: 'none', actorAddress: 'ref', actorState: 'next', replyStyle: 'value', addressForm: 'call', mailbox: 'unbounded', onCrash: 'supervisor', superviseStyle: 'otp',
   monitoring: 'both', downStyle: 'message', askResult: 'crash', askTimeout: 'limit', lostMessage: 'drop', unknownMessage: 'crash',
   sharing: 'copy', scheduling: 'preempt', programEnd: 'wait',
   manifest: 'toml', registry: 'central', depStore: 'project', versioning: 'newest', lockfile: 'lock',
@@ -50,6 +50,9 @@ export const importsLibrary = (c) => canImportLibrary(c) && c.stdlibImport === '
 const canCallMessages = (c) => isServer(c) && c.messageSyntax === 'operator' && c.stdlibNames === 'modules' && c.blocks !== 'sexpr';
 /** Messages can also be sent with `actors.cast` and `actors.call`, which take the address first. */
 export const callsMessages = (c) => canCallMessages(c) && c.messageCalls === 'module';
+const canHaveTasks = (c) => isServer(c) && c.stdlibNames === 'modules';
+/** `tasks.async` runs a function in an actor of its own, and `tasks.await` waits for its value. */
+export const givesTasks = (c) => canHaveTasks(c) && c.tasks === 'module';
 /** Tasks that run side by side and pass values to each other. */
 const hasTasks = (c) => isActors(c) || c.concurrency === 'csp_channels';
 const isMonitored = (c) => isActors(c) && c.monitoring !== 'none';
@@ -881,6 +884,12 @@ export const STEPS = [
         key: 'downStyle', label: 'How a server hears it', under: ['monitoring'], when: (c) => isServer(c) && isMonitored(c), options: [
           opt('message', 'As a message', 'Down is handled like any other message. Akka.'),
           opt('handler', 'In its own handler', 'down stands apart from what callers may send, like handle_info.'),
+        ],
+      },
+      {
+        key: 'tasks', group: 'Running tasks', label: 'Work that gives a value back', when: canHaveTasks, options: [
+          opt('none', 'Only through messages', 'Whoever needs the value starts a server and calls it, or is sent a message.'),
+          opt('module', 'tasks.async, tasks.await', 'A function runs in an actor of its own, and whoever started it waits for what comes out. Elixir Task.'),
         ],
       },
       {

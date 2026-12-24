@@ -104,7 +104,7 @@ export function typeName(v) {
   if (Array.isArray(v)) return 'List';
   if (v.k === 'variant') return v.name === 'Ok' || v.name === 'Err' ? 'Result' : v.name === 'Some' || v.name === 'None' ? 'Option' : v.name;
   if (v.k === 'struct' || v.k === 'sized') return v.type;
-  return { decimal: 'Decimal', char: 'Char', bytes: 'Bytes', set: 'Set', fn: 'Function', native: 'Function', type: 'Type', tuple: 'Tuple', future: 'Future', channel: 'Channel', task: 'Pid', ref: 'Ref', actor: 'Actor', float: 'Float', map: 'Map', file: 'File', address: 'Address', infinity: 'Infinity' }[v.k] ?? 'Value';
+  return { decimal: 'Decimal', char: 'Char', bytes: 'Bytes', set: 'Set', fn: 'Function', native: 'Function', type: 'Type', tuple: 'Tuple', future: 'Future', channel: 'Channel', task: 'Pid', ref: 'Ref', actor: 'Actor', float: 'Float', map: 'Map', file: 'File', address: 'Address', infinity: 'Infinity', work: 'Task' }[v.k] ?? 'Value';
 }
 
 export function format(v, nil = 'null', nested = false, depth = 0) {
@@ -115,6 +115,7 @@ export function format(v, nil = 'null', nested = false, depth = 0) {
   if (typeof v === 'string') return nested ? JSON.stringify(v) : v;
   if (typeof v !== 'object') return String(v);
   if (v.k === 'infinity') return 'infinity';
+  if (v.k === 'work') return '<Task>';
   if (v.k === 'float') return formatFloat(v.v);
   if (v.k === 'sized') return String(v.v);
   if (v.k === 'decimal') return formatDecimal(v);

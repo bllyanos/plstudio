@@ -1,4 +1,4 @@
-import { applies, checksMessages, hasTraits, hasTypes } from './schema.js';
+import { givesTasks, applies, checksMessages, hasTraits, hasTypes } from './schema.js';
 import { canonicalName, convertName } from './naming.js';
 import { PLError, foreignWordHint } from './errors.js';
 import { asFunction, builtin, byteType, characterType, onlyFunctions } from './builtins.js';
@@ -109,7 +109,7 @@ class Checker {
     this.moves = movesData(cfg);
     this.byField = marksFields(cfg);
     this.numbers = new Set(['Int', 'Float', ...sizedTypes(cfg), ...(cfg.decimals === 'builtin' ? ['Decimal'] : [])]);
-    this.builtIn = { ...BUILT_IN_TYPES, ...Object.fromEntries([...this.numbers].map((n) => [n, 0])), ...(hasChars(cfg) && { Char: 0 }), ...(cfg.bytesType === 'own' && { Bytes: 0 }), ...(cfg.sets === 'builtin' && { Set: 1 }) };
+    this.builtIn = { ...BUILT_IN_TYPES, ...Object.fromEntries([...this.numbers].map((n) => [n, 0])), ...(hasChars(cfg) && { Char: 0 }), ...(cfg.bytesType === 'own' && { Bytes: 0 }), ...(cfg.sets === 'builtin' && { Set: 1 }), ...(givesTasks(cfg) && { Task: 1 }) };
     this.clashes = new WeakMap(); // branches that give different types
   }
 
@@ -1534,6 +1534,7 @@ class Checker {
     for (const i of order) {
       const got = this.asValue(args[i], fill(rest[i], vars), scope) ?? this.inferAs(args[i], fill(rest[i], vars), scope);
       types[given.length + i] = this.text(got);
+      if (spec.limit === i && got?.name === 'Infinity') continue;
       this.learn(rest[i], got, vars);
       if (takes(given.length + i, got) || (key === 'remove' && types[0]?.name === 'Set')) continue;
       if (key !== 'min' && key !== 'max' && key !== 'div' && !this.fits(name, fill(rest[i], vars), got, args[i].loc ?? loc)) return null;

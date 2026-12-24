@@ -1,4 +1,4 @@
-import { applies, callsMessages, checksMessages, hasPatterns, hasProtocols, hasTraits, hasTypes, importsLibrary, describes } from './schema.js';
+import { applies, callsMessages, givesTasks, checksMessages, hasPatterns, hasProtocols, hasTraits, hasTypes, importsLibrary, describes } from './schema.js';
 import { callsRegistries, concatSign, constructStyle, declaresMessages, hasChars, hasRegistries, hasSupervisors, isServerLanguage, lambdaExample, listsTypes, recordWord, templateMark, traitWord, variantWord } from './lexer.js';
 import { BUILTINS, builtin, homesOf, inModules, libraryModules, onlyFunctions, packageOf } from './builtins.js';
 import { convertName } from './naming.js';
@@ -101,6 +101,8 @@ const RULES = [
     [(c) => c.concurrency === 'actors', 'Messages from one actor to another arrive in the order they were sent. Between different senders there is no order.'],
     [(c) => c.concurrency === 'actors', 'An actor handles one message at a time.'],
     [callsMessages, '`actors.cast(to, Message())` is `to ! Message()` and gives the address back, and `actors.call(to, Message())` is `to !? Message()`. A third argument is the time for `after` or `within`. The message is written right there, as it is no value of its own.'],
+    [givesTasks, (c) => `A task is an actor that runs one function. \`tasks.await\` crashes if the task did${c.askTimeout === 'limit' ? ', or after 5 seconds. A second argument is another limit in milliseconds' : '. A second argument is a limit in milliseconds'}.${c.errors === 'result' ? ' `tasks.result` gives a Result instead, so a crash is an `Err` that says why. After one that says that the task is not done yet, it can be asked again.' : ''} \`tasks.map\` waits as long as it takes.`],
+    [givesTasks, 'Only the actor that started a task can wait for it, and once. When that actor ends, its tasks end too. A task that crashes does not take that actor along, unless it waits with `tasks.await`.'],
     [checksMessages, 'A message is checked where it is sent: the actor has to accept it, with values of the right types. An actor whose kind is unknown can be compared and watched, but gets no messages.'],
     [(c) => checksMessages(c) && isServerLanguage(c), 'The handlers of a server are all it accepts, so no message arrives that nobody handles.'],
     [hasProtocols, 'A protocol names messages, with their values and answers. Every server that accepts them all in the same way keeps it, without saying so, and it may accept more. Its address then goes wherever one of the protocol is expected. Through that only the messages of the protocol can be sent. A registry may hold a protocol as well, and then takes every server that keeps it.'],

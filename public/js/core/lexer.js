@@ -1,4 +1,4 @@
-import { applies, checksMessages, hasPatterns, hasProtocols, hasTraits } from './schema.js';
+import { applies, checksMessages, givesTasks, hasPatterns, hasProtocols, hasTraits } from './schema.js';
 import { canonicalName } from './naming.js';
 import { Float } from './values.js';
 
@@ -196,7 +196,7 @@ export function keywordsFor(cfg) {
 export const builtinTypes = (cfg) => new Set([
   'Int', 'Float', 'String', 'Bool', 'Unit', 'Any', 'List', 'Tuple', 'Option', 'Result', 'Error', 'Future',
   'Channel', 'Pid', 'Ref', 'Address', 'Response', 'Map', 'File', 'Some', 'Ok', 'Err',
-  ...sizedTypes(cfg), ...(cfg.decimals === 'builtin' ? ['Decimal'] : []), ...(hasChars(cfg) ? ['Char'] : []), ...(cfg.bytesType === 'own' ? ['Bytes'] : []), ...(cfg.sets === 'builtin' ? ['Set'] : []),
+  ...sizedTypes(cfg), ...(cfg.decimals === 'builtin' ? ['Decimal'] : []), ...(hasChars(cfg) ? ['Char'] : []), ...(cfg.bytesType === 'own' ? ['Bytes'] : []), ...(cfg.sets === 'builtin' ? ['Set'] : []), ...(givesTasks(cfg) ? ['Task'] : []),
 ]);
 
 const DECLARES_TYPE = new Set(['struct', 'class', 'trait', 'interface', 'type', 'enum', 'alias', 'newtype', 'actor', 'server', 'supervisor', 'protocol', 'extends', 'implements', 'impl', 'defstruct', 'defclass', 'deftrait', 'definterface', 'deftype']);

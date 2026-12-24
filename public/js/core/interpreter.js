@@ -17,6 +17,7 @@ const SLICE = 2000;
 /** Programs that keep setting timers after main is done run this long, in virtual milliseconds. */
 const MAX_OVERTIME = 60_000;
 const CALL_LIMIT = 5000;
+const WORK = 'a task';
 const MAILBOX_SIZE = 16;
 const MAX_RESTARTS = 3;
 const BUILT_IN_VALUES = new Set(['Some', 'None', 'Ok', 'Err', 'Error']);
@@ -99,7 +100,7 @@ class Interpreter {
     this.precompute(body);
     const self = this;
     let overtime = null;
-    const main = this.spawn(() => self.framed(self.globals, function* () {
+    const main = this.main = this.spawn(() => self.framed(self.globals, function* () {
       yield* self.block(body, self.globals);
       if (test) {
         const pending = yield* self.scoped(test.body, self.globals);
@@ -156,6 +157,11 @@ class Interpreter {
   end(task, error, value) {
     if (task.done) return;
     if (error && !(error instanceof Signal || error instanceof PLError || error instanceof RangeError)) throw error; // a bug in this file
+    if (task.future && task.name === WORK && error) {
+      if (error instanceof LimitError || this.cfg.onCrash === 'escalate') { this.retire(task, ''); throw this.uncaught(error); }
+      error = this.uncaught(error);
+      this.print(`[${WORK} crashed: ${error.message}. Stopped]`);
+    }
     if (task.future) { this.retire(task, ''); Object.assign(task.future, { done: true, value, error }); return; }
     const failure = error && this.uncaught(error);
     this.retire(task, failure ? failure.message : 'normal');
@@ -171,6 +177,8 @@ class Interpreter {
     task.reason = reason;
     this.tasks.splice(this.tasks.indexOf(task), 1);
     this.unwind(task);
+    // Nobody is left to wait for these. After main, `programEnd` decides.
+    if (task !== this.main) for (const other of [...this.tasks]) if (other.starter === task) this.retire(other, 'shutdown');
     for (const f of this.files) if (f.owner === task && !f.closed) { f.closed = true; this.print(`[${f.path} was left open]`); }
   }
 
@@ -248,6 +256,30 @@ class Interpreter {
     const task = { k: 'task', name: name || 'a task', gen: makeGen(), ready: null, done: false, reason: '', mailbox: [], watchers: [], links: new Map(), future, depth: 0, waitLoc: null };
     this.tasks.push(task);
     return task;
+  }
+
+  /** Work for the running task, which can wait for what comes out. */
+  startWork(f, args, loc) {
+    if (this.compiling) throw new PLError('code that runs while compiling cannot start tasks', loc);
+    const rt = this;
+    const future = { k: 'future', done: false, value: undefined, error: null };
+    const task = this.spawn(function* () { return yield* rt.call(f, args, loc); }, WORK, future);
+    task.starter = this.current;
+    return { k: 'work', starter: this.current, future, taken: false };
+  }
+
+  /** What came out of a task, or why nothing did. */
+  *waitForWork(work, ms, loc) {
+    if (work?.k !== 'work') throw new PLError(`only tasks can be waited for, not ${typeName(work)}`, loc);
+    if (work.starter !== this.current || work.taken) return { error: 'only the actor that started a task can wait for it, and once' };
+    const { future } = work;
+    const limit = ms === INFINITY ? Infinity : ms === undefined ? (this.cfg.askTimeout === 'limit' ? CALL_LIMIT : Infinity) : Number(plainNumber(ms));
+    const due = future.done || limit === Infinity ? null : this.timer(limit);
+    yield* this.wait(() => future.done || due?.done, loc);
+    this.cancel(due);
+    if (!future.done) return { error: `the task is not done after ${limit} ms` };
+    work.taken = true;
+    return future.error ? { error: `${WORK} crashed: ${future.error.message}` } : { value: this.copies ? deepCopy(future.value) : future.value };
   }
 
   *wait(ready, loc) {
