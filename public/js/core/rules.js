@@ -1,5 +1,5 @@
-import { applies, asksKind, callsMessages, givesTasks, checksMessages, hasPatterns, hasProtocols, hasTraits, hasTypes, importsLibrary, describes, joinsInPatterns, packsBytes, wholeSign } from './schema.js';
-import { callsRegistries, concatSign, constructStyle, declaresMessages, hasChars, hasRegistries, hasSupervisors, isServerLanguage, lambdaExample, listsTypes, recordWord, templateMark, traitWord, variantWord } from './lexer.js';
+import { applies, asksKind, callsMessages, givesTasks, checksMessages, hasPatterns, hasProtocols, hasTraits, hasTypes, importsLibrary, describes, hasNotes, joinsInPatterns, packsBytes, readsTypes, wholeSign } from './schema.js';
+import { callsRegistries, concatSign, constructStyle, declaresMessages, hasChars, hasRegistries, hasSupervisors, isServerLanguage, lambdaExample, listsTypes, recordWord, setsNextState, templateMark, traitWord, variantWord } from './lexer.js';
 import { BUILTINS, builtin, homesOf, inModules, libraryModules, onlyFunctions, packageOf } from './builtins.js';
 import { convertName } from './naming.js';
 import { printType } from './printer.js';
@@ -105,6 +105,9 @@ const RULES = [
   ['Tasks and messages', [
     [(c) => c.concurrency === 'actors', 'Messages from one actor to another arrive in the order they were sent. Between different senders there is no order.'],
     [(c) => c.concurrency === 'actors', 'An actor handles one message at a time.'],
+    [(c) => isServerLanguage(c) && setsNextState(c), (c) => `\`next\` says what a part of the state is for the next message. Until this one is done, its name still gives the old value, also after \`next\`${c.cleanup === 'defer' ? ' and in what was put off with `defer`' : ''}.`],
+    [(c) => isServerLanguage(c) && setsNextState(c), 'The last `next` for a name counts, also in a loop. A part without one stays as it is. Leaving a handler early keeps what `next` set before, and a crash drops all of it.'],
+    [(c) => isServerLanguage(c) && setsNextState(c), '`next` only stands in a handler, and not in a function inside of it. It is no value.'],
     [callsMessages, '`actors.cast(to, Message())` is `to ! Message()` and gives the address back, and `actors.call(to, Message())` is `to !? Message()`. A third argument is the time for `after` or `within`. The message is written right there, as it is no value of its own.'],
     [givesTasks, (c) => `A task is an actor that runs one function. If it crashed, ${{ result: '`tasks.await` gives an `Err` that says why', exceptions: '`tasks.await` throws an error that says why', multi_return: '`tasks.await` returns an error that says why' }[c.errors]}, and the same goes for one that ${c.askTimeout === 'limit' ? 'takes more than 5 seconds. A second argument is another limit in milliseconds' : 'takes longer than a second argument, a limit in milliseconds'}. A task that is not done yet can be asked again. \`tasks.map\` waits as long as it takes.`],
     [givesTasks, 'Only the actor that started a task can wait for it, and once. When that actor ends, its tasks end too. A task that crashes does not take that actor along.'],
@@ -136,6 +139,20 @@ const RULES = [
     [(c) => c.testing !== 'none' && c.testPlace !== 'beside' && !(c.testPlace === 'file' && c.moduleUnit === 'directory'), 'A file with tests is a module of its own. It imports what it tests and sees only what is public.'],
     [(c) => c.testing !== 'none' && c.testPlace === 'file' && c.moduleUnit === 'directory', 'A file with tests belongs to the module it stands in, so it can use private functions.'],
     [(c) => c.testing === 'blocks' && c.testPlace !== 'beside', (c) => `A test in any other file does not compile. ${c.testPlace === 'folder' ? 'Everything in `tests` is for tests only' : 'The names of files with tests end in `_test`'}, and never becomes part of the program.`],
+  ]],
+  ['Data as text', [
+    [readsTypes, 'The type that `json.read` gives has to be known where it is called: from a type that is written there, or from what the function around it gives back. A type parameter is not enough.'],
+    [readsTypes, 'What does not fit is an `Err` and never a crash. It starts with the place, as in `tags[1]: expected a text, got 2`.'],
+    [readsTypes, 'Of two fields with the same name in the text, the last one counts.'],
+    [(c) => readsTypes(c) && c.missingField === 'option', 'A default value of a field is used where the field is missing, and has to be written out for that. `null` is None, and nothing else.'],
+    [readsTypes, (c) => `Whole numbers have to fit in their type.${c.decimals === 'builtin' ? ' A Decimal keeps every digit of the text.' : ''} The keys of a Map are texts or whole numbers.`],
+    [readsTypes, (c) => `A type with several shapes is ${c.shapeTag === 'outer' ? 'an object with one key, the name of the shape' : 'an object with the name of its shape in `type`'}. A shape without fields is only its name, as a text.`],
+    [readsTypes, 'A type with one value inside, like `UserId`, is written as that value. Functions, addresses, open files and bytes are no data: a type with one of them does not compile where it is read.'],
+    [(c) => c.decoding === 'tree', 'A tree is one type with a shape for every kind of value in JSON: null, a truth value, a whole number, a number, a text, a list and an object.'],
+    [hasNotes, (c) => `An annotation is declared like a type with fields: \`annotation Column(${c.typeSyntax === 'prefix' ? 'String name' : 'name: String'})\`. \`@Column("id")\` stands before a type, a shape or a field, and each one only once.`],
+    [hasNotes, 'Annotations are only data. They change nothing by themselves, and take values that are written out, not calculated.'],
+    [(c) => hasNotes(c) && readsTypes(c), '`@json.Name("userName")` says what a field or a shape is called in JSON. Two of them cannot have the same name there.'],
+    [(c) => hasNotes(c) && c.reflection !== 'none', (c) => `The module \`reflection\` gives the fields of a type with their names, types and annotations${c.reflection === 'build' ? ', and makes a value from a list of them. That checks everything a literal would, and gives a Result' : ''}. It cannot call a function by its name, or change a value.`],
   ]],
   ['Documentation', [
     [describes, (c) => `A description belongs to the declaration right below it. With an empty line in between it is ${c.docComments === 'attribute' ? 'an error, as is one with nothing to describe' : 'an ordinary comment'}.`],

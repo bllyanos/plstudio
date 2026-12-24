@@ -126,7 +126,7 @@ export function setStep(step) {
   if (step !== state.step) STEPS[state.step].fields.forEach((f) => fresh.delete(f.key));
   state.step = Math.min(STEPS.length - 1, Math.max(0, step));
   const { sample } = STEPS[state.step];
-  const other = sample && sample !== state.sample;
+  const other = sample && sample !== state.sample && samplesFor(state.config).some((s) => s.id === sample);
   if (other) state.sample = sample;
   emit('step', ...(other ? ['sample'] : []));
 }

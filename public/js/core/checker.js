@@ -1,5 +1,5 @@
 import { leadsTo } from './nodes.js';
-import { givesTasks, applies, checksMessages, hasTraits, hasTypes } from './schema.js';
+import { givesTasks, applies, checksMessages, hasNotes, hasTraits, hasTypes, readsTypes } from './schema.js';
 import { canonicalName, convertName } from './naming.js';
 import { PLError, foreignWordHint } from './errors.js';
 import { asFunction, builtin, byteType, characterType, onlyFunctions } from './builtins.js';
@@ -10,6 +10,7 @@ import { callsRegistries, concatOp, concatSign, constructStyle, hasChars, hasDow
 import { hiddenField } from './shapes.js';
 import { failingStep, typeToString } from './ast.js';
 import { LEADS, printPattern, printType } from './printer.js';
+import { LIBRARY_NOTES, fieldKey, isSingle, isWrittenOut, shapeKey, shapesIn, unreadable } from './formats.js';
 import { mapPattern, reachable, uncovered, versionsOf } from './patterns.js';
 
 /** Whether the last thing this does is `io.inspect`, which gives back what somebody else has already. */
@@ -53,6 +54,7 @@ function fill(t, vars) {
   if (vars.has(t.name)) { const known = vars.get(t.name); return known && (t.nullable || t.borrow) ? { ...known, nullable: t.nullable, borrow: t.borrow } : known; }
   return t.args?.length ? { ...t, args: t.args.map((a) => fill(a, vars)) } : t;
 }
+const variables = (t, out = new Set()) => { if (t) { out.add(t.name); (t.args ?? []).forEach((a) => variables(a, out)); } return out; };
 const variablesIn = (t, out = new Set()) => { if (t && /^[a-z]$/.test(t.name)) out.add(t.name); (t?.args ?? []).forEach((a) => variablesIn(a, out)); return out; };
 const inputs = (fn) => fn.params.filter((p) => p.name !== 'self');
 /** How many arguments a function takes at least and at most. */
@@ -112,6 +114,9 @@ class Checker {
     this.numbers = new Set(['Int', 'Float', ...sizedTypes(cfg), ...(cfg.decimals === 'builtin' ? ['Decimal'] : [])]);
     this.builtIn = { ...BUILT_IN_TYPES, ...Object.fromEntries([...this.numbers].map((n) => [n, 0])), ...(hasChars(cfg) && { Char: 0 }), ...(cfg.bytesType === 'own' && { Bytes: 0 }), ...(cfg.sets === 'builtin' && { Set: 1 }), ...(givesTasks(cfg) && { Task: 1 }) };
     this.clashes = new WeakMap(); // branches that give different types
+    this.annotations = new Map(hasNotes(cfg) ? Object.entries(LIBRARY_NOTES) : []);
+    this.reads = readsTypes(cfg);
+    this.toRead = new Map(); // what each `json.read` is expected to give
   }
 
   isNumber(t) { return this.numbers.has(t?.name); }
@@ -153,7 +158,8 @@ class Checker {
       if (twin) this.report(`\`${node.name}\` is defined twice${this.cfg.fnClauses === 'clauses' && counts(twin)[1] !== most ? ', and some calls would fit both' : ''}`, node.loc);
       this.counted.set(node.name, [...others, node]);
       this.functions.set(node.name, node);
-    } else if (node.type === 'ExternDecl') {
+    } else if (node.type === 'AnnotationDecl') this.annotations.set(node.name, node);
+    else if (node.type === 'ExternDecl') {
       const symbol = node.symbol ?? node.name;
       if (C_LIBRARY[symbol]) this.functions.set(node.name, node);
       else this.report(externMessage(symbol), node.loc);
@@ -353,6 +359,7 @@ class Checker {
 
   /** Infers an expression that has to fit `want`, which says what a lambda gets and what a list holds. */
   inferAs(node, want, scope) {
+    this.expecting(node, want);
     if (isLiteral(node) && want && want.name !== 'Int' && this.numbers.has(want.name)) {
       this.infer(node, scope);
       this.inRange(node, want);
@@ -381,11 +388,77 @@ class Checker {
     return this.infer(node, scope);
   }
 
+  /** Tells every `json.read` that this value comes from what it has to give. */
+  expecting(node, want) {
+    if (!this.reads || !node || !want) return;
+    const last = (body) => this.expecting(Array.isArray(body) ? body.at(-1) : body, want);
+    switch (node.type) {
+      case 'If': last(node.then); last(node.else); return;
+      case 'Match': case 'Versions': node.arms.forEach((a) => last(a.body)); return;
+      case 'Block': last(node.body); return;
+      case 'Return': this.expecting(node.value, want); return;
+      case 'Propagate': this.expecting(node.value, T('Result', want, null)); return;
+      case 'Pipe': { const failing = failingStep(node); if (failing) this.expecting(failing, want); else this.expecting(node.right.type === 'Call' ? node.right : { type: 'Call', callee: node.right }, want); return; }
+      case 'Call': if (this.isReader(node.callee) && want.name === 'Result' && want.args?.[0]) this.toRead.set(node.callee, want.args[0]); return;
+      default:
+    }
+  }
+
+  isReader(callee) { return this.reads && callee.type === 'Ident' && callee.name.includes('.') && builtin(canonicalName(callee.name), this.cfg)?.key === 'jsonread'; }
+
+  /** `json.read(text)`: the type goes along to where the program runs. */
+  reading(callee, args, scope, loc) {
+    this.args(callee.name, [{ name: 'text', ann: STRING }], args, scope, loc);
+    const type = this.toRead.get(callee);
+    if (!type) return this.report(`nothing says what to read here. Give the result a type, as in \`${this.cfg.varKeyword === 'none' ? '' : `${this.cfg.varKeyword} `}${this.cfg.typeSyntax === 'prefix' ? `${this.say(T('Result', T('User'), STRING))} user` : `user: ${this.say(T('Result', T('User'), STRING))}`} ${this.cfg.assignOp} ${callee.name}(text)\``, loc);
+    const why = this.generics.size && [...variables(type)].find((n) => this.generics.has(n)) || unreadable(type, this.types, this.numbers);
+    if (why) return this.report(`${why === this.say(type) ? why : `${why} which is in ${this.say(type)},`.replace(',,', ',')} cannot be read from data`, loc);
+    for (const decl of this.typesIn(type)) for (const f of shapesIn(decl, this.types).flatMap((s) => s.fields)) {
+      if (this.cfg.missingField === 'option' && f.default && !isWrittenOut(f.default)) this.report(`\`${f.name}\` in \`${decl.name}\` has a default value that is worked out each time, and \`read\` can only use one that is written out. An Option is None where it is missing`, loc);
+    }
+    callee.reads = type;
+    return T('Result', type, STRING);
+  }
+
+  /** Every declared type that values of a type can hold. */
+  typesIn(type, found = new Set()) {
+    for (const a of type?.args ?? []) this.typesIn(a, found);
+    const decl = this.types.get(type?.name);
+    if (!decl || found.has(decl)) return found;
+    found.add(decl);
+    for (const f of shapesIn(decl, this.types).flatMap((s) => s.fields)) this.typesIn(f.ann, found);
+    return found;
+  }
+
+  /** Everything that is noted about a type, its shapes and their fields. */
+  notesOn(node, scope) {
+    const shapes = shapesIn(node, this.types);
+    for (const x of [node, ...(node.variants ?? []), ...(node.fields ?? node.variants.flatMap((v) => (v.of ? [] : v.fields)))]) {
+      for (const [i, n] of (x.notes ?? []).entries()) {
+        const of = this.annotations.get(n.of);
+        if (x.notes.findIndex((o) => o.of === n.of) < i) this.report(`\`@${n.of}\` stands here twice`, n.loc);
+        this.args(`@${n.of}`, of.params, n.args, scope, n.loc);
+      }
+    }
+    if (!this.reads) return;
+    const apart = (list, key) => list.forEach((x, i) => {
+      const other = list.slice(0, i).find((o) => o.name !== x.name && key(o) === key(x));
+      if (other) this.report(`\`${other.name}\` and \`${x.name}\` have the same name in JSON: \`${key(x)}\``, node.loc);
+    });
+    if (node.variants) apart(shapes, shapeKey);
+    for (const s of shapes) {
+      apart(s.fields, (f) => fieldKey(f, this.cfg));
+      const tag = this.cfg.shapeTag === 'type' && !isSingle(node) && s.fields.find((f) => f.notes && fieldKey(f, this.cfg) === 'type');
+      if (tag) this.report(`\`${tag.name}\` cannot be called \`type\` in JSON: that is where the name of the shape goes`, node.loc);
+    }
+  }
+
   /** What a function without a name gives back. `return` and `?` leave this function, and not the one around it. */
   given(node, want, scope) {
     const isBlock = node.body.type === 'Block';
     const saved = this.lambda;
     const own = this.lambda = { want, returned: [], failed: [] };
+    if (isBlock && this.cfg.returnStyle === 'implicit') this.expecting(node.body, want);
     const last = isBlock ? this.block(node.body.body, scope) : this.inferAs(node.body, want, scope);
     this.lambda = saved;
     if (isBlock) this.lambdas.add(node);
@@ -523,6 +596,7 @@ class Checker {
       return inner;
     };
     const finish = (body, inner) => {
+      if (node.ret && this.cfg.returnStyle === 'implicit') this.expecting(body.at(-1), this.open(node.ret));
       const result = this.block(body, inner);
       if (node.ret && this.cfg.returnStyle === 'implicit' && !this.endsEarly(body)) node.ret.name !== 'Unit' && this.expect(this.open(node.ret), result, body.at(-1)?.loc ?? node.loc, `\`${node.name}\``);
     };
@@ -705,9 +779,10 @@ class Checker {
           if (!f.ann && this.writesTypes) this.report(`\`${f.name}\` in \`${node.name}\` needs a type`, loc);
         }
         for (const m of node.methods ?? []) this.function(m, scope, node.name);
+        this.notesOn(node, scope);
         return UNIT;
       }
-      case 'ExternDecl': return UNIT;
+      case 'AnnotationDecl': case 'ExternDecl': return UNIT;
       case 'ImplDecl':
         if (this.shares) { for (const m of node.methods) this.function({ ...m, typeParams: node.typeParams }, scope); return UNIT; }
         if (!this.types.has(node.target)) this.report(`\`${node.target}\` is not a declared type`, loc);
@@ -1275,6 +1350,7 @@ class Checker {
   }
 
   ident(node, scope) {
+    if (this.isReader(node)) return this.report(`call \`${node.name}\` where its result has a type, so that it is known what to read`, node.loc);
     const v = scope.find(node.name);
     if (v?.moved && this.moved.has(v)) this.report(movedMessage(node.name, v.moved), node.loc);
     if (v) return v.type;
@@ -1462,6 +1538,7 @@ class Checker {
       return null;
     }
     const { name } = callee;
+    if (this.isReader(callee)) return this.reading(callee, args, scope, loc);
     const local = scope.find(name);
     if (local) {
       if (local.type?.name === 'Function') return this.callValue(name, local.type, args, scope, loc);

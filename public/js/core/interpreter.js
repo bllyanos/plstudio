@@ -8,6 +8,7 @@ import { Bytes, Char, Decimal, Float, INFINITY, NONE, Sized, characters, compare
 import { C_LIBRARY } from './library.js';
 import { versionsOf } from './patterns.js';
 import { hiddenField } from './shapes.js';
+import { readJson } from './formats.js';
 
 const MAX_STEPS = 3_000_000;
 const MAX_DEPTH = 400;
@@ -838,6 +839,7 @@ class Interpreter {
       case 'Null': return this.nil === 'None' ? NONE : null;
       case 'Ident': {
         const value = this.lookup(node.name, env, loc);
+        if (node.reads) return { ...value, spec: { ...value.spec, fn: (rt, [text], at) => readJson(rt, text, node.reads, at) } };
         // A variant without fields is a value as it stands.
         return value?.k === 'type' && value.ctor && !value.fields.length ? this.construct(value, [], loc) : value;
       }
@@ -848,7 +850,7 @@ class Interpreter {
         if (!found) throw new PLError(`no version of \`${node.name}\` takes (${values.map((v) => format(v, this.nil, true)).join(', ')})`, loc);
         return yield* this.block(found.arm.body, found.inner);
       }
-      case 'TypeDecl': case 'AliasDecl': case 'TraitDecl': case 'ImplDecl': case 'ActorDecl': case 'ServerDecl': case 'SupervisorDecl': case 'ProtocolDecl': case 'RegistryDecl': case 'ExternDecl': return undefined;
+      case 'TypeDecl': case 'AliasDecl': case 'TraitDecl': case 'ImplDecl': case 'ActorDecl': case 'ServerDecl': case 'SupervisorDecl': case 'ProtocolDecl': case 'RegistryDecl': case 'ExternDecl': case 'AnnotationDecl': return undefined;
       case 'Block': return yield* this.scoped(node.body, env);
       case 'List': {
         const items = this.evened((yield* this.evalArgs(node.items, env)).map((x) => this.own(x)), loc);

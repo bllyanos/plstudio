@@ -1,6 +1,7 @@
-import { make, joinTwo, pFields, versions, pList, pJoin, pBytes, packed, unit, asText, doc, moduleDoc, importing, text, N, id, of, num, str, nil, list, tuple, call, method, onResult, field, bin, lambda, pipe, ret, iff, match, print, comment, pLit, pBind, pWild, pCtor, T, tInt, tString, tTuple, letb, letMany, param, fn, spawn, tell, handler, child, supervisor, finishProgram, leadsTo, addressIn } from './nodes.js';
+import { make, joinTwo, pFields, versions, pList, pJoin, pBytes, packed, unit, note, asText, doc, moduleDoc, importing, text, N, id, of, num, str, nil, list, tuple, call, method, onResult, field, bin, lambda, pipe, ret, iff, match, print, comment, pLit, pBind, pWild, pCtor, T, tInt, tString, tTuple, letb, letMany, param, fn, spawn, tell, handler, child, supervisor, finishProgram, leadsTo, addressIn } from './nodes.js';
 import { canUpdate, hasSupervisors, listsTypes, marksFields, methodsInside, setsNextState } from './lexer.js';
-import { hasTraits, applies, describes, checksMessages, hasPatterns, hasTypes, joinsInPatterns, packsBytes } from './schema.js';
+import { hasTraits, applies, describes, checksMessages, hasPatterns, hasTypes, hasNotes, joinsInPatterns, packsBytes, readsTypes } from './schema.js';
+import { functionName } from './naming.js';
 import { PROJECT, packageRef } from './packages.js';
 import { Bytes, characters, float } from './values.js';
 
@@ -16,6 +17,7 @@ export const SAMPLES = [
   { id: 'values', label: 'Values', file: 'values' },
   { id: 'data', label: 'Data types', file: 'data_types' },
   { id: 'bytes', label: 'Text and bytes', file: 'text_and_bytes', when: (cfg) => takesListsApart(cfg) && (joinsInPatterns(cfg) || packsBytes(cfg)) },
+  { id: 'formats', label: 'JSON', file: 'json_data', when: readsTypes },
   { id: 'pipeline', label: 'Pipeline', file: 'data_pipeline' },
   { id: 'flow', label: 'Control', file: 'control_flow' },
   { id: 'async', label: 'Tasks', file: 'health_check' },
@@ -843,7 +845,52 @@ function bytesProgram(cfg) {
 }
 const bytesOutput = (cfg) => [...(joinsInPatterns(cfg) ? ['data of ada', 'page /notes', 'no idea'] : []), ...(packsBytes(cfg) ? ['b"\\x01\\x00\\x03Ada"', 'b"Ada"', '1'] : [])];
 
-const BUILDERS = { bytes: bytesProgram, user: userProgram, fib: fibProgram, values: valuesProgram, data: dataProgram, pipeline: pipelineProgram, async: asyncProgram, crash: crashProgram, flow: flowProgram, docs: docsProgram };
+/** Reads JSON right into declared types, and says what does not fit. */
+function formatsProgram(cfg) {
+  const h = helpers(cfg);
+  const notes = hasNotes(cfg), several = cfg.dataModel === 'adt' || cfg.variants !== 'none';
+  const tUser = T('User'), tRead = T('Result', tUser, tString);
+  const named = (as) => (notes ? { notes: [note('json.Name', str(as))] } : {});
+  const role = several && { ...param('role', T('Role')), ...(cfg.fieldDefaults === 'on' && { default: id('Guest') }) };
+  const [name, tags] = [notes ? 'userName' : memberKey('name', cfg), memberKey('tags', cfg)];
+  const level = memberKey('level', cfg);
+  const member = cfg.shapeTag === 'outer' ? `{"${notes ? 'member' : 'Member'}": {"${level}": 3}}` : `{"type": "${notes ? 'member' : 'Member'}", "${level}": 3}`;
+  const texts = [
+    `{"${name}": "Ada", "${tags}": ["math", "code"]${several ? `, "${memberKey('role', cfg)}": ${member}` : ''}}`,
+    `{"${name}": "Linus", "${tags}": [1]}`,
+    '{"nobody": true}',
+  ];
+  const show = cfg.matching === 'if_only'
+    ? [iff(method(id('found'), 'isOk'), [print(call('jsonWrite', onResult(method(id('found'), 'unwrap'))))], [print(method(id('found'), 'unwrapErr'))])]
+    : [match(id('found'), [pCtor('Ok', pBind('user')), print(call('jsonWrite', id('user')))], [pCtor('Err', pBind('why')), print(id('why'))])];
+  return [
+    notes && doc('An annotation of this program. Whoever looks at the type finds it there'),
+    notes && N('AnnotationDecl', { name: 'Table', vis: 'plain', params: [param('name', tString)] }),
+    several && N('TypeDecl', { kind: 'adt', name: 'Role', vis: 'pub', variants: [{ name: 'Guest', fields: [] }, { name: 'Member', fields: [param('level', tInt)], ...named('member') }] }),
+    doc('The type says what the text has to look like'),
+    h.record('User', [{ ...param('name', tString), ...named('userName') }, param('tags', T('List', tString)), role].filter(Boolean), notes ? { notes: [note('Table', str('users'))] } : {}),
+    fn('readUser', [param('text', tString)], tRead, [call('jsonRead', id('text'))]),
+    fn('show', [param('found', tRead)], null, show),
+    ...h.entry(texts.map((x) => call('show', call('readUser', str(x))))),
+  ].filter(Boolean);
+}
+/** What a field of a sample is called in JSON, without a note. */
+function memberKey(name, cfg) {
+  const own = cfg.fieldPrivacy === 'each' ? functionName(name, 'pub', cfg) : name;
+  return cfg.fieldSpelling === 'same' ? own : name;
+}
+function formatsOutput(cfg) {
+  const notes = hasNotes(cfg), several = cfg.dataModel === 'adt' || cfg.variants !== 'none';
+  const key = (name) => memberKey(name, cfg), name = notes ? 'userName' : key('name');
+  const level = `"${key('level')}":3`, member = notes ? 'member' : 'Member';
+  const role = !several ? '' : `,"${key('role')}":${cfg.shapeTag === 'outer' ? `{"${member}":{${level}}}` : `{"type":"${member}",${level}}`}`;
+  return [
+    `{"${name}":"Ada","${key('tags')}":["math","code"]${role}}`, `${key('tags')}[0]: expected a text, got 1`,
+    cfg.extraField === 'error' ? '`nobody` is no field of User' : `\`${name}\` is missing`,
+  ];
+}
+
+const BUILDERS = { formats: formatsProgram, bytes: bytesProgram, user: userProgram, fib: fibProgram, values: valuesProgram, data: dataProgram, pipeline: pipelineProgram, async: asyncProgram, crash: crashProgram, flow: flowProgram, docs: docsProgram };
 
 /** What each sample prints. The ones about values and crashes depend on the design. */
 const EXPECTED_OUTPUT = {
@@ -855,7 +902,7 @@ const EXPECTED_OUTPUT = {
   project: ['Hello, Ada!', 'Hello, Linus!', 'Hello, stranger!', 'Done!'],
 };
 const recursionOutput = (cfg) => ['fibonacci(10) = 55', ...(takesListsApart(cfg) ? ['largest = 9'] : [])];
-export const expectedOutput = (sampleId, cfg) => EXPECTED_OUTPUT[sampleId] ?? (sampleId === 'fib' ? recursionOutput(cfg) : null) ?? { bytes: bytesOutput, values: valuesOutput, data: dataOutput, crash: crashOutput }[sampleId](cfg);
+export const expectedOutput = (sampleId, cfg) => EXPECTED_OUTPUT[sampleId] ?? (sampleId === 'fib' ? recursionOutput(cfg) : null) ?? { formats: formatsOutput, bytes: bytesOutput, values: valuesOutput, data: dataOutput, crash: crashOutput }[sampleId](cfg);
 
 /** The complete tree for one single-file sample. */
 export const buildProgram = (sampleId, cfg) => finishProgram(BUILDERS[sampleOf(sampleId).id](cfg), cfg);

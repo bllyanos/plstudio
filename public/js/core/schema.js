@@ -27,6 +27,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   manifest: 'toml', registry: 'central', depStore: 'project', versioning: 'newest', lockfile: 'lock',
   toolchain: 'single', testing: 'blocks', testPlace: 'beside', formatter: 'canonical', editor: 'lsp',
   docComments: 'lines', docModule: 'top', docFormat: 'markdown', docParams: 'prose', docExamples: 'shown', docMissing: 'allow', docOutput: 'site',
+  decoding: 'tree', missingField: 'option', extraField: 'ignore', fieldSpelling: 'same', shapeTag: 'type', annotations: 'none', reflection: 'none',
   stdlib: 'large', stdlibNames: 'global', stdlibImport: 'always', libraryCalls: 'value', ffi: 'extern', metaprogramming: 'none', evolution: 'edition',
 });
 
@@ -46,6 +47,12 @@ const canImportLibrary = (c) => c.stdlibNames === 'modules' && c.importStyle ===
 /** A file has to import the modules of the library that it uses. */
 /** Whether tools can tell a description from any other comment. */
 export const describes = (c) => c.docComments !== 'none';
+const canRead = (c) => hasTypes(c) && c.typing === 'static' && c.inference !== 'full' && c.generics !== 'none' && c.returnArrow !== 'none' && c.stdlibNames === 'modules' && c.blocks !== 'sexpr' && c.errors === 'result' && c.nullSafety === 'option';
+/** `json.read` makes a value of a declared type, and says what does not fit. */
+export const readsTypes = (c) => canRead(c) && c.decoding === 'types';
+const canNote = (c) => hasTypes(c) && c.blocks !== 'sexpr';
+/** `@json.Name("userName")` stands before a type, a shape or a field. */
+export const hasNotes = (c) => canNote(c) && c.annotations === 'typed';
 export const importsLibrary = (c) => canImportLibrary(c) && c.stdlibImport === 'import';
 const canCallMessages = (c) => isServer(c) && c.messageSyntax === 'operator' && c.stdlibNames === 'modules' && c.blocks !== 'sexpr';
 /** Messages can also be sent with `actors.cast` and `actors.call`, which take the address first. */
@@ -1083,6 +1090,57 @@ export const STEPS = [
     ],
   },
   {
+    id: 'formats', short: 'Formats', title: 'Data as Text & Annotations', sample: 'formats',
+    desc: 'How JSON and the like become values of a program, and what a program can note about its own types.',
+    fields: [
+      {
+        key: 'decoding', label: 'Reading JSON', options: [
+          opt('types', 'Right into a declared type', 'The type says what is expected, and the error says where something does not fit. serde in Rust, encoding/json in Go, Codable in Swift.'),
+          opt('tree', 'Into a tree of values', 'Objects, lists and texts, which a program looks through itself. Elixir, Python, JavaScript.'),
+          opt('none', 'With a package', 'The language knows nothing about formats. Lua, C.'),
+        ],
+      },
+      {
+        key: 'missingField', label: 'A field that is missing in the text', under: ['decoding', 'types'], when: readsTypes, options: [
+          opt('option', 'Is its default value, or None', 'Old data stays readable when a type gets another field. Without a default or an Option it is an error. serde, Codable.'),
+          opt('error', 'Is always an error', 'Whoever writes the data has to write everything, null as well.'),
+        ],
+      },
+      {
+        key: 'extraField', label: 'A field that the type does not have', under: ['decoding', 'types'], when: readsTypes, options: [
+          opt('ignore', 'Is left out', 'The other side can add fields without breaking anybody. serde, Go, Swift.'),
+          opt('error', 'Is an error', 'Finds a name that is spelled wrong, and breaks with every new field. Dhall, Jackson.'),
+        ],
+      },
+      {
+        key: 'fieldSpelling', label: 'What fields are called there', under: ['decoding', 'types'], when: readsTypes, options: [
+          opt('same', 'Like in the program', 'Searching for a name finds it everywhere. serde, Jackson.'),
+          opt('camel', 'In camelCase', 'What most services on the web use, whatever the language does itself.'),
+          opt('snake', 'In snake_case', 'What databases and many services use.'),
+        ],
+      },
+      {
+        key: 'shapeTag', label: 'A type with several shapes', under: ['decoding', 'types'], when: readsTypes, options: [
+          opt('type', 'A field says which one', '{"type": "Card", "number": 4}. Easy to read for other languages, but no field can be called type. TypeScript, OpenAPI.'),
+          opt('outer', 'Its name stands around it', '{"Card": {"number": 4}}. Works for any field, and is one level deeper. serde by default.'),
+        ],
+      },
+      {
+        key: 'annotations', label: 'Notes about types and fields', when: canNote, options: [
+          opt('typed', 'Declared annotations', '@json.Name("userName") before a field. An annotation is declared with its parameters, so a mistake in one does not compile. Java, C#, Kotlin.'),
+          opt('none', 'Not possible', 'Another name in JSON needs a type of its own, and a function that converts. Gleam, Elm.'),
+        ],
+      },
+      {
+        key: 'reflection', label: 'Looking at types while running', under: ['annotations', 'typed'], when: hasNotes, options: [
+          opt('build', 'Reading them and making values', 'Libraries can fill any type themselves, like json does. Only data: nothing is called by its name, and no value changes. Go, Java, C#.'),
+          opt('read', 'Only reading them', 'Libraries see fields, types and annotations, for tables and forms.'),
+          opt('none', 'Not possible', 'Annotations are for the compiler and its own library. Rust, Haskell.'),
+        ],
+      },
+    ],
+  },
+  {
     id: 'library', short: 'Library', title: 'Standard Library & Evolution', sample: 'async',
     desc: 'What comes with the language, what it can reach outside, and how it may change later.',
     fields: [
@@ -1166,7 +1224,8 @@ export const meaningOf = (key, cfg) => (key === 'sharing' && cfg.mutability === 
   : fieldOf(key).options.find((o) => o.value === cfg[key])?.desc ?? '');
 
 /** Something worth knowing about a setting that does have an effect. */
-export const remarkOn = (key, cfg) => (key === 'sharing' && cfg.mutability === 'pure_immutable' ? 'Nothing ever changes here, so programs cannot tell the difference. This decides how the runtime manages memory.' : null);
+export const remarkOn = (key, cfg) => (key === 'annotations' && hasNotes(cfg) && cfg.reflection !== 'none' ? 'Looking at types while running is only written down for now: the simulator has no module for it yet.' : key === 'decoding' && cfg.decoding === 'types' && !readsTypes(cfg)
+  ? 'The simulator shows this where types are checked before a program runs, the library has modules, errors are a Result, and what may be missing is an Option.' : key === 'sharing' && cfg.mutability === 'pure_immutable' ? 'Nothing ever changes here, so programs cannot tell the difference. This decides how the runtime manages memory.' : null);
 
 /** Accepts anything, returns a complete valid config. Unknown keys and values are dropped. */
 export function normalizeConfig(raw) {

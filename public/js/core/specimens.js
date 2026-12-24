@@ -1,6 +1,7 @@
 import { build, finishProgram, importing } from './nodes.js';
 import { helpers } from './programs.js';
 import { printProgram } from './printer.js';
+import { convertName } from './naming.js';
 import { applies, fieldOf, hasPatterns } from './schema.js';
 import { hasSupervisors, marksFields, newWord, nullLiteral, setsNextState } from './lexer.js';
 import { Bytes, Char } from './values.js';
@@ -11,7 +12,7 @@ import { EDITION, LANGUAGE_VERSION, PROJECT, commands, formatFile, lockFile, pac
  * Short programs that show what one option does to the source. They go through the
  * same printer as the samples, so an option previews in the language as designed so far.
  */
-const { N, T, make, joinTwo, pFields, id, num, str, nil, list, lambda, call, method, bin, pipe, iff, print, comment, letb, letMany, param, fn, versions, pBind, pLit, pWild, pWhole, pJoin, pBytes, unit, pList, leadsTo, addressIn, spawn, tell, handler, child, supervisor, ret, doc, moduleDoc, text } = build;
+const { N, T, make, joinTwo, pFields, id, num, str, nil, list, lambda, call, method, bin, pipe, iff, print, comment, letb, letMany, param, fn, versions, pBind, pLit, pWild, pWhole, pJoin, pBytes, unit, note, pList, leadsTo, addressIn, spawn, tell, handler, child, supervisor, ret, doc, moduleDoc, text } = build;
 const Int = T('Int'), Str = T('String');
 const twice = (body) => fn('double', [param('n', Int)], Int, body);
 /** Shown with a block over several lines, whatever the short form is. */
@@ -240,6 +241,17 @@ const SPECIMENS = {
   docExamples: (c) => plain(described(c, 'The size', { example: [call('area', num(3)), num(6)] })),
   docMissing: (c) => plain({ allow: '', warn: 'warning: `area` has no description', error: 'error: `area` has no description' }[c.docMissing]),
   docOutput: (c) => plain({ site: 'docs/index.html', markdown: 'docs/shapes.md', editor: '' }[c.docOutput]),
+
+  decoding: (c) => plain({ types: '{"name": "Ada"}\nOk(User(name: "Ada"))', tree: '{"name": "Ada"}\nOk(Object({"name": Text("Ada")}))', none: '' }[c.decoding]),
+  missingField: (c) => plain(`{"name": "Ada"}\n${c.missingField === 'option' ? 'Ok(User(name: "Ada", email: None))' : 'Err("`email` is missing")'}`),
+  extraField: (c) => plain(`{"name": "Ada", "age": 36}\n${c.extraField === 'ignore' ? 'Ok(User(name: "Ada"))' : 'Err("`age` is no field of User")'}`),
+  fieldSpelling: (c) => plain(`{"${{ same: convertName('lastSeen', c.naming), camel: 'lastSeen', snake: 'last_seen' }[c.fieldSpelling]}": 3}`),
+  shapeTag: (c) => plain(c.shapeTag === 'outer' ? '{"Circle": {"r": 2}}' : '{"type": "Circle", "r": 2}'),
+  annotations: (c, h) => [
+    c.annotations === 'typed' && N('AnnotationDecl', { name: 'Column', vis: 'plain', params: [param('name', Str)] }),
+    h.record('User', [{ ...param('name', Str), ...(c.annotations === 'typed' && { notes: [note('Column', str('user_name'))] }) }], { vis: 'plain' }),
+  ],
+  reflection: (c) => plain({ build: 'reflection.fields(User)\nreflection.build(User, values)', read: 'reflection.fields(User)', none: '' }[c.reflection]),
 
   stdlib: (c, h) => { const { imports, use } = h.library('http', 'httpGet'); return [...imports, letb('page', use('httpGet', str('/news')))]; },
   ffi: (c) => (c.ffi === 'none' ? plain('') : [N('ExternDecl', { name: 'strlen', vis: 'plain', params: [param('text', Str)], ret: Int }), letb('n', call('strlen', str('tea')))]),

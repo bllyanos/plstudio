@@ -35,6 +35,8 @@ export const printNumber = (value) => (value?.k === 'float' ? (Number.isInteger(
 /** Text in quotes. Where text can hold values, their opening sign needs a backslash. */
 export function printText(value, cfg) {
   const mark = templateMark(cfg);
+  // Text with quotes in it is easier to read between three of them.
+  if (/^[^"\\\n][^\\\n]*"[^\\\n]*"[^\\\n]*[^"\\\n]$/.test(value) && !value.includes('"""') && !(mark && value.includes(mark))) return `"""${value}"""`;
   const quoted = JSON.stringify(value);
   return mark ? quoted.replaceAll(mark, `\\${mark}`) : quoted;
 }
@@ -161,7 +163,7 @@ class Printer {
   /** `tail` marks the value-producing last expression, which takes no terminator. */
   statement(node, tail) {
     const text = this.bare(node, tail);
-    if (!this.semi || BLOCK_STATEMENTS.has(node.type) || /(?<!Registry|Extern|Alias)Decl$|^(Fn|Test)$/.test(node.type)) return text;
+    if (!this.semi || BLOCK_STATEMENTS.has(node.type) || /(?<!Registry|Extern|Alias|Annotation)Decl$|^(Fn|Test)$/.test(node.type)) return text;
     if (tail && !['Let', 'Assign', 'Return', 'Throw', 'Break', 'Continue', 'Tell', 'Next', 'Reply', 'Monitor', 'Link', 'Stop', 'Defer'].includes(node.type)) return text;
     const endsInLayout = this.cfg.blocks === 'indent' && ['Return', 'Reply', 'Let'].includes(node.type) && ((node.value?.type === 'Lambda' && node.value.body.type === 'Block') || node.value?.type === 'Match' || (node.value?.type === 'If' && this.cfg.conditional === 'if_expr'));
     return endsInLayout ? text : `${text};`;
@@ -179,6 +181,7 @@ class Printer {
       case 'Import': return this.import(node);
       case 'Test': return this.block(`test ${JSON.stringify(node.name)}`, this.statements(node.body, false));
       case 'TypeDecl': return this.typeDecl(node);
+      case 'AnnotationDecl': return `${this.modified(node.vis, `annotation ${node.name}`)}${node.params.length ? `(${node.params.map((p) => this.param(p)).join(', ')})` : ''}`;
       case 'AliasDecl': return `${this.modified(node.vis, `alias ${node.name}${this.typeParams(node.typeParams)}`)} = ${this.type(node.to)}`;
       case 'TraitDecl': return this.block(this.modified(node.vis, `${traitWord(this.cfg)} ${node.name}`), node.methods.map((m) => this.signature(m, false) + (this.semi ? ';' : '')).join('\n'));
       case 'ImplDecl': return this.block(`impl ${node.trait ? `${node.trait} for ` : ''}${node.target}${node.typeParams ? this.typeParams(node.typeParams) : ''}`, node.methods.map((m) => this.fn(m)).join('\n\n'));
@@ -309,23 +312,33 @@ class Printer {
     return line.includes('\n') || line.length > WIDTH ? block() : line;
   }
 
-  typeDecl(d) {
+  /** What is noted about a type, a shape or a field. */
+  notes(x, after) {
+    return (x.notes ?? []).map((n) => {
+      if (n.module) this.used.add(n.module);
+      return `@${n.module ? `${n.module}.` : ''}${n.name}${n.args.length ? `(${n.args.map((a) => this.expr(a)).join(', ')})` : ''}${after}`;
+    }).join('');
+  }
+
+  typeDecl(d) { return this.notes(d, '\n') + this.withoutNotes(d); }
+
+  withoutNotes(d) {
     const { cfg } = this;
     const semi = this.semi ? ';' : '';
     const word = d.kind === 'adt' ? (d.distinct ? 'newtype' : variantWord(cfg)) : recordWord(cfg);
     const head = this.modified(d.vis, `${d.opaque ? 'opaque ' : ''}${d.open ? 'open ' : ''}${word} ${d.name}${this.typeParams(d.typeParams)}`);
     if (d.distinct) return `${head} = ${this.type(d.variants[0].fields[0].ann)}${semi}`;
-    const inside = (v) => (v.fields.length ? `(${v.fields.map((f) => this.field(f)).join(', ')})` : '');
+    const inside = (v) => (v.fields.length ? `(${v.fields.map((f) => this.notes(f, ' ') + this.field(f)).join(', ')})` : '');
     if (d.kind === 'adt') {
       const [only] = d.variants;
       if (cfg.dataModel === 'adt' && cfg.productForm === 'short' && d.variants.length === 1 && only.name === d.name) return `${head}${inside(only) || '()'}${semi}`;
-      if (word === 'enum') return this.block(head, d.variants.map((v) => `${v.name}${inside(v)}${this.semi ? ',' : ''}`).join('\n'));
-      const variants = d.variants.map((v) => `| ${v.name}${inside(v)}`);
+      if (word === 'enum') return this.block(head, d.variants.map((v) => `${this.notes(v, ' ')}${v.name}${inside(v)}${this.semi ? ',' : ''}`).join('\n'));
+      const variants = d.variants.map((v) => `| ${this.notes(v, ' ')}${v.name}${inside(v)}`);
       const line = `${head} = ${variants.join(' ').slice(2)}${semi}`;
       return d.variants.every((v) => !v.fields.length) && line.length <= WIDTH ? line : `${head} =\n${variants.map((v) => this.unit + v).join('\n')}${semi}`;
     }
     const end = this.semi ? (d.kind === 'class' ? ';' : ',') : '';
-    const fields = d.fields.map((f) => this.field(f) + end).join('\n');
+    const fields = d.fields.map((f) => this.notes(f, '\n') + this.field(f) + end).join('\n');
     const methods = (d.methods ?? []).map((m) => this.fn(m));
     return this.block(`${head}${d.parent ? ` extends ${d.parent}` : ''}${d.traits?.length ? ` implements ${d.traits.join(', ')}` : ''}`, [fields, ...methods].filter(Boolean).join('\n\n'));
   }

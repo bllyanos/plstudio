@@ -1,11 +1,12 @@
 import { joinVersions, namedOnce, patternNames } from './patterns.js';
-import { applies, callsMessages, checksMessages, hasPatterns, hasTraits, hasTypes, joinsInPatterns, packsBytes, wholeSign } from './schema.js';
+import { applies, callsMessages, checksMessages, hasNotes, hasPatterns, hasTraits, hasTypes, joinsInPatterns, packsBytes, wholeSign } from './schema.js';
 import { armSeparator, bytesValue, canUpdate, concatSign, constructStyle, elseIfWord, errorWords, hasDownHandler, hasMacros, hasRegistries, hasSupervisors, isChar, isTrivia, lambdaExample, marksFields, methodsInside, mutableKeyword, newWord, nullLiteral, numberValue, recordWord, setsNextState, stringValue, supervisorWords, templateParts, tokenize, traitWord, usesArrows, variantWord } from './lexer.js';
 import { PLError, foreignWordHint } from './errors.js';
 import { canonicalName, convertName } from './naming.js';
 import { parseSexpr } from './parser-sexpr.js';
 import { expandMacros } from './macros.js';
 import { Bytes, Char, Float, characters, isWhole } from './values.js';
+import { isWrittenOut } from './formats.js';
 
 /** Source text to syntax tree, for whatever language the config describes. Throws PLError. */
 export function parse(code, cfg, tokens = tokenize(code, cfg)) {
@@ -132,7 +133,7 @@ export function checkedField(field, cfg, fail) {
   if (vis && !(cfg.fieldPrivacy === 'each' && ['pub_keyword', 'access_modifiers'].includes(cfg.visibility))) fail(cfg.fieldPrivacy === 'each' ? `the name of a field says who can see it in ${cfg.name}` : `fields in ${cfg.name} have no visibility of their own${cfg.fieldPrivacy === 'type' ? `. An \`opaque\` type hides them all` : ''}`);
   if (mutable && !marksFields(cfg)) fail(`in ${cfg.name} the variable decides whether fields can change, and not the field`);
   if (value && cfg.fieldDefaults !== 'on') fail(`fields in ${cfg.name} have no default values`);
-  return { name: field.name, ann: field.ann, ...(vis && { vis }), ...(mutable && { mutable }), ...(value && { default: value }) };
+  return { name: field.name, ann: field.ann, ...(vis && { vis }), ...(mutable && { mutable }), ...(value && { default: value }), ...(field.notes && { notes: field.notes }) };
 }
 
 /** Whether a pattern asks for its fields by name. `parts` are `{ name, pattern }` with a name where one is written. */
@@ -166,7 +167,7 @@ class Parser {
     this.style = constructStyle(cfg);
     this.sign = concatSign(cfg);
     this.levels = BINARY.map((level) => (this.sign !== '+' && level[0] === '+' ? [...level, this.sign] : level));
-    this.records = [recordWord(cfg), variantWord(cfg), traitWord(cfg), 'impl', 'alias', 'newtype', 'actor', 'server', 'supervisor', 'protocol'].filter(Boolean);
+    this.records = [recordWord(cfg), variantWord(cfg), traitWord(cfg), 'impl', 'alias', 'newtype', 'actor', 'server', 'supervisor', 'protocol', hasNotes(cfg) && 'annotation'].filter(Boolean);
   }
 
   // ---- token access
@@ -333,10 +334,17 @@ class Parser {
     if (this.isFunctionStart()) return this.fn();
     const label = this.label();
     if (label) return label;
+    if (this.at('@')) {
+      const notes = this.notes();
+      const node = this.declaration();
+      if (node.type !== 'TypeDecl') this.fail('an annotation stands before a type, a shape or a field', t);
+      node.notes = notes;
+      return node;
+    }
     if (t.type === 'keyword') {
       switch (t.value) {
         case 'pub': case 'public': case 'private': case 'async': case 'extern': case 'macro': return this.declaration();
-        case 'struct': case 'class': case 'trait': case 'interface': case 'impl': case 'type': case 'enum': case 'alias': case 'newtype': case 'opaque': case 'open': case 'actor': case 'server': case 'supervisor': case 'protocol': return this.declaration();
+        case 'struct': case 'class': case 'trait': case 'interface': case 'impl': case 'type': case 'enum': case 'alias': case 'newtype': case 'opaque': case 'open': case 'actor': case 'server': case 'supervisor': case 'protocol': case 'annotation': return this.declaration();
         case 'return': {
           this.next();
           if (this.tok.type === 'NEWLINE' || this.at(';') || this.atBlockEnd()) return this.node('Return', t, { value: null });
@@ -924,7 +932,13 @@ class Parser {
     if (isAsync || !this.records.includes(kw)) this.fail(`expected a declaration, found ${this.describe(this.tok)}`);
     this.next();
     const name = this.nameToken('a name').value;
-    const generic = ['actor', 'server', 'supervisor', 'protocol', 'trait', 'interface'].includes(kw) ? {} : this.typeParams();
+    const generic = ['actor', 'server', 'supervisor', 'protocol', 'trait', 'interface', 'annotation'].includes(kw) ? {} : this.typeParams();
+    if (kw === 'annotation') {
+      const params = this.at('(') ? this.params() : [];
+      const open = params.find((p) => !p.ann);
+      if (open) this.fail(`\`${open.name}\` in \`@${name}\` needs a type`, t);
+      return this.unclosed = this.node('AnnotationDecl', t, { name, vis, params });
+    }
     if (kw === 'alias' || kw === 'newtype') {
       this.expect('=', 'after the new name');
       const to = this.typeExpr();
@@ -973,13 +987,38 @@ class Parser {
     return (name) => (word ? `${word} ${name}` : `type ${name}(...)`);
   }
 
+  /** `@json.Name("userName")`, any number of them, each maybe on a line of its own. */
+  notes() {
+    const notes = [];
+    while (this.at('@')) {
+      const at = this.next();
+      let { value: name } = this.nameToken('the name of an annotation'), module = null;
+      if (this.eat('.')) { module = name; name = this.nameToken('the name of an annotation').value; }
+      const args = [];
+      if (this.eat('(')) {
+        while (!this.at(')')) {
+          const start = this.tok;
+          const value = this.withStructs(true, () => this.expression());
+          if (!isWrittenOut(value)) this.fail(`\`@${name}\` takes values that are written out here, and nothing that has to be worked out`, start);
+          args.push(value);
+          if (!this.eat(',')) break;
+        }
+        this.expect(')', 'to close the annotation');
+      }
+      notes.push({ module, name, args, loc: { line: at.line, col: at.col } });
+      this.skipNewlines();
+    }
+    return notes;
+  }
+
   /** `pub mut x: Int = 0`, with the parts this language has. */
   field(what) {
+    const notes = this.notes();
     const at = this.tok;
     let vis = null;
     if (this.tok.type === 'keyword' && this.at('pub', 'public', 'private')) vis = this.next().value === 'private' ? 'priv' : 'pub';
     const mutable = Boolean(this.mut && this.eatWord(this.mut));
-    const field = { ...this.annotated(what), vis, mutable };
+    const field = { ...this.annotated(what), vis, mutable, ...(notes.length && { notes }) };
     if (this.at('=', ':=', '<-')) {
       this.expect(this.cfg.assignOp, 'before the default value');
       field.default = this.withStructs(true, () => this.expression());
@@ -1002,8 +1041,9 @@ class Parser {
     const opener = this.open();
     this.skipNewlines();
     while (!this.atBlockEnd()) {
+      const notes = this.notes();
       const name = this.nameToken('the name of a shape').value;
-      variants.push({ name, fields: this.at('(') ? this.fieldList() : [] });
+      variants.push({ name, fields: this.at('(') ? this.fieldList() : [], ...(notes.length && { notes }) });
       if (!(this.eat(',') || this.eat(';') || this.tok.type === 'NEWLINE' || this.atBlockEnd())) this.fail(`unexpected ${this.describe(this.tok)}`);
       this.skipNewlines();
     }
@@ -1136,8 +1176,9 @@ class Parser {
     this.eat('|');
     const variants = [];
     do {
+      const notes = this.notes();
       const { value: name } = this.nameToken('a variant name');
-      variants.push({ name, fields: this.at('(') ? this.fieldList() : [] });
+      variants.push({ name, fields: this.at('(') ? this.fieldList() : [], ...(notes.length && { notes }) });
     } while (this.eat('|'));
     return variants;
   }

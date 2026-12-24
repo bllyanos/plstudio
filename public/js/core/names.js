@@ -99,7 +99,7 @@ export function unusedNames(program, cfg) {
         for (const f of node.fields ?? node.variants?.flatMap((v) => v.fields) ?? []) walk(f.default, block);
         for (const m of node.methods ?? []) method(m, block);
         return;
-      case 'AliasDecl': case 'TraitDecl': case 'ProtocolDecl': case 'RegistryDecl': case 'ExternDecl': return;
+      case 'AliasDecl': case 'TraitDecl': case 'ProtocolDecl': case 'RegistryDecl': case 'ExternDecl': case 'AnnotationDecl': return;
       default:
         for (const [key, value] of Object.entries(node)) {
           if (key === 'loc' || key === 'ann' || key === 'pattern') continue;

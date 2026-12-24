@@ -2,9 +2,10 @@ import { callsRegistries, constructStyle, hasChars, sizedTypes } from './lexer.j
 import { leadsTo } from './nodes.js';
 import { PLError } from './errors.js';
 import { canonicalName } from './naming.js';
-import { applies } from './schema.js';
+import { applies, readsTypes } from './schema.js';
 import { Bytes, Char, Decimal, Float, INFINITY, characters, dict, equal, errorValue, float, format, inspect, isInt, isNumeric, isWhole, keyOf, parseDecimal, plainNumber, setOf, struct, toDecimal, tuple, typeName, variant } from './values.js';
 import { FILES } from './library.js';
+import { writeJson } from './formats.js';
 
 /**
  * The standard library every generated language shares. Keys are canonical names
@@ -224,6 +225,10 @@ export const BUILTINS = {
     fn: (rt, [v, error], loc) => { need(rt.cfg.nullSafety !== 'option' || isVariant(v, 'Some') || isVariant(v, 'None'), `okOr works on an Option, not ${typeName(v)}`, loc); return v === null || isVariant(v, 'None') ? variant('Err', error) : variant('Ok', isVariant(v, 'Some') ? v.args[0] : v); },
   },
 
+  // ---- data as text
+  jsonread: { group: 'JSON', name: 'jsonRead', about: 'Reads JSON right into the type that is expected here. The error says where something does not fit', min: 1, max: 1, only: ['decoding', 'types'], t: [[STRING], T('Result', A, STRING)], fn: (rt, args, loc) => { throw new PLError('nothing says what to read here', loc); } },
+  jsonwrite: { group: 'JSON', name: 'jsonWrite', about: 'Any value as text in JSON, on one line', min: 1, max: 1, only: ['decoding', 'types'], t: [[A], STRING], fn: (rt, [v], loc) => writeJson(rt, v, loc) },
+
   // ---- tasks
   sleep: { group: 'Tasks', name: 'sleep', about: 'Waits this many milliseconds, or forever with infinity', min: 1, max: 1, t: [[INT], UNIT], from: () => ['Infinity'], waits: true, fn: function* (rt, [ms], loc) {
     const until = rt.timer(ms === INFINITY ? Infinity : Number(plainNumber(numArg(ms, 'sleep', loc))));
@@ -349,6 +354,7 @@ const MODULES = {
   results: { isOk: 'isok', isErr: 'iserr', unwrap: only('unwrap', 'a Result', isResult, [T('Result', A, B)], A), unwrapOr: only('unwrapor', 'a Result', isResult, [T('Result', A, B), A], A), unwrapErr: 'unwraperr', mapErr: 'maperr' },
   files: { read: 'readfile', readBytes: 'readfilebytes', lines: 'readlines', open: 'open', readAll: 'readall', readLine: 'readline', writeLine: 'writeline', close: 'close' },
   http: { get: 'httpget' },
+  json: { read: 'jsonread', write: 'jsonwrite' },
   time: { sleep: 'sleep', infinity: 'infinity' },
   actors: { cast: 'cast', call: 'call', alive: 'alive', as: 'addressas', registered: 'registered' },
   tasks: { async: 'taskasync', await: 'taskawait', map: 'taskmap' },
@@ -389,6 +395,7 @@ function inModule(full, cfg) {
   if (!inModules(cfg)) return null;
   const [module, name] = full.split('.');
   if (!Object.hasOwn(MODULES, module)) return null;
+  if (module === 'json' && !readsTypes(cfg)) return null;
   if ((module === 'sets' && cfg.sets !== 'builtin') || (module === 'bytes' && cfg.bytesType !== 'own')) return null;
   if ((module === 'options' && name !== 'okor' && cfg.nullSafety !== 'option') || (module === 'results' && cfg.errors !== 'result')) return null;
   const own = Object.keys(MODULES[module]).find((n) => n.toLowerCase() === name);
@@ -430,7 +437,7 @@ export function asFunction(name, type, cfg) {
 export function builtin(canonical, cfg) {
   if (canonical.includes('.')) return inModule(canonical, cfg);
   const b = Object.hasOwn(BUILTINS, canonical) ? BUILTINS[canonical] : null;
-  if (!b) return null;
+  if (!b || (b.only?.[0] === 'decoding' && !readsTypes(cfg))) return null;
   return !b.only || (cfg[b.only[0]] === b.only[1] && applies(b.only[0], cfg)) ? settle(b, cfg) : null;
 }
 

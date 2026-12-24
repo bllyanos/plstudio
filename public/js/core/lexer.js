@@ -1,4 +1,4 @@
-import { applies, checksMessages, givesTasks, hasPatterns, hasProtocols, hasTraits, wholeSign } from './schema.js';
+import { applies, checksMessages, givesTasks, hasNotes, hasPatterns, hasProtocols, hasTraits, wholeSign } from './schema.js';
 import { canonicalName } from './naming.js';
 import { Float } from './values.js';
 
@@ -200,7 +200,7 @@ export const builtinTypes = (cfg) => new Set([
   ...sizedTypes(cfg), ...(cfg.decimals === 'builtin' ? ['Decimal'] : []), ...(hasChars(cfg) ? ['Char'] : []), ...(cfg.bytesType === 'own' ? ['Bytes'] : []), ...(cfg.sets === 'builtin' ? ['Set'] : []), ...(givesTasks(cfg) ? ['Task'] : []),
 ]);
 
-const DECLARES_TYPE = new Set(['struct', 'class', 'trait', 'interface', 'type', 'enum', 'alias', 'newtype', 'actor', 'server', 'supervisor', 'protocol', 'extends', 'implements', 'impl', 'defstruct', 'defclass', 'deftrait', 'definterface', 'deftype']);
+const DECLARES_TYPE = new Set(['struct', 'class', 'trait', 'interface', 'type', 'enum', 'alias', 'newtype', 'annotation', 'actor', 'server', 'supervisor', 'protocol', 'extends', 'implements', 'impl', 'defstruct', 'defclass', 'deftrait', 'definterface', 'deftype']);
 const MULTI_OPS = ['..<', '..', '!?', '|>', '->', '=>', ':=', '<-', '==', '!=', '<=', '>=', '?.', '??', '&&', '||'];
 const SINGLE_OPS = '+-*/%=<>!?&|^';
 const PUNCT = '(){}[],;:.';
@@ -225,6 +225,7 @@ function softKeywords(cfg) {
     if (['alias', 'both'].includes(cfg.typeAlias)) starts.alias = beforeType;
     if (['distinct', 'both'].includes(cfg.typeAlias)) starts.newtype = beforeType;
   }
+  if (hasNotes(cfg)) starts.annotation = beforeType;
   const beforeWord = (...words) => { const gap = lisp ? '\\s+' : '[ \\t]+', next = new RegExp(`^${gap}(?:opaque${gap}|open${gap})?(?:def)?(?:${words.join('|')})\\b`); return (after) => next.test(after); };
   if (cfg.fieldPrivacy === 'type') starts.opaque = beforeWord('struct', 'class', 'type', 'enum', 'newtype');
   if (cfg.dataModel === 'class_oop' && cfg.inheritance === 'marked') starts.open = beforeWord('class');
@@ -379,7 +380,7 @@ export function tokenize(code, cfg) {
     const multi = operators.find((op) => code.startsWith(op, i));
     if (multi) push('operator', i + multi.length);
     else if (SINGLE_OPS.includes(c)) push('operator', i + 1);
-    else if (PUNCT.includes(c)) push('punct', i + 1);
+    else if (PUNCT.includes(c) || (c === '@' && hasNotes(cfg))) push('punct', i + 1);
     else push('punct', i + ch.length, `unexpected character ${JSON.stringify(ch)}`);
     lastWord = '';
   }

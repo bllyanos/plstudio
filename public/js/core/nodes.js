@@ -49,6 +49,8 @@ export const pWild = () => N('PWild');
 export const pCtor = (name, ...args) => N('PCtor', { name, args });
 /** The shape of a declared type, with a pattern for each of its fields: `{ x: pBind('a') }`. `rest` leaves out the others. */
 export const pFields = (name, fields, open = false) => N('PCtor', { name, fields: Object.entries(fields).map(([field, pattern]) => ({ name: field, pattern })), ...(open && { open }) });
+/** `@json.Name("userName")`, before a type, a shape or a field. */
+export const note = (name, ...args) => { const [last, module = null] = name.split('.').reverse(); return { module, name: last, args }; };
 /** Known text or bytes around one open part. */
 export const pJoin = (before, part, after = null) => N('PJoin', { before, after, items: [part] });
 /** How a part of some bytes is stored: `U16`, `Little(U16)`, `Bits(4)` or `Bytes(size)`. */
@@ -198,4 +200,4 @@ export function importing(cfg, ref, module, ...names) {
 }
 
 /** The builders as one object, for modules that write small programs. */
-export const build = { N, T, make, joinTwo, pFields, id, num, str, nil, list, tuple, call, method, field, bin, lambda, pipe, iff, match, print, comment, letb, letMany, param, fn, versions, leadsTo, addressIn, spawn, tell, handler, child, supervisor, ret, pCtor, pBind, pLit, pWild, pWhole, pJoin, pBytes, packed, unit, pList, doc, moduleDoc, text };
+export const build = { N, T, make, joinTwo, pFields, id, num, str, nil, list, tuple, call, method, field, bin, lambda, pipe, iff, match, print, comment, letb, letMany, param, fn, versions, leadsTo, addressIn, spawn, tell, handler, child, supervisor, ret, pCtor, pBind, pLit, pWild, pWhole, pJoin, pBytes, packed, unit, note, pList, doc, moduleDoc, text };

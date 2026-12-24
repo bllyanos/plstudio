@@ -11,7 +11,7 @@ import { configurations, preset } from './helpers.js';
 const has = (cfg, level, field) => insights(cfg).some((n) => n.level === level && n.fields.includes(field));
 
 test('the wizard has its steps, in order, and valid presets', () => {
-  assert.deepEqual(STEPS.map((s) => s.id), ['identity', 'syntax', 'variables', 'types', 'values', 'functions', 'control', 'iteration', 'data', 'collections', 'modules', 'runtime', 'concurrency', 'packages', 'tooling', 'docs', 'library', 'blueprint']);
+  assert.deepEqual(STEPS.map((s) => s.id), ['identity', 'syntax', 'variables', 'types', 'values', 'functions', 'control', 'iteration', 'data', 'collections', 'modules', 'runtime', 'concurrency', 'packages', 'tooling', 'docs', 'formats', 'library', 'blueprint']);
   assert.equal(PRESETS.length, 8);
   assert.equal(new Set(FIELDS.map((f) => f.key)).size, FIELDS.length);
 });

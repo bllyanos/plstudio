@@ -1,4 +1,4 @@
-import { applies, checksMessages, hasProtocols, hasTraits, hasTypes, hasPatterns, joinsInPatterns, packsBytes, wholeSign } from './schema.js';
+import { applies, checksMessages, hasNotes, hasProtocols, hasTraits, hasTypes, hasPatterns, joinsInPatterns, packsBytes, wholeSign } from './schema.js';
 import {
   armSeparator, canLink, canMonitor, canUpdate, commentPrefix, docBlock, docPrefix, elseIfWord, errorWords, hasDownHandler, hasMacros, hasRegistries, hasSupervisors, isServerLanguage, joinAddress,
   mutableKeyword, nullLiteral, setsNextState, supervisorWords, templateMark, usesArrows,
@@ -128,7 +128,7 @@ function typeWords(cfg) {
   const alias = applies('typeAlias', cfg) ? cfg.typeAlias : 'none';
   const opaque = cfg.fieldPrivacy === 'type' ? '[ "opaque" ] , ' : '';
   return {
-    record: recordWord(cfg), variants: variantWord(cfg), trait: traitWord(cfg), opaque,
+    notes: hasNotes(cfg), record: recordWord(cfg), variants: variantWord(cfg), trait: traitWord(cfg), opaque,
     apart: (cfg.dataModel === 'struct_trait' && cfg.methodPlace === 'apart') || hasTraits(cfg),
     whose: hasTraits(cfg) ? 'type_name , "for"' : '[ type_name , "for" ]',
     alias: ['alias', 'both'].includes(alias), distinct: ['distinct', 'both'].includes(alias),
@@ -137,19 +137,21 @@ function typeWords(cfg) {
     marks: `${cfg.fieldPrivacy === 'each' && VISIBILITY[cfg.visibility] ? '[ visibility ] , ' : ''}${marksFields(cfg) ? `[ ${q(mutableKeyword(cfg))} ] , ` : ''}`,
   };
 }
-const ruleNames = (w) => [w.record, w.variants && 'variants', w.alias && 'alias', w.distinct && 'newtype', w.trait, w.apart && 'impl'].filter(Boolean);
+const ruleNames = (w) => [w.record, w.variants && 'variants', w.alias && 'alias', w.distinct && 'newtype', w.notes && 'annotation', w.trait, w.apart && 'impl'].filter(Boolean);
 
 function typeDecls(cfg, { pre, generic, enclose, sep }) {
   const w = typeWords(cfg);
   const rules = [];
+  const noted = hasNotes(cfg) ? '{ note } , ' : '';
   const variants = '"=" , [ "|" ] , variant , { "|" , variant }';
-  if (w.record) rules.push([w.record, `${pre}${w.opaque}${w.open}${q(w.record)} , type_name${generic}${w.parents} , ${enclose(`{ field_decl , ${sep}${methodsInside(cfg) ? ' | function' : ''} }`)}`]);
-  if (w.variants === 'enum') rules.push(['variants', `${pre}${w.opaque}"enum" , type_name${generic} , ${enclose(`{ variant , ${sep} }`)}`]);
-  if (w.variants === 'type') rules.push(['variants', `${pre}${w.opaque}"type" , type_name${generic} , ${cfg.dataModel === 'adt' && cfg.productForm === 'short' ? `( fields | ${variants} )` : variants} , terminator`]);
-  if (w.variants) rules.push(['variant', `type_name , [ fields ]${listsTypes(cfg) ? '   (* or a type with one shape that exists *)' : ''}`], ['fields', '"(" , [ field_decl , { "," , field_decl } ] , ")"']);
-  if (w.record || w.variants) rules.push(['field_decl', `${w.marks}typed_name${cfg.fieldDefaults === 'on' ? ` , [ ${q(cfg.assignOp)} , expression ]` : ''}`]);
+  if (w.record) rules.push([w.record, `${noted}${pre}${w.opaque}${w.open}${q(w.record)} , type_name${generic}${w.parents} , ${enclose(`{ field_decl , ${sep}${methodsInside(cfg) ? ' | function' : ''} }`)}`]);
+  if (w.variants === 'enum') rules.push(['variants', `${noted}${pre}${w.opaque}"enum" , type_name${generic} , ${enclose(`{ variant , ${sep} }`)}`]);
+  if (w.variants === 'type') rules.push(['variants', `${noted}${pre}${w.opaque}"type" , type_name${generic} , ${cfg.dataModel === 'adt' && cfg.productForm === 'short' ? `( fields | ${variants} )` : variants} , terminator`]);
+  if (w.variants) rules.push(['variant', `${noted}type_name , [ fields ]${listsTypes(cfg) ? '   (* or a type with one shape that exists *)' : ''}`], ['fields', '"(" , [ field_decl , { "," , field_decl } ] , ")"']);
+  if (w.record || w.variants) rules.push(['field_decl', `${noted}${w.marks}typed_name${cfg.fieldDefaults === 'on' ? ` , [ ${q(cfg.assignOp)} , expression ]` : ''}`]);
+  if (noted) rules.push(['annotation', `${pre}"annotation" , type_name , [ "(" , params , ")" ] , terminator`], ['note', '"@" , [ identifier , "." ] , type_name , [ "(" , [ literal , { "," , literal } ] , ")" ] , [ NEWLINE ]   (* `literal` is any value that is written out *)']);
   if (w.alias) rules.push(['alias', `${pre}"alias" , type_name${generic} , "=" , type , terminator   (* the same type *)`]);
-  if (w.distinct) rules.push(['newtype', `${pre}${w.opaque}"newtype" , type_name${generic} , "=" , type , terminator   (* a type of its own *)`]);
+  if (w.distinct) rules.push(['newtype', `${noted}${pre}${w.opaque}"newtype" , type_name${generic} , "=" , type , terminator   (* a type of its own *)`]);
   if (w.trait) rules.push([w.trait, `${pre}${q(w.trait)} , type_name , ${enclose(`{ signature , ${sep} }`)}`]);
   if (w.apart) rules.push(['impl', `"impl" , ${w.whose} , type_name${generic} , ${enclose('{ function }')}`]);
   return rules;

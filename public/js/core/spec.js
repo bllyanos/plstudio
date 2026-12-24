@@ -53,9 +53,9 @@ ${table(cfg, 'runtime', 'concurrency')}
 
 ${table(cfg, 'modules', 'packages', 'tooling', 'docs')}
 
-## 7. Standard Library & Evolution
+## 7. Data as Text, Standard Library & Evolution
 
-${table(cfg, 'library')}
+${table(cfg, 'formats', 'library')}
 
 ${standardLibrary(cfg).map((g) => `### ${g.title}${g.pack ? ` (package \`${g.pack}\`)` : ''}\n\n| Function | What it does |\n| --- | --- |\n${g.rows.map((r) => `| \`${r.text.replaceAll('|', '\\|')}\` | ${cell(r.about)} |`).join('\n')}`).join('\n\n')}
 
@@ -68,7 +68,7 @@ ${fixedRules(cfg).map((g) => `### ${g.title}\n\n${g.rules.map((r) => `- ${r}`).j
 ${notes ? `## 9. Design Notes\n\n${notes}\n` : ''}
 ## 10. Sample Code
 
-${['user', 'values', 'data', 'flow', 'async', 'crash', 'docs'].filter((id) => samplesFor(cfg).some((s) => s.id === id)).map((id) => `\`${fileName(id, cfg)}\`\n\n${fence(code[id] ?? generateCode(id, cfg), cfg.ext)}`).join('\n\n')}
+${['user', 'values', 'data', 'formats', 'flow', 'async', 'crash', 'docs'].filter((id) => samplesFor(cfg).some((s) => s.id === id)).map((id) => `\`${fileName(id, cfg)}\`\n\n${fence(code[id] ?? generateCode(id, cfg), cfg.ext)}`).join('\n\n')}
 
 ## 11. Starter EBNF Grammar
 

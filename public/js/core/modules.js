@@ -6,6 +6,7 @@ import { builtin, homesOf, libraryModules, packageOf } from './builtins.js';
 import { PACKAGES } from './library.js';
 import { commentPrefix, tokenize } from './lexer.js';
 import { hasTraits, importsLibrary } from './schema.js';
+import { LIBRARY_NOTES } from './formats.js';
 import { PROJECT, PUBLISHED, REQUIRES, manifestFile, solve } from './packages.js';
 
 /**
@@ -127,7 +128,7 @@ export function link(files, cfg) {
     for (const file of own) {
       checkHeader(file, lastPart(stemOf(file.path)));
       for (const node of file.body) {
-        for (const name of node.type === 'Let' ? node.names : /^Fn$|^(Type|Alias|Trait|Actor|Server|Supervisor|Protocol|Extern)Decl$/.test(node.type) ? [node.name] : []) {
+        for (const name of node.type === 'Let' ? node.names : /^Fn$|^(Type|Alias|Trait|Actor|Server|Supervisor|Protocol|Extern|Annotation)Decl$/.test(node.type) ? [node.name] : []) {
           mod.decls.set(name, { public: isPublic(name, node.vis, cfg), type: node.type, ...(node.type === 'TraitDecl' && { lists: node.methods.map((m) => m.name) }) });
         }
         if (node.type !== 'Import') continue;
@@ -224,6 +225,23 @@ function rewriter(mod, file, order, cfg) {
     if (!mod.imports.some((i) => i.file === file && i.target === home && (!i.node.names || i.node.names.includes(name)))) fail(`\`${name}\` belongs to module \`${home.name}\` and is not imported here`, loc);
     return home;
   };
+  /** Which annotation is meant, and whether it can be used here. */
+  const annotation = ({ module, name, loc }) => {
+    const isOne = (m) => m.decls.get(name)?.type === 'AnnotationDecl';
+    if (!module) {
+      if (isOne(mod) || order.some((m) => isOne(m) && m.unique.get(name) === names.get(name))) return names.get(name);
+      const home = LIBRARY_NOTES[`json.${name}`] && libraryModules(cfg).some((m) => m.module === 'json') ? 'json' : order.find((m) => isOne(m) && m.decls.get(name).public)?.name;
+      return fail(`there is no annotation called \`${name}\` here${home ? `: write \`@${home}.${name}\`` : ''}`, loc);
+    }
+    if (!spaces.has(module) && libraryModules(cfg).some((m) => m.module === module)) needs(module, loc);
+    const target = spaces.get(module);
+    if (!target) fail(`there is no module \`${module}\` here, so \`@${module}.${name}\` says nothing`, loc);
+    if (target.library && LIBRARY_NOTES[`${module}.${name}`]) return `${module}.${name}`;
+    if (!target.decls || !isOne(target)) fail(`module \`${module}\` has no annotation called \`${name}\``, loc);
+    if (!target.decls.get(name).public && target !== mod) fail(`\`@${name}\` is private to module \`${module}\``, loc);
+    return target.unique.get(name);
+  };
+  const noted = (x) => (x.notes ? { ...x, notes: x.notes.map((n) => ({ ...n, of: annotation(n), args: n.args.map((a) => walk(a, null)) })) } : x);
   const asks = (node) => { if (traits) for (const p of node.typeParams ?? []) for (const b of p.bounds) traitHome(b, node.loc); };
   const reach = (target, name, loc) => {
     if (target.trait) return target.lists.includes(name) ? `${target.trait}.${name}` : fail(`trait \`${target.trait}\` has no \`${name}\`. It lists ${target.lists.map((n) => `\`${n}\``).join(', ')}`, loc);
@@ -261,7 +279,7 @@ function rewriter(mod, file, order, cfg) {
   // Only where there are several modules can something be hidden from one of them.
   const here = order.length > 1 ? { from: mod.name } : {};
   const marked = (p) => (order.length > 1 ? mapPattern(p, (x) => (x.type === 'PCtor' ? { ...x, ...here } : x)) : p);
-  const defaults = (fields) => fields.map((f) => (f.default ? { ...f, default: walk(f.default, null) } : f));
+  const defaults = (fields) => fields.map((f) => noted(f.default ? { ...f, default: walk(f.default, null) } : f));
 
   const child = (parent, own = []) => ({ own: new Set(own), parent });
   const isLocal = (scope, name) => { for (let s = scope; s; s = s.parent) if (s.own.has(name)) return true; return false; };
@@ -335,10 +353,11 @@ function rewriter(mod, file, order, cfg) {
         return { ...node, name: names.get(node.name) ?? node.name, children: node.children.map((c) => ({ ...c, value: walk(c.value, inner), ...(c.address && { address: walk(c.address, inner) }) })) };
       }
       case 'AliasDecl': return node;
+      case 'AnnotationDecl': return { ...node, name: names.get(node.name) ?? node.name };
       case 'ProtocolDecl': return { ...node, name: names.get(node.name) ?? node.name };
       case 'TypeDecl': return {
-        ...node, ...(order.length > 1 && { home: mod.name, hidden: !mod.decls.get(node.name)?.public }), ...(node.fields && { fields: defaults(node.fields) }),
-        ...(node.variants && { variants: node.variants.map((v) => ({ ...v, fields: defaults(v.fields) })) }), ...(node.methods && { methods: node.methods.map((m) => method(m, scope)) }),
+        ...noted(node), ...(order.length > 1 && { home: mod.name, hidden: !mod.decls.get(node.name)?.public }), ...(node.fields && { fields: defaults(node.fields) }),
+        ...(node.variants && { variants: node.variants.map((v) => ({ ...noted(v), fields: defaults(v.fields) })) }), ...(node.methods && { methods: node.methods.map((m) => method(m, scope)) }),
       };
       case 'ImplDecl':
         asks(node);
