@@ -159,7 +159,7 @@ const RULES = [
     [hasNotes, (c) => `An annotation is declared like a type with fields: \`annotation Column(${c.typeSyntax === 'prefix' ? 'String name' : 'name: String'})\`. \`@Column("id")\` stands before a type, a shape or a field, and each one only once.`],
     [hasNotes, 'Annotations are only data. They change nothing by themselves, and take values that are written out, not calculated.'],
     [(c) => hasNotes(c) && readsTypes(c), '`@json.Name("userName")` says what a field or a shape is called in JSON. Two of them cannot have the same name there.'],
-    [(c) => hasNotes(c) && c.reflection !== 'none', (c) => `The module \`reflection\` gives the fields of a type with their names, types and annotations${c.reflection === 'build' ? ', and makes a value from a list of them. That checks everything a literal would, and gives a Result' : ''}. It cannot call a function by its name, or change a value.`],
+    [(c) => hasNotes(c) && c.reflection !== 'none', (c) => `The module \`reflection\` gives the fields of a type with their names, types, comments and annotations${c.reflection === 'build' ? ', and makes a value from a map with one entry for each. That checks everything a literal would, and gives a Result' : ''}. It cannot call a function by its name, or change a value.`],
   ]],
   ['Documentation', [
     [describes, (c) => `A description belongs to the declaration right below it. With an empty line in between it is ${c.docComments === 'attribute' ? 'an error, as is one with nothing to describe' : 'an ordinary comment'}.`],
