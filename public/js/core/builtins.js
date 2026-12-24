@@ -183,6 +183,10 @@ export const BUILTINS = {
   alive: { group: 'Tasks', name: 'alive', about: 'Whether an actor still runs', shown: (cfg) => [[leadsTo(cfg, 'a')], BOOL], min: 1, max: 1, only: ['concurrency', 'actors'], fn: (rt, [who], loc) => !(rt.find(who, loc, 'alive works on')?.done ?? true) },
   cast: { group: 'Tasks', name: 'cast', about: 'Sends a message, maybe after some milliseconds, and gives the address back', shown: (cfg) => [[leadsTo(cfg, 'a'), T('message')], leadsTo(cfg, 'a')], min: 2, max: 3, only: ['messageCalls', 'module'], fn: written },
   call: { group: 'Tasks', name: 'call', about: 'Sends a message and waits for the reply, maybe only for some milliseconds', shown: (cfg) => [[leadsTo(cfg, 'a'), T('message')], T('reply')], min: 2, max: 3, only: ['messageCalls', 'module'], fn: written },
+  addressas: {
+    group: 'Tasks', name: 'addressAs', about: 'The same address with its kind, if it leads to this kind of server, or to one that keeps this protocol', only: ['addressKind', 'as'], min: 2, max: 2, shown: (cfg) => [[leadsTo(cfg, 'a'), T('kind')], Maybe(leadsTo(cfg, 'b'))],
+    fn: (rt, [who, kind], loc) => { need(kind?.k === 'actor' || kind?.k === 'protocol', '`actors.as` needs the name of a server or a protocol', loc); return rt.optional(rt.leadsToKind(who, kind, loc), who); },
+  },
   registered: {
     group: 'Tasks', name: 'registered', about: 'The addresses in a registry', shown: (cfg) => [[callsRegistries(cfg) ? T('registry') : STRING], List(leadsTo(cfg, 'a'))], min: 1, max: 1, only: ['actorAddress', 'registry'], t: [[STRING], List(STRING)], fn: (rt, [which], loc) => {
       const registry = callsRegistries(rt.cfg) ? which?.registry : which;
@@ -289,7 +293,7 @@ const MODULES = {
   files: { read: 'readfile', lines: 'readlines', open: 'open', readAll: 'readall', readLine: 'readline', writeLine: 'writeline', close: 'close' },
   http: { get: 'httpget' },
   time: { sleep: 'sleep', infinity: 'infinity' },
-  actors: { cast: 'cast', call: 'call', alive: 'alive', registered: 'registered' },
+  actors: { cast: 'cast', call: 'call', alive: 'alive', as: 'addressas', registered: 'registered' },
   tasks: { async: 'taskasync', await: 'taskawait', map: 'taskmap' },
   assert: { isTrue: 'assert', equal: 'assertequal' },
   memory: { free: 'free' },

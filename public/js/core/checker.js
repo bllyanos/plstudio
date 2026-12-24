@@ -1,3 +1,4 @@
+import { leadsTo } from './nodes.js';
 import { givesTasks, applies, checksMessages, hasTraits, hasTypes } from './schema.js';
 import { canonicalName, convertName } from './naming.js';
 import { PLError, foreignWordHint } from './errors.js';
@@ -1504,6 +1505,14 @@ class Checker {
       this.fits(name, STRING, this.infer(node, scope), loc);
       if (node.type !== 'Str') return T('List', T('Address'));
       return this.registries.has(node.value) ? T('List', T('Address', this.registries.get(node.value))) : this.noRegistry(node.value, node.loc ?? loc);
+    }
+    if (key === 'addressas') {
+      const from = this.address(args[0], scope, `\`${name}\` works on`);
+      const to = args[1].type === 'Ident' && !scope.find(args[1].name) && this.actors.has(args[1].name) ? args[1].name : null;
+      if (!to) return this.report(`\`${name}\` needs the name of a server or a protocol`, args[1].loc ?? loc);
+      const known = from?.args?.[0]?.name;
+      const why = known && !this.promises.has(known) && known !== to ? (this.promises.has(to) ? this.lacks(known, to) : `It always leads to ${known}`) : null;
+      return why ? this.report(`this ${this.say(from)} is never one of ${to}. ${why}`, loc) : this.optional(leadsTo(this.cfg, to));
     }
     if (key === 'alive' && this.checked && args.length) { this.address(args[0], scope, `\`${name}\` works on`); return BOOL; }
     if (spec.t && !spec.many) return this.standard(name, key, spec, given, args, scope, loc);

@@ -21,7 +21,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   moduleUnit: 'file', importStyle: 'qualified', resolution: 'relative', cycles: 'forbid', entryPoint: 'main',
   memory: 'gc', cleanup: 'defer', errors: 'result', unusedResult: 'error',
   concurrency: 'async_await', awaitStyle: 'prefix', channelOps: 'arrow',
-  actorForm: 'server', handlers: 'split', protocol: 'checked', protocols: 'none', messageSyntax: 'operator', messageCalls: 'none', tasks: 'none', actorAddress: 'ref', actorState: 'next', replyStyle: 'value', addressForm: 'call', mailbox: 'unbounded', onCrash: 'supervisor', superviseStyle: 'otp',
+  actorForm: 'server', handlers: 'split', protocol: 'checked', protocols: 'none', messageSyntax: 'operator', messageCalls: 'none', tasks: 'none', addressKind: 'none', actorAddress: 'ref', actorState: 'next', replyStyle: 'value', addressForm: 'call', mailbox: 'unbounded', onCrash: 'supervisor', superviseStyle: 'otp',
   monitoring: 'both', downStyle: 'message', askResult: 'crash', askTimeout: 'limit', lostMessage: 'drop', unknownMessage: 'crash',
   sharing: 'copy', scheduling: 'preempt', programEnd: 'wait',
   manifest: 'toml', registry: 'central', depStore: 'project', versioning: 'newest', lockfile: 'lock',
@@ -50,6 +50,9 @@ export const importsLibrary = (c) => canImportLibrary(c) && c.stdlibImport === '
 const canCallMessages = (c) => isServer(c) && c.messageSyntax === 'operator' && c.stdlibNames === 'modules' && c.blocks !== 'sexpr';
 /** Messages can also be sent with `actors.cast` and `actors.call`, which take the address first. */
 export const callsMessages = (c) => canCallMessages(c) && c.messageCalls === 'module';
+const canAskKind = (c) => isServer(c) && checksMessages(c) && c.stdlibNames === 'modules';
+/** `actors.as` finds out which kind of actor an address leads to. */
+export const asksKind = (c) => canAskKind(c) && c.addressKind === 'as';
 const canHaveTasks = (c) => isServer(c) && c.stdlibNames === 'modules';
 /** `tasks.async` runs a function in an actor of its own, and `tasks.await` waits for its value. */
 export const givesTasks = (c) => canHaveTasks(c) && c.tasks === 'module';
@@ -814,6 +817,12 @@ export const STEPS = [
         key: 'protocols', label: 'An address of more than one kind of server', under: ['protocol', 'checked'], when: canPromise, options: [
           opt('none', 'No', 'An address always leads to one kind of server.'),
           opt('shape', 'protocol', 'A protocol names some messages. Every server that accepts them fits, without saying so. TypeScript interfaces, for messages.'),
+        ],
+      },
+      {
+        key: 'addressKind', group: 'Messages', label: 'An address of an unknown kind', when: canAskKind, options: [
+          opt('none', 'Can only be compared', 'Look it up among addresses whose kind is known.'),
+          opt('as', 'actors.as(who, Guest)', 'Gives the address with its kind, if it is one of those. Also for an actor that is gone.'),
         ],
       },
       {

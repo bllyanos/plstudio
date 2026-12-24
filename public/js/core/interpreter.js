@@ -78,6 +78,7 @@ class Interpreter {
     this.globals = new Env(null, true);
     this.names = new Map(); // actors by registered name or address
     this.registries = new Set();
+    this.holds = new Map(); // what each of them is for
     this.lastLoc = null;
     this.slice = 0;
     this.files = [];
@@ -553,6 +554,7 @@ class Interpreter {
     for (const node of body) {
       if (node.type === 'Fn') this.define(node, this.globals);
       else if (node.type === 'ActorDecl' || node.type === 'ServerDecl' || node.type === 'SupervisorDecl') this.globals.declare(node.name, { k: 'actor', name: node.name, node }, false);
+      else if (node.type === 'ProtocolDecl') this.globals.declare(node.name, { k: 'protocol', name: node.name, node }, false);
       else if (node.type === 'RegistryDecl') this.declareRegistry(node);
       else if (node.type === 'ExternDecl') {
         const c = C_LIBRARY[node.symbol ?? node.name];
@@ -589,9 +591,10 @@ class Interpreter {
   }
 
   /** Registries are global: every module sees the same ones. */
-  declareRegistry({ name, loc }) {
+  declareRegistry({ name, ann, loc }) {
     if (this.registries.has(name)) throw new PLError(`the registry \`${name}\` is declared twice`, loc);
     this.registries.add(name);
+    this.holds.set(name, ann?.name);
     if (callsRegistries(this.cfg)) this.globals.declare(name, { k: 'native', name, registry: name, spec: { min: 1, max: 1, fn: (rt, [filed], at) => rt.addressAt(name, filed, at) } }, false);
   }
 
@@ -1242,6 +1245,19 @@ class Interpreter {
       return this.names.get(this.nameOf(address))?.task ?? null;
     }
     throw new PLError(`${does} actors, not ${typeName(address)}`, loc);
+  }
+
+  /** Whether an address leads to this kind of server or to one that keeps this protocol, also when it is gone. */
+  leadsToKind(address, kind, loc) {
+    const task = this.find(address, loc, '`actors.as` works on');
+    if (task && !task.ref) return false;
+    const own = task ? task.ref.actor : this.globals.find(this.holds.get(this.registryOf(address, loc)))?.value;
+    if (!own || own.node === kind.node) return Boolean(own);
+    if (kind.k !== 'protocol') return false;
+    const text = (t) => (t ? `${t.name}(${(t.args ?? []).map(text)})` : 'Unit');
+    const shape = (m) => `${m.kind} ${m.name}(${m.params.map((p) => text(p.ann))}) ${text(m.ret)}`;
+    const accepted = new Set((own.node.handlers ?? own.node.messages ?? []).map(shape));
+    return kind.node.messages.every((m) => accepted.has(shape(m)));
   }
 
   receiver(address, loc) {
