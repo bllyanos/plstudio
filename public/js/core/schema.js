@@ -16,7 +16,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   loops: 'for_in', rangeSyntax: 'inclusive', indexed: 'pair', loopParts: 'name', comprehension: 'none', forever: 'loop', loopExit: 'plain',
   dataModel: 'struct_trait', productForm: 'variant', traits: 'none', shapeForm: 'own', methodPlace: 'apart', inheritance: 'open', newWord: 'word', variants: 'enum',
   construct: 'braces', fieldNames: 'always', fieldShorthand: 'on', fieldRest: 'marked', fieldDefaults: 'on', update: 'spread', typeAlias: 'alias',
-  equality: 'content', ordering: 'none', nothing: 'unit', copying: 'share', fieldChange: 'variable', visibility: 'pub_keyword', fieldPrivacy: 'all',
+  openFiles: 'value', equality: 'content', ordering: 'none', nothing: 'unit', copying: 'share', fieldChange: 'variable', visibility: 'pub_keyword', fieldPrivacy: 'all',
   maps: 'call', sets: 'none', indexing: 'crash',
   moduleUnit: 'file', importStyle: 'qualified', resolution: 'relative', cycles: 'forbid', entryPoint: 'main',
   memory: 'gc', cleanup: 'defer', errors: 'result', unusedResult: 'error',
@@ -94,6 +94,9 @@ export const wholeSign = (c) => (hasPatterns(c) ? { as: 'as', equals: '=' }[c.wh
 /** Whether a loop over tuples could name their parts. */
 const takesLoopsApart = (c) => c.loops === 'for_in' && c.blocks !== 'sexpr';
 export const loopsOverParts = (c) => takesLoopsApart(c) && c.loopParts === 'tuple';
+const couldOpenActors = (c) => c.concurrency === 'actors' && c.stdlibNames === 'modules';
+/** Whether an open file is an actor. The simulator has none of those, so it only reads and writes whole files. */
+export const opensActors = (c) => couldOpenActors(c) && c.openFiles === 'actor';
 /** `Void` instead of `Unit`. Inside, it is always called Unit. */
 export const saysVoid = (c) => hasTypes(c) && c.blocks !== 'sexpr' && c.nothing === 'void';
 /** The name of a loop variable whose parts have names, which no program can write. */
@@ -808,6 +811,12 @@ export const STEPS = [
           opt('block', 'Using block', 'Closed at the end of its block. C#, Python with, Java try.'),
           opt('scope', 'By itself', 'Closed when the function that opened it ends. C++, Rust.'),
           opt('manual', 'By hand', 'Nothing helps, and nothing is hidden. C.'),
+        ],
+      },
+      {
+        key: 'openFiles', label: 'An open file', when: couldOpenActors, options: [
+          opt('value', 'A value', 'Functions read and write it, and it belongs to whoever opened it. Go, Python, Rust.'),
+          opt('actor', 'An actor', 'It gets messages like any other, so many can use one file, and a failure is a reply. Close to Erlang.'),
         ],
       },
       {

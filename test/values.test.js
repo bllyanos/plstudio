@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { expectedOutput } from '../public/js/core/programs.js';
+import { markdownSpec } from '../public/js/core/spec.js';
 import { run } from '../public/js/core/engine.js';
 import { fails, preset, prints } from './helpers.js';
 
@@ -120,4 +122,12 @@ test('actors: waiting, losing and sharing', () => {
   const late = 'server S { cast Go() { sleep(5)\n print("late") } }\nlet s = spawn S()\ns ! Go()\nprint("main")';
   prints(actors({ programEnd: 'wait' }), late, 'main', 'late');
   prints(actors({ programEnd: 'exit' }), late, 'main');
+});
+
+test('an open file can be an actor, and then no function takes one', () => {
+  const c = a({ cleanup: 'defer', concurrency: 'actors', stdlibNames: 'modules', openFiles: 'actor', errors: 'result' });
+  assert.match(run('fn main() { files.close(1) }', c).error.message, /files/);
+  assert.match(String(expectedOutput('values', c)), /Looked for notes\.txt/);
+  assert.match(markdownSpec(c), /An open file is an actor/);
+  assert.doesNotMatch(markdownSpec({ ...c, concurrency: 'async_await' }), /An open file is an actor/);
 });

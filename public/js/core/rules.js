@@ -1,5 +1,5 @@
 import { ignoreMark, ignoresByComment } from './names.js';
-import { applies, asksKind, bareMessages, callsMessages, givesTasks, sharesTables, checksMessages, hasPatterns, hasProtocols, hasTraits, hasTypes, delegates, genericMessages, importsLibrary, describes, hasNotes, joinsInPatterns, packsBytes, readsTypes, saysMessages, saysVoid, wholeSign } from './schema.js';
+import { applies, asksKind, opensActors, bareMessages, callsMessages, givesTasks, sharesTables, checksMessages, hasPatterns, hasProtocols, hasTraits, hasTypes, delegates, genericMessages, importsLibrary, describes, hasNotes, joinsInPatterns, packsBytes, readsTypes, saysMessages, saysVoid, wholeSign } from './schema.js';
 import { endsWithState, callsRegistries, concatSign, constructStyle, declaresMessages, hasChars, hasRegistries, hasSupervisors, isServerLanguage, lambdaExample, listsTypes, recordWord, setsNextState, templateMark, traitWord, variantWord } from './lexer.js';
 import { BUILTINS, builtin, homesOf, inModules, libraryModules, onlyFunctions, packageOf } from './builtins.js';
 import { convertName } from './naming.js';
@@ -105,7 +105,8 @@ const RULES = [
     [(c) => c.errors === 'exceptions', 'A crash can be caught like any other exception, except running out of memory or stack.'],
     [(c) => c.errors !== 'exceptions', 'A crash cannot be caught. It is for mistakes in the program, and errors are for everything that can be expected.'],
     [(c) => c.errors === 'result', '`?` works in functions that return a Result with the same kind of error, or an Option. `mapErr` turns one error into another.'],
-    [(c) => c.cleanup !== 'manual', 'Files are also closed when a function leaves early, fails or crashes.'],
+    [(c) => opensActors(c), (c) => `An open file is an actor. \`files.open(path, Adding)\` gives an \`Address[OpenFile]\`, which takes ReadLine, Read, Write, WriteLine, Seek, Size and Close, and every reply is a Result. It is opened for Reading, Writing, Adding or Changing, and closes when the actor that opened it ends.`],
+    [(c) => c.cleanup !== 'manual' && !opensActors(c), 'Files are also closed when a function leaves early, fails or crashes.'],
     [(c) => c.cleanup === 'defer', 'What was put off last runs first.'],
   ]],
   ['Tasks and messages', [

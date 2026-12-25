@@ -145,6 +145,7 @@ const SPECIMENS = {
     ? N('ForIn', { name: LOOP_ITEM, iter: id('scores'), body: [N('Let', { names: ['name', 'score'], value: id(LOOP_ITEM) }), print(id('name'), id('score'))] })
     : N('ForIn', { name: 'pair', iter: id('scores'), body: [N('Let', { names: ['name', 'score'], value: id('pair') }), print(id('name'), id('score'))] })],
   nothing: (c) => plain(c.nothing === 'void' ? 'Result[Void, String]   Ok()' : 'Result[Unit, String]   Ok(())'),
+  openFiles: (c) => plain(c.openFiles === 'actor' ? 'call ReadLine on file' : 'files.readLine(file)'),
   ordering: (c, h) => [letb('sorted', c.ordering === 'fields' ? h.send(id('points'), 'sort') : h.send(id('points'), 'sortBy', lambda(['p'], N('Field', { object: id('p'), name: 'x' }))))],
   fieldPrivacy: (c, h) => [h.record('User', [param('name', Str), { ...param('password', Str), vis: 'priv' }], { ...(c.fieldPrivacy === 'type' && { opaque: true }) })],
   sets: (c) => [letb('seen', c.sets === 'builtin' ? call('set', list(num(3), num(5))) : N('Map', { entries: [3, 5].map((n) => ({ key: num(n), value: N('Bool', { value: true }) })) }))],

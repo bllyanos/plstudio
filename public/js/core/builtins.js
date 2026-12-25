@@ -2,7 +2,7 @@ import { callsRegistries, constructStyle, hasChars, sizedTypes } from './lexer.j
 import { leadsTo } from './nodes.js';
 import { PLError } from './errors.js';
 import { canonicalName } from './naming.js';
-import { applies, readsTypes, saysVoid } from './schema.js';
+import { applies, opensActors, readsTypes, saysVoid } from './schema.js';
 import { Bytes, Char, Decimal, Float, INFINITY, characters, deepCopy, dict, equal, errorValue, float, format, inspect, isInt, isNumeric, isWhole, keyOf, nothingWrong, parseDecimal, plainNumber, setOf, struct, toDecimal, tuple, typeName, variant } from './values.js';
 import { writeJson } from './formats.js';
 
@@ -484,6 +484,9 @@ for (const [module, functions] of Object.entries(MODULES)) {
 HOMES.set('tostring', [{ module: 'strings', name: 'from' }]);
 HOMES.set('len', HOMES.get('length'));
 
+/** What works on an open file that is a value. */
+const OPEN_FILE = new Set(['open', 'readall', 'readline', 'writeline', 'close']);
+
 const made = new WeakMap();
 /** `strings.length`: what the function of a module is, by its canonical name. */
 function inModule(full, cfg) {
@@ -533,6 +536,7 @@ export function asFunction(name, type, cfg) {
 export function builtin(canonical, cfg) {
   if (canonical.includes('.')) return inModule(canonical, cfg);
   const b = Object.hasOwn(BUILTINS, canonical) ? BUILTINS[canonical] : null;
+  if (OPEN_FILE.has(canonical) && opensActors(cfg)) return null;
   if (!b || (b.only?.[0] === 'decoding' && !readsTypes(cfg))) return null;
   return !b.only || (cfg[b.only[0]] === b.only[1] && applies(b.only[0], cfg)) ? settle(b, cfg) : null;
 }

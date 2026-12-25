@@ -1,6 +1,6 @@
 import { changeState, make, joinTwo, pFields, versions, pList, pJoin, pBytes, packed, unit, note, asText, doc, moduleDoc, importing, text, N, id, of, num, str, nil, list, tuple, call, method, onResult, field, bin, lambda, pipe, ret, iff, match, print, comment, pLit, pBind, pWild, pCtor, T, tInt, tString, tTuple, letb, letMany, param, fn, spawn, tell, handler, child, supervisor, finishProgram, leadsTo, addressIn } from './nodes.js';
 import { repliesAnytime, canUpdate, hasSupervisors, listsTypes, marksFields, methodsInside, setsNextState } from './lexer.js';
-import { hasTraits, applies, describes, checksMessages, hasPatterns, hasTypes, hasNotes, joinsInPatterns, packsBytes, readsTypes } from './schema.js';
+import { hasTraits, opensActors, applies, describes, checksMessages, hasPatterns, hasTypes, hasNotes, joinsInPatterns, packsBytes, readsTypes } from './schema.js';
 import { functionName } from './naming.js';
 import { PROJECT, packageRef } from './packages.js';
 import { Bytes, characters, float } from './values.js';
@@ -251,7 +251,8 @@ const GREETING = 'Zo\u00eb \ud83d\udc4b\ud83c\udffd';
 /** Numbers, text, maps, copies with a change, generic code and a file: whatever has an edge somewhere. */
 function valuesProgram(cfg) {
   const h = helpers(cfg);
-  const files = h.library('files', 'open', ...(cfg.cleanup === 'defer' || cfg.cleanup === 'manual' ? ['close'] : []), 'readAll');
+  const whole = opensActors(cfg); // nothing is open, so nothing has to be closed
+  const files = whole ? h.library('files', 'readFile') : h.library('files', 'open', ...(cfg.cleanup === 'defer' || cfg.cleanup === 'manual' ? ['close'] : []), 'readAll');
   const tItem = T('Item'), fields = [param('name', tString), { ...param('price', tInt), mutable: !canUpdate(cfg) }];
   const item = h.record('Item', fields);
 
@@ -279,7 +280,8 @@ function valuesProgram(cfg) {
     scope: () => [...opened, h.ok(content)],
     manual: () => [...opened, letb('content', content, tString), close, h.ok(id('content'))],
   };
-  const readNote = fn('readNote', [param('path', tString)], h.fallible(tString), reads[cfg.cleanup]());
+  const readWhole = () => [cfg.cleanup === 'defer' && N('Defer', { value: print(str('Looked for'), id('path')) }), files.use('readFile', id('path'))].filter(Boolean);
+  const readNote = fn('readNote', [param('path', tString)], h.fallible(tString), whole ? readWhole() : reads[cfg.cleanup]());
   const read = call('readNote', str('notes.txt'));
   const shown = {
     result: () => [print(str('Note:'), onResult(method(read, 'unwrapOr', str('none'))))],
@@ -301,7 +303,7 @@ function valuesProgram(cfg) {
     item,
     doc('The name and price of an item, ready to print'), tag,
     larger,
-    doc(cfg.cleanup === 'manual' ? 'What a file says' : 'What a file says. It is closed again in any case'), readNote,
+    doc(whole || cfg.cleanup === 'manual' ? 'What a file says' : 'What a file says. It is closed again in any case'), readNote,
     ...h.entry([
       print(str('7 / 2 ='), bin('/', num(7), num(2))),
       print(str('-7 % 2 ='), bin('%', num(-7), num(2))),
@@ -331,7 +333,7 @@ function valuesProgram(cfg) {
 const valuesOutput = (cfg) => [
   `7 / 2 = ${cfg.division === 'int' ? 3 : 3.5}`, `-7 % 2 = ${cfg.intRounding === 'down' ? 1 : -1}`, `0.1 + 0.2 = ${cfg.decimals === 'builtin' ? '0.3' : '0.30000000000000004'}`, 'Pay: 37.5',
   ...(cfg.intSizes === 'sized' ? ['One byte: 255'] : []), ...(cfg.floatZero === 'infinity' ? ['1.0 / 0.0 = inf'] : []),
-  `Characters: ${characters(GREETING, cfg).length} First: ${cfg.textUnit === 'byte' ? 90 : 'Z'}`, 'Joined: teapot', 'Bytes: 5', ...(cfg.sets === 'builtin' ? ['Different: 2'] : []), 'Tea: 3 Milk: false', 'tea: $4', 'tea: \u20ac3', 'Larger: 5', '[notes.txt closed]', 'Note: Buy tea',
+  `Characters: ${characters(GREETING, cfg).length} First: ${cfg.textUnit === 'byte' ? 90 : 'Z'}`, 'Joined: teapot', 'Bytes: 5', ...(cfg.sets === 'builtin' ? ['Different: 2'] : []), 'Tea: 3 Milk: false', 'tea: $4', 'tea: \u20ac3', 'Larger: 5', ...(!opensActors(cfg) ? ['[notes.txt closed]'] : cfg.cleanup === 'defer' ? ['Looked for notes.txt'] : []), 'Note: Buy tea',
 ];
 
 // ---- 4. Data types --------------------------------------------------------
