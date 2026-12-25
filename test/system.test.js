@@ -39,3 +39,9 @@ test('a program can end itself, and write without ending the line', () => {
 test('these names only exist in modules', () => {
   fails(preset('aether', { stdlibNames: 'global' }), 'print(now())', 'check', /`now` is not defined/);
 });
+
+test('logs have a message and values with names', () => {
+  prints(cfg(), 'log.debug("nobody sees this")\nlog.info("link added", ["code": "abc", "note": "two words"])\nlog.warn("odd", 3)\nlog.error("one\\ntwo")',
+    'info  link added code=abc note="two words"', 'warn  odd value=3', 'error one\\ntwo');
+  fails(cfg(), 'log.info(3)', 'check', /String/);
+});

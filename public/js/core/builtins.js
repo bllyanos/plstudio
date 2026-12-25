@@ -37,6 +37,16 @@ const missing = (rt, path, name, loc) => (rt.disk.has(textArg(path, name, loc)) 
 const MODULES_ONLY = { only: ['stdlibNames', 'modules'] };
 /** Ends a program from inside, with the number it leaves behind. */
 export class ProgramEnd { constructor(code) { this.code = code; } }
+/** One function of `log`: a message that is always the same, and values with names. There is no clock here, so no time either. */
+const logs = (name, about) => ({
+  group: 'System', name: `log${name[0].toUpperCase()}${name.slice(1)}`, about, ...MODULES_ONLY, min: 1, max: 2, t: [[STRING, A], UNIT], fn: (rt, [message, values], loc) => {
+    textArg(message, `log.${name}`, loc);
+    if (name === 'debug') return;
+    const all = values === undefined ? [] : values?.k === 'map' ? [...values.entries.values()].map(([k, v]) => [format(k), v]) : values?.k === 'struct' ? [...values.fields] : [['value', values]];
+    const shown = (v) => (typeof v === 'string' && /^[^\s"=]+$/.test(v) ? v : writeJson(rt, v, loc));
+    rt.print([name.padEnd(5), message.replace(/\n/g, '\\n'), ...all.map(([k, v]) => `${k}=${shown(v)}`)].join(' '));
+  },
+});
 const putFile = (rt, path, text, loc) => { rt.disk.set(textArg(path, 'files.write', loc), text); return rt.outcome(null, undefined, loc); };
 const dateOf = (ms, name, loc) => { const d = new Date(Number(plainNumber(numArg(ms, name, loc)))); need(!Number.isNaN(d.getTime()), 'this moment is too far away', loc); return d; };
 /** The moment in a text, or null. Without a zone it is UTC, and there is no 30th of February. */
@@ -345,6 +355,10 @@ export const BUILTINS = {
   readinput: { group: 'Basics', name: 'readInput', about: 'The next line somebody types, if there is one', ...MODULES_ONLY, min: 0, max: 0, t: [[], Maybe(STRING)], fn: (rt) => rt.optional(false) },
   arguments: { group: 'System', name: 'arguments', about: 'What stands behind the program on the command line', ...MODULES_ONLY, min: 0, max: 0, t: [[], List(STRING)], fn: () => [] },
   environment: { group: 'System', name: 'environment', about: 'What a name stands for in the environment, if it is there', ...MODULES_ONLY, min: 1, max: 1, t: [[STRING], Maybe(STRING)], fn: (rt, [name], loc) => { textArg(name, 'system.env', loc); return rt.optional(false); } },
+  logdebug: logs('debug', 'Says what only helps to find a mistake. Usually nobody sees it'),
+  loginfo: logs('info', 'Says what happened, with values that have names: a map or a struct'),
+  logwarn: logs('warn', 'Says what is odd, while the program can go on'),
+  logerror: logs('error', 'Says what did not work, and somebody should look at'),
   exitprogram: { group: 'System', name: 'exitProgram', about: 'Ends the whole program at once. 0 says that all went well', ...MODULES_ONLY, min: 1, max: 1, t: [[INT], UNIT], fn: (rt, [code], loc) => {
     const n = numArg(code, 'system.exit', loc);
     need(n >= 0 && n <= 255, `a program ends with a number from 0 to 255, not ${format(n)}`, loc);
@@ -435,6 +449,7 @@ const MODULES = {
   time: { sleep: 'sleep', infinity: 'infinity', now: 'now', ticks: 'ticks', weekday: 'weekday', toIso: 'toiso', parseIso: 'parseiso' },
   random: { int: 'randomint', float: 'randomfloat', bytes: 'randombytes', pick: 'randompick', shuffle: 'randomshuffle' },
   system: { args: 'arguments', env: 'environment', exit: 'exitprogram' },
+  log: { debug: 'logdebug', info: 'loginfo', warn: 'logwarn', error: 'logerror' },
   actors: { cast: 'cast', call: 'call', alive: 'alive', as: 'addressas', registered: 'registered' },
   tasks: { async: 'taskasync', await: 'taskawait', map: 'taskmap' },
   tables: { new: 'tablenew', view: 'tableview', get: 'tableget', hasKey: 'tablehaskey', length: 'tablelength', put: 'tableput', remove: 'tableremove', add: 'tableadd' },
