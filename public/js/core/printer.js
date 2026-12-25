@@ -1,5 +1,5 @@
 import { printComment } from './docs.js';
-import { bareMessages, callsMessages, importsLibrary, saysMessages, wholeSign } from './schema.js';
+import { bareMessages, callsMessages, importsLibrary, saysMessages, wholeSign, saysVoid, LOOP_ITEM } from './schema.js';
 import { callsRegistries, armSeparator, concatOp, concatSign, constructStyle, elseIfWord, errorWords, mutableKeyword, nullLiteral, recordWord, supervisorWords, templateMark, traitWord, usesArrows, variantWord } from './lexer.js';
 import { homesOf } from './builtins.js';
 import { convertName, fieldName, functionName, functionVisibility, visibilityModifier } from './naming.js';
@@ -121,7 +121,7 @@ class Printer {
     else if (t.name === 'Tuple') s = `(${args.map((a) => this.type(a)).join(', ')})`;
     // Without type parameters, the name of an actor stands for its address.
     else if (this.cfg.generics === 'none' && LEADS.has(t.name) && args[0]) s = args[0].name;
-    else if (!args.length || this.cfg.generics === 'none') s = t.name;
+    else if (!args.length || this.cfg.generics === 'none') s = t.name === 'Unit' && saysVoid(this.cfg) ? 'Void' : t.name;
     else {
       const [l, r] = this.cfg.generics === 'square' ? '[]' : '<>';
       s = `${t.name}${l}${args.map((a) => this.type(a)).join(', ')}${r}`;
@@ -207,7 +207,11 @@ class Printer {
       case 'Guard': return this.block(node.word === 'guard' ? `guard ${this.expr(node.cond)} else` : `unless ${this.expr(node.cond)}`, this.statements(node.body, false));
       case 'Break': return node.label ? `break ${this.local(node.label)}` : 'break';
       case 'Loop': return this.block(`${this.labelOf(node)}${this.cfg.forever === 'loop' ? 'loop' : 'while true'}`, this.statements(node.body, false));
-      case 'ForIn': return this.block(`${this.labelOf(node)}for ${node.index ? `${this.local(node.index)}, ` : ''}${this.local(node.name)} in ${this.expr(node.iter)}`, this.statements(node.body, false));
+      case 'ForIn': {
+        const apart = node.name === LOOP_ITEM;
+        const item = apart ? `(${node.body[0].names.map((n) => this.local(n)).join(', ')})` : this.local(node.name);
+        return this.block(`${this.labelOf(node)}for ${node.index ? `${this.local(node.index)}, ` : ''}${item} in ${this.expr(node.iter)}`, this.statements(apart ? node.body.slice(1) : node.body, false));
+      }
       case 'CFor': return this.block(`${this.labelOf(node)}for (${this.bare(node.init)}; ${this.expr(node.cond)}; ${this.bare(node.step)})`, this.statements(node.body, false));
       case 'Try': return this.try(node);
       case 'Receive': return this.block('receive', this.arms([...node.arms, ...(node.after ? [{ pattern: { type: 'PAfter', ms: node.after.ms }, body: node.after.body }] : [])], false));
@@ -379,7 +383,7 @@ class Printer {
     const keyword = cfg.varKeyword === 'none' ? '' : cfg.varKeyword;
     const lead = mut === 'var' ? 'var' : [keyword, mut].filter(Boolean).join(' ');
     const target = node.pattern ? this.pattern(node.pattern) : node.names.length > 1 ? node.names.map((n) => this.local(n)).join(', ') : this.annotated(this.local(node.names[0]), node.ann);
-    return `${lead ? `${lead} ` : ''}${target} ${cfg.assignOp} ${this.expr(node.value)}`;
+    return this.modified(node.vis, `${lead ? `${lead} ` : ''}${target}`) + ` ${cfg.assignOp} ${this.expr(node.value)}`;
   }
 
   if(node, tail) {

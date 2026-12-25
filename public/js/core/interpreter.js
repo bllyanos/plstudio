@@ -1,10 +1,10 @@
 import { endsWithState, repliesAnytime, callsRegistries, concatSign, hasChars, joinAddress, marksFields, mutableKeyword, nullLiteral, setsNextState, sizedTypes, splitAddress } from './lexer.js';
-import { applies, hasTraits } from './schema.js';
+import { applies, hasTraits, saysVoid } from './schema.js';
 import { canonicalName, convertName } from './naming.js';
 import { PLError, foreignWordHint } from './errors.js';
 import { BUILTINS, ProgramEnd, asFunction, builtin, inModules, onlyFunctions } from './builtins.js';
 import { failingStep } from './ast.js';
-import { Bytes, Char, Decimal, Float, INFINITY, NONE, Sized, characters, compareDecimals, decimalMath, deepCopy, dict, equal, errorValue, float, format, isInt, isNumeric, isWhole, keyOf, plainNumber, sizeLimits, smallest, struct, toDecimal, tuple, typeName, variant } from './values.js';
+import { Bytes, Char, Decimal, Float, INFINITY, NONE, Sized, characters, compareDecimals, decimalMath, deepCopy, dict, equal, errorValue, float, format, isInt, isNumeric, isWhole, keyOf, nothingWrong, plainNumber, sizeLimits, smallest, struct, toDecimal, tuple, typeName, variant } from './values.js';
 import { C_LIBRARY, FILES } from './library.js';
 import { versionsOf } from './patterns.js';
 import { hiddenField } from './shapes.js';
@@ -466,6 +466,10 @@ class Interpreter {
     }
     if (typeof a === 'string' && typeof b === 'string') return by(a, b);
     if (a instanceof Char && b instanceof Char) return by(a.v.codePointAt(0), b.v.codePointAt(0));
+    if (this.cfg.ordering === 'tuples' && a?.k === 'tuple' && b?.k === 'tuple' && a.items.length === b.items.length) {
+      for (const [i, x] of a.items.entries()) { const order = this.compare(x, b.items[i], loc); if (order !== 0) return order; }
+      return 0;
+    }
     if (this.cfg.ordering === 'fields') {
       const all = (xs, ys) => { for (let i = 0; i < Math.min(xs.length, ys.length); i++) { const order = this.compare(xs[i], ys[i], loc); if (order !== 0) return order; } return by(xs.length, ys.length); };
       if (Array.isArray(a) && Array.isArray(b)) return all(a, b);
@@ -512,7 +516,7 @@ class Interpreter {
   /** The outcome of something that can fail, the way this language reports it. */
   outcome(problem, value, loc) {
     switch (this.cfg.errors) {
-      case 'result': return problem ? variant('Err', problem) : variant('Ok', value);
+      case 'result': return problem ? variant('Err', problem) : value === undefined && saysVoid(this.cfg) ? nothingWrong() : variant('Ok', value);
       case 'multi_return': return tuple([this.optional(!problem, value), this.optional(Boolean(problem), errorValue(problem))]);
       default: if (problem) throw new Signal('throw', errorValue(problem), loc); return value;
     }

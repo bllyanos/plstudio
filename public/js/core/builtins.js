@@ -2,8 +2,8 @@ import { callsRegistries, constructStyle, hasChars, sizedTypes } from './lexer.j
 import { leadsTo } from './nodes.js';
 import { PLError } from './errors.js';
 import { canonicalName } from './naming.js';
-import { applies, readsTypes } from './schema.js';
-import { Bytes, Char, Decimal, Float, INFINITY, characters, deepCopy, dict, equal, errorValue, float, format, inspect, isInt, isNumeric, isWhole, keyOf, parseDecimal, plainNumber, setOf, struct, toDecimal, tuple, typeName, variant } from './values.js';
+import { applies, readsTypes, saysVoid } from './schema.js';
+import { Bytes, Char, Decimal, Float, INFINITY, characters, deepCopy, dict, equal, errorValue, float, format, inspect, isInt, isNumeric, isWhole, keyOf, nothingWrong, parseDecimal, plainNumber, setOf, struct, toDecimal, tuple, typeName, variant } from './values.js';
 import { writeJson } from './formats.js';
 
 /**
@@ -56,6 +56,9 @@ const chance = () => crypto.getRandomValues(new BigUint64Array(2)).reduce((all, 
 
 /** Deterministic fake latency so runs are reproducible. */
 const latencyOf = (url) => 12 + ([...url].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % 40);
+
+/** Where a page that cannot be fetched is an ordinary value, and nobody has to await it first. */
+const failsToFetch = (cfg) => cfg.errors === 'result' && cfg.concurrency === 'actors';
 
 const response = (url, cfg) => {
   const body = url.startsWith('/api/') ? 'healthy' : 'not found';
@@ -236,7 +239,7 @@ export const BUILTINS = {
 
   // ---- absence and errors
   some: { min: 1, max: 1, fn: (rt, [v]) => variant('Some', v) },
-  ok: { min: 1, max: 1, fn: (rt, [v]) => variant('Ok', v) },
+  ok: { min: (cfg) => (saysVoid(cfg) ? 0 : 1), max: 1, fn: (rt, args) => (args.length ? variant('Ok', args[0]) : nothingWrong()) },
   err: { min: 1, max: 1, fn: (rt, [v]) => variant('Err', v) },
   error: { min: 1, max: 1, t: [[A], T('Error')], fn: (rt, [v]) => errorValue(v) },
   issome: { group: 'Absence and errors', name: 'isSome', about: 'Whether there is a value', wants: 'Option', min: 1, max: 1, t: [[T('Option', A)], BOOL], fn: (rt, [v]) => isVariant(v, 'Some') },
@@ -315,12 +318,13 @@ export const BUILTINS = {
 
   // ---- the world outside
   httpget: {
-    group: 'Network', name: 'httpGet', about: 'Fetches a page', min: 1, max: 1, part: 'http', t: [[STRING], T('Response')], waits: true, fn: function* (rt, [url], loc) {
+    group: 'Network', name: 'httpGet', about: 'Fetches a page', min: 1, max: 1, part: 'http', t: (cfg) => [[STRING], failsToFetch(cfg) ? Fallible(T('Response')) : T('Response')], waits: true, fn: function* (rt, [url], loc) {
       need(typeof url === 'string', 'httpGet needs a URL string', loc);
       const pending = rt.timer(latencyOf(url), response(url, rt.cfg));
       if (rt.cfg.concurrency === 'async_await') return pending;
       yield* rt.wait(() => pending.done, loc);
-      return pending.value;
+      if (!failsToFetch(rt.cfg)) return pending.value;
+      return rt.outcome(/^https?:\/\/[^/]*\.invalid(?=[:/]|$)/.test(url) ? `cannot fetch ${url}: there is no such host` : null, pending.value, loc);
     },
   },
   readfile: { group: 'Files', name: 'readFile', about: 'Everything in a file, by its path', min: 1, max: 1, part: 'files', t: [[STRING], Fallible(STRING)], fn: (rt, [path], loc) => rt.outcome(missing(rt, path, 'readFile', loc), rt.disk.get(path), loc) },
@@ -386,10 +390,10 @@ for (const type of sizedTypes({ intSizes: 'sized' })) {
 /** The same function with everything settled that depends on the language. */
 const settled = new WeakMap();
 function settle(b, cfg) {
-  if (![b.t, b.about, b.from].some((x) => typeof x === 'function')) return b;
+  if (![b.t, b.about, b.from, b.min].some((x) => typeof x === 'function')) return b;
   if (!settled.has(cfg)) settled.set(cfg, new Map());
   const known = settled.get(cfg);
-  if (!known.has(b)) known.set(b, { ...b, ...(typeof b.t === 'function' && { t: b.t(cfg) }), ...(typeof b.about === 'function' && { about: b.about(cfg) }), ...(b.from && { from: b.from(cfg) }) });
+  if (!known.has(b)) known.set(b, { ...b, ...(typeof b.min === 'function' && { min: b.min(cfg) }), ...(typeof b.t === 'function' && { t: b.t(cfg) }), ...(typeof b.about === 'function' && { about: b.about(cfg) }), ...(b.from && { from: b.from(cfg) }) });
   return known.get(b);
 }
 

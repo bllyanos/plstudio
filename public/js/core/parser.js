@@ -1,5 +1,5 @@
 import { joinVersions, namedOnce, patternNames } from './patterns.js';
-import { applies, callsMessages, saysMessages, checksMessages, genericMessages, hasNotes, hasPatterns, hasTraits, hasTypes, joinsInPatterns, packsBytes, wholeSign } from './schema.js';
+import { applies, callsMessages, saysMessages, checksMessages, genericMessages, hasNotes, hasPatterns, hasTraits, hasTypes, joinsInPatterns, packsBytes, wholeSign, loopsOverParts, saysVoid, LOOP_ITEM } from './schema.js';
 import { endsWithState, armSeparator, bytesValue, canUpdate, concatSign, constructStyle, elseIfWord, errorWords, hasDownHandler, hasMacros, hasRegistries, hasSupervisors, isChar, isTrivia, lambdaExample, marksFields, methodsInside, mutableKeyword, newWord, nullLiteral, numberValue, recordWord, setsNextState, stringValue, supervisorWords, templateParts, tokenize, traitWord, usesArrows, variantWord } from './lexer.js';
 import { PLError, foreignWordHint } from './errors.js';
 import { canonicalName, convertName } from './naming.js';
@@ -624,7 +624,9 @@ class Parser {
       t = { name: 'Tuple', args };
     } else {
       if (!this.isUpper(this.tok)) this.fail(`expected a type, found ${this.describe(this.tok)}`);
-      t = { name: this.next().value, args: [] };
+      if (saysVoid(this.cfg) && this.at('Unit')) this.fail(`${this.cfg.name} calls it \`Void\``);
+      t = { name: saysVoid(this.cfg) && this.at('Void') ? 'Unit' : this.tok.value, args: [] };
+      this.next();
       const [open, close] = { angle: '<>', square: '[]', none: '  ' }[this.cfg.generics];
       if (this.cfg.generics !== 'none' && this.eat(open)) {
         t.args.push(this.typeExpr());
@@ -680,12 +682,26 @@ class Parser {
       this.expect(')', 'to close the loop header');
       return this.node('CFor', t, { init, cond, step, body: this.block() });
     }
-    let name = this.nameToken('a loop variable').value;
-    let index = null;
-    if (this.eat(',')) { index = name; name = this.nameToken('a second loop variable').value; }
+    let { name, parts } = this.loopVariable('a loop variable'), index = null;
+    if (this.eat(',')) {
+      if (parts) this.fail('only the last loop variable is taken apart: for i, (a, b) in ...');
+      index = name;
+      ({ name, parts } = this.loopVariable('a second loop variable'));
+    }
     this.expect('in', 'after the loop variable');
     const iter = this.head();
-    return this.node('ForIn', t, { ...(index && { index }), name, iter, body: this.block() });
+    return this.node('ForIn', t, { ...(index && { index }), name, iter, body: [...(parts ? [parts] : []), ...this.block()] });
+  }
+
+  /** One name, or several in parentheses. Then the loop begins with a line that takes the tuple apart. */
+  loopVariable(what) {
+    const t = this.tok;
+    if (!loopsOverParts(this.cfg) || !this.eat('(')) return { name: this.nameToken(what).value, parts: null };
+    const names = [this.nameToken('a name').value];
+    while (this.eat(',')) names.push(this.nameToken('a name').value);
+    this.expect(')', 'after the loop variables');
+    if (names.length < 2) this.fail('a tuple has at least two parts: for (a, b) in ...', t);
+    return { name: LOOP_ITEM, parts: this.node('Let', t, { names, mutable: this.cfg.mutability === 'mutable_default', ann: null, value: this.node('Ident', t, { name: LOOP_ITEM }) }) };
   }
 
   try() {
@@ -983,6 +999,8 @@ class Parser {
     const marks = {};
     if (!isAsync) for (const word of ['opaque', 'open']) if (this.eatWord(word)) marks[word] = true;
     const kw = this.tok.type === 'keyword' ? this.tok.value : '';
+    const binds = kw ? [this.cfg.varKeyword, this.mut].includes(kw) : this.cfg.varKeyword === 'none' && this.isName(this.tok) && this.is(this.peek(), this.cfg.assignOp, ':', ',');
+    if (vis && !isAsync && !Object.keys(marks).length && binds) return { ...this.statement(), loc: { line: t.line, col: t.col }, vis };
     if (isAsync || !this.records.includes(kw)) this.fail(`expected a declaration, found ${this.describe(this.tok)}`);
     this.next();
     const name = this.nameToken('a name').value;

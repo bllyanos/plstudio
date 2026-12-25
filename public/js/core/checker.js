@@ -1,5 +1,5 @@
 import { leadsTo } from './nodes.js';
-import { givesTasks, sharesTables, applies, checksMessages, hasNotes, hasTraits, hasTypes, readsTypes } from './schema.js';
+import { givesTasks, sharesTables, applies, checksMessages, hasNotes, hasTraits, hasTypes, readsTypes, saysVoid } from './schema.js';
 import { canonicalName, convertName } from './naming.js';
 import { PLError, foreignWordHint } from './errors.js';
 import { asFunction, builtin, byteType, characterType, onlyFunctions } from './builtins.js';
@@ -350,10 +350,10 @@ class Checker {
   /** Whether values of a type have an order, apart from numbers and texts. */
   ordered(type, through = []) {
     if (type.name === 'Char') return true;
-    if (this.cfg.ordering !== 'fields' || through.includes(type.name)) return through.includes(type.name);
+    if (this.cfg.ordering === 'none' || through.includes(type.name)) return through.includes(type.name);
     const can = (t) => !t || (type.params ?? []).includes(t.name) || ABILITIES.Ord.types.includes(t.name) || this.isNumber(t) || this.ordered(t, [...through, type.name]);
-    if (type.name === 'List' || type.name === 'Tuple') return (type.args ?? []).every(can);
-    const own = this.types.get(type.name);
+    if (type.name === 'Tuple' || (type.name === 'List' && this.cfg.ordering === 'fields')) return (type.args ?? []).every(can);
+    const own = this.cfg.ordering === 'fields' && this.types.get(type.name);
     if (!own || own.variants?.some((v) => v.of)) return false;
     const vars = new Map((own.params ?? []).map((p, i) => [p.name, type.args?.[i] ?? null]));
     return (own.variants?.flatMap((v) => v.fields) ?? own.fields).every((f) => can(fill(f.ann, vars)));
@@ -1666,6 +1666,7 @@ class Checker {
     const [first] = types;
     if (key === 'print') return UNIT;
     if (key === 'some') return T('Option', first);
+    if (key === 'ok' && !types.length) return T('Result', UNIT, null);
     if (key === 'ok') return T('Result', first, null);
     if (key === 'err') return T('Result', null, first);
     if (key === 'channel') return T('Channel', null);
@@ -1881,6 +1882,7 @@ class Checker {
     if (p.type !== 'PCtor') return;
     if (known && MADE_OF[p.name] && !this.ctors.has(p.name) && known.name !== MADE_OF[p.name] && !type.nullable) this.report(`this is ${this.say(known)}, which is never ${p.name}`, p.loc);
     const inner = { Some: [type?.args?.[0]], Ok: [type?.args?.[0]], Err: [type?.args?.[1]], ...(!this.ctors.has('Down') && { Down: [this.anyAddress(), STRING] }) }[p.name] ?? this.fieldsOf(p, type);
+    if (p.name === 'Ok' && !p.args.length && saysVoid(this.cfg) && inner[0] && inner[0].name !== 'Unit') this.report(`this Ok carries ${this.say(inner[0])}: write \`Ok(_)\` if it does not matter`, p.loc);
     p.args.forEach((a, i) => this.bind(a, inner[i] ?? null, scope));
   }
 

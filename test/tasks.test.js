@@ -70,3 +70,9 @@ test('every language that has them reads and describes them', () => {
   assert.ok(seen > 100, String(seen));
   assert.equal(run('', cfg()).error, null);
 });
+
+test('among actors, a page that cannot be fetched is a value', () => {
+  const cfg = preset('aether', { concurrency: 'actors', errors: 'result', nullSafety: 'option', stdlibNames: 'global' });
+  prints(cfg, 'print(httpGet("/api/x"))', 'Ok(Response { status: 200, url: "/api/x", body: "healthy" })');
+  prints(cfg, 'print(httpGet("https://nowhere.invalid/x"))', 'Err("cannot fetch https://nowhere.invalid/x: there is no such host")');
+});

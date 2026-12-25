@@ -2,7 +2,7 @@ import { changeState, build, finishProgram, importing } from './nodes.js';
 import { helpers } from './programs.js';
 import { printProgram } from './printer.js';
 import { convertName } from './naming.js';
-import { applies, fieldOf, hasPatterns } from './schema.js';
+import { applies, fieldOf, hasPatterns, LOOP_ITEM } from './schema.js';
 import { endsWithState, hasSupervisors, marksFields, newWord, nullLiteral, repliesAnytime, setsNextState } from './lexer.js';
 import { Bytes, Char } from './values.js';
 import { localRef } from './project.js';
@@ -141,6 +141,10 @@ const SPECIMENS = {
   fieldChange: (c, h) => [marksFields(c) && h.record('Point', pointFields({ mutable: true }), { vis: 'plain' }), letb('start', point(c), null, !marksFields(c)), N('Assign', { target: N('Field', { object: id('start'), name: 'y' }), value: num(5) })],
   copying: (c) => [letb('b', id('a'), null, !marksFields(c)), N('Assign', { target: N('Field', { object: id('b'), name: 'x' }), value: num(5) }), comment(c.copying === 'copy' ? 'a.x is what it was' : 'a.x is 5 as well')],
   equality: (c) => gives(c, bin('==', point(c), point(c)), String(c.equality === 'content')),
+  loopParts: (c, h) => [c.loopParts === 'tuple'
+    ? N('ForIn', { name: LOOP_ITEM, iter: id('scores'), body: [N('Let', { names: ['name', 'score'], value: id(LOOP_ITEM) }), print(id('name'), id('score'))] })
+    : N('ForIn', { name: 'pair', iter: id('scores'), body: [N('Let', { names: ['name', 'score'], value: id('pair') }), print(id('name'), id('score'))] })],
+  nothing: (c) => plain(c.nothing === 'void' ? 'Result[Void, String]   Ok()' : 'Result[Unit, String]   Ok(())'),
   ordering: (c, h) => [letb('sorted', c.ordering === 'fields' ? h.send(id('points'), 'sort') : h.send(id('points'), 'sortBy', lambda(['p'], N('Field', { object: id('p'), name: 'x' }))))],
   fieldPrivacy: (c, h) => [h.record('User', [param('name', Str), { ...param('password', Str), vis: 'priv' }], { ...(c.fieldPrivacy === 'type' && { opaque: true }) })],
   sets: (c) => [letb('seen', c.sets === 'builtin' ? call('set', list(num(3), num(5))) : N('Map', { entries: [3, 5].map((n) => ({ key: num(n), value: N('Bool', { value: true }) })) }))],

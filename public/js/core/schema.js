@@ -13,10 +13,10 @@ export const DEFAULT_CONFIG = Object.freeze({
   interpolation: 'none', concat: 'plus', textUnit: 'codepoint', charType: 'text', textAccess: 'direct', bytesType: 'list',
   fnKeyword: 'fn', fnClauses: 'clauses', shortFn: 'block', lambda: 'fat', returnStyle: 'implicit', returnArrow: 'arrow', callStyle: 'positional', pipeOp: 'enabled',
   matching: 'match', matchArrow: 'fat', armGuard: 'when', listPattern: 'bar', wholePattern: 'none', joinPattern: 'none', bytesPattern: 'none', elseIf: 'else_if', conditional: 'if_expr', guards: 'none',
-  loops: 'for_in', rangeSyntax: 'inclusive', indexed: 'pair', comprehension: 'none', forever: 'loop', loopExit: 'plain',
+  loops: 'for_in', rangeSyntax: 'inclusive', indexed: 'pair', loopParts: 'name', comprehension: 'none', forever: 'loop', loopExit: 'plain',
   dataModel: 'struct_trait', productForm: 'variant', traits: 'none', shapeForm: 'own', methodPlace: 'apart', inheritance: 'open', newWord: 'word', variants: 'enum',
   construct: 'braces', fieldNames: 'always', fieldShorthand: 'on', fieldRest: 'marked', fieldDefaults: 'on', update: 'spread', typeAlias: 'alias',
-  equality: 'content', ordering: 'none', copying: 'share', fieldChange: 'variable', visibility: 'pub_keyword', fieldPrivacy: 'all',
+  equality: 'content', ordering: 'none', nothing: 'unit', copying: 'share', fieldChange: 'variable', visibility: 'pub_keyword', fieldPrivacy: 'all',
   maps: 'call', sets: 'none', indexing: 'crash',
   moduleUnit: 'file', importStyle: 'qualified', resolution: 'relative', cycles: 'forbid', entryPoint: 'main',
   memory: 'gc', cleanup: 'defer', errors: 'result', unusedResult: 'error',
@@ -91,6 +91,13 @@ export const packsBytes = (c) => c.bytesPattern === 'typed' && c.bytesType === '
 /** Something in this language takes values apart. */
 /** What stands between a pattern and a name for the whole value, or null. */
 export const wholeSign = (c) => (hasPatterns(c) ? { as: 'as', equals: '=' }[c.wholePattern] ?? null : null);
+/** Whether a loop over tuples could name their parts. */
+const takesLoopsApart = (c) => c.loops === 'for_in' && c.blocks !== 'sexpr';
+export const loopsOverParts = (c) => takesLoopsApart(c) && c.loopParts === 'tuple';
+/** `Void` instead of `Unit`. Inside, it is always called Unit. */
+export const saysVoid = (c) => hasTypes(c) && c.blocks !== 'sexpr' && c.nothing === 'void';
+/** The name of a loop variable whose parts have names, which no program can write. */
+export const LOOP_ITEM = '(item)';
 export const hasPatterns = (c) => c.matching !== 'if_only' || c.fnClauses === 'clauses' || isActors(c);
 
 /** Values are made and taken apart by the names of their fields. */
@@ -541,6 +548,12 @@ export const STEPS = [
         ],
       },
       {
+        key: 'loopParts', label: 'Looping over tuples', under: ['loops', 'for_in'], when: takesLoopsApart, options: [
+          opt('name', 'for pair in pairs', 'The whole has a name, and the first line takes it apart.'),
+          opt('tuple', 'for (a, b) in pairs', 'Every part has a name at once. Rust, Python, Swift.'),
+        ],
+      },
+      {
         key: 'comprehension', label: 'Building lists', options: [
           opt('none', 'map and filter', 'No extra syntax.'),
           opt('for', '[x for x in items]', 'Reads like a loop inside a list. Python.'),
@@ -619,6 +632,12 @@ export const STEPS = [
         ],
       },
       {
+        key: 'nothing', group: 'Declaring a type', label: 'The type of nothing at all', when: (c) => hasTypes(c) && c.blocks !== 'sexpr', options: [
+          opt('unit', 'Unit', 'A type with one value, which a function gives that gives nothing. Kotlin, Scala, F#.'),
+          opt('void', 'Void, and Ok() without a value', 'A name that many know, and what only worked has nothing to carry. Swift.'),
+        ],
+      },
+      {
         key: 'typeAlias', group: 'Declaring a type', label: 'A new name for a type', when: (c) => hasTypes(c), options: [
           opt('alias', 'Another name', 'Shorter to write, and still the same type. Python, Gleam.'),
           opt('distinct', 'A type of its own', 'An order number is no user number, even if both are Int. Ada, Haskell newtype.'),
@@ -687,6 +706,7 @@ export const STEPS = [
         key: 'ordering', group: 'Comparing', label: 'Which of two values is smaller', options: [
           opt('none', 'Nobody knows', 'Sorting needs a function that says what counts. Go, Kotlin, Gleam.'),
           opt('fields', 'The first field that differs decides', 'Variants count in the order they are declared. Haskell, Elixir, Rust with derive.'),
+          opt('tuples', 'Only tuples, part by part', 'Good for sorting by several things: by (-count, name). A struct says nothing about its order. Swift.'),
         ],
       },
       {

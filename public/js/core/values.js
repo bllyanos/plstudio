@@ -63,6 +63,8 @@ const formatFloat = (v) => (Number.isInteger(v) && Math.abs(v) < 1e21 ? v.toFixe
 
 export const NONE = Object.freeze({ k: 'variant', name: 'None', args: [] });
 export const variant = (name, ...args) => ({ k: 'variant', name, args });
+/** `Ok()`, in a language where that is how it is written. */
+export const nothingWrong = () => ({ ...variant('Ok', undefined), bare: true });
 export const tuple = (items) => ({ k: 'tuple', items });
 export const struct = (type, entries, ctor = null) => ({ k: 'struct', type, ctor, fields: new Map(entries), freed: false });
 const ids = new WeakMap();
@@ -128,6 +130,7 @@ export function format(v, nil = 'null', nested = false, depth = 0) {
   if (v.k === 'map') return `{${[...v.entries.values()].map(([key, x]) => `${inner(key)}: ${inner(x)}`).join(', ')}}`;
   if (Array.isArray(v)) return `[${v.map(inner).join(', ')}]`;
   if (v.k === 'tuple') return `(${v.items.map(inner).join(', ')})`;
+  if (v.k === 'variant' && v.bare) return `${v.name}()`;
   if (v.k === 'variant') return v.args.length ? `${v.name}(${v.args.map(inner).join(', ')})` : v.name;
   if (v.k === 'struct') {
     if (v.type === 'Error') return nested ? `Error(${inner(v.fields.get('message'))})` : format(v.fields.get('message'), nil);
@@ -147,7 +150,7 @@ function partsOf(v, braces) {
   if (v.k === 'tuple') return ['(', v.items.map((x) => ['', x]), ')'];
   if (v.k === 'set') return ['set([', [...v.entries.values()].map((x) => ['', x]), '])'];
   if (v.k === 'map') return ['{', [...v.entries.values()].map(([key, x]) => [`${format(key, 'null', true)}: `, x]), '}'];
-  if (v.k === 'variant') return v.args.length ? [`${v.name}(`, v.args.map((x) => ['', x]), ')'] : null;
+  if (v.k === 'variant') return v.args.length && !v.bare ? [`${v.name}(`, v.args.map((x) => ['', x]), ')'] : null;
   if (v.k === 'struct' && v.type !== 'Error') {
     const name = v.ctor ?? v.type;
     const parts = [...v.fields].map(([key, x]) => [`${key}: `, x]);

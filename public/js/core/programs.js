@@ -523,7 +523,10 @@ function asyncProgram(cfg) {
   const health = str('/api/v1/health'), ready = str('/api/v1/ready');
   const release = cfg.memory === 'manual' ? [call('free', id('res'))] : [];
   const net = h.library('http', 'httpGet');
-  const fetchRes = (awaited) => letb('res', awaited ? N('Await', { value: net.use('httpGet', id('url')) }) : net.use('httpGet', id('url')), T('Response'));
+  // Among actors that fail with a Result, a page that did not come is one too.
+  const mayFail = cfg.concurrency === 'actors' && cfg.errors === 'result';
+  const get = net.use('httpGet', id('url'));
+  const fetchRes = (awaited) => letb('res', awaited ? N('Await', { value: get }) : mayFail ? onResult(method(get, 'unwrap')) : get, T('Response'));
   const status = letb('status', field(id('res'), 'status'), tInt);
 
   if (cfg.concurrency === 'async_await') {
@@ -560,7 +563,7 @@ function asyncProgram(cfg) {
     ];
   }
 
-  if (cfg.actorForm === 'server') return serverProgram(cfg, h, starting(cfg, ['HealthChecker', 'checker']), { health, ready, net, fetchRes, release });
+  if (cfg.actorForm === 'server') return serverProgram(cfg, h, starting(cfg, ['HealthChecker', 'checker']), { health, ready, net, get, mayFail, fetchRes, release });
   if (checksMessages(cfg)) {
     const start = starting(cfg, ['Reporter', 'reporter'], ['HealthChecker', 'checker']);
     const job = (url) => tell(id('checker'), call('Check', url, id('reporter')));
@@ -636,7 +639,7 @@ function starting(cfg, ...actors) {
 }
 
 /** The same job for a server: it remembers what to watch, and reports when asked. */
-function serverProgram(cfg, h, start, { health, ready, net, fetchRes, release }) {
+function serverProgram(cfg, h, start, { health, ready, net, get, mayFail, fetchRes, release }) {
   const tList = T('List', tString);
   const split = cfg.handlers === 'split';
   const added = call('append', id('watched'), id('url'));
@@ -656,7 +659,9 @@ function serverProgram(cfg, h, start, { health, ready, net, fetchRes, release })
       ],
     }),
     ...start.supervisor,
-    fn('check', [param('url', tString)], tString, [fetchRes(false), letb('line', line, tString), ...release, id('line')]),
+    fn('check', [param('url', tString)], tString, mayFail && cfg.matching !== 'if_only' && !release.length
+      ? [match(get, [pCtor('Ok', pBind('res')), line], [pCtor('Err', pBind('why')), text(asText(id('url')), ': ', asText(id('why')))])]
+      : [fetchRes(false), letb('line', line, tString), ...release, id('line')]),
     ...h.entry([
       ...start.lines,
       comment('Watch is sent and forgotten; Report waits for its reply'),

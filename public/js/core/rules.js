@@ -1,5 +1,5 @@
 import { ignoreMark, ignoresByComment } from './names.js';
-import { applies, asksKind, bareMessages, callsMessages, givesTasks, sharesTables, checksMessages, hasPatterns, hasProtocols, hasTraits, hasTypes, delegates, genericMessages, importsLibrary, describes, hasNotes, joinsInPatterns, packsBytes, readsTypes, saysMessages, wholeSign } from './schema.js';
+import { applies, asksKind, bareMessages, callsMessages, givesTasks, sharesTables, checksMessages, hasPatterns, hasProtocols, hasTraits, hasTypes, delegates, genericMessages, importsLibrary, describes, hasNotes, joinsInPatterns, packsBytes, readsTypes, saysMessages, saysVoid, wholeSign } from './schema.js';
 import { endsWithState, callsRegistries, concatSign, constructStyle, declaresMessages, hasChars, hasRegistries, hasSupervisors, isServerLanguage, lambdaExample, listsTypes, recordWord, setsNextState, templateMark, traitWord, variantWord } from './lexer.js';
 import { BUILTINS, builtin, homesOf, inModules, libraryModules, onlyFunctions, packageOf } from './builtins.js';
 import { convertName } from './naming.js';
@@ -37,6 +37,8 @@ const RULES = [
     [variantWord, 'Fields that every variant has can be read directly. Others need a look at the variant first.'],
     [listsTypes, (c) => `A value knows its own type at run time, so a pattern can tell ${c.dataModel === 'class_oop' ? 'classes' : 'structs'} apart without an extra field. Wherever \`Shape\` is expected, each type it lists fits. Numbers and texts cannot be listed: they need a shape around them.`],
     [(c) => c.ordering === 'none', (c) => `Only numbers${hasChars(c) ? ', texts and characters' : ' and texts'} have an order. Sorting anything else needs \`sortBy\`.`],
+    [(c) => c.ordering === 'tuples', 'A tuple has an order if all of its parts do: the first parts that differ decide. Lists and structs have none, and `sortBy` takes a tuple to sort them by several things.'],
+    [(c) => saysVoid(c), 'A function that says no type gives `Void`. `Ok()` is a result that worked and has nothing to carry.'],
     [(c) => c.ordering === 'fields', 'Lists and tuples have an order as well, and a type has one if everything in it does.'],
     [(c) => c.fieldDefaults === 'on', 'A default value is worked out again for every value that needs it. It can use constants and functions, but not the other fields.'],
     [(c) => constructStyle(c) !== 'order', 'Fields can be given in any order.'],

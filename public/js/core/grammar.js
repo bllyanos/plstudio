@@ -1,4 +1,4 @@
-import { applies, checksMessages, hasNotes, hasProtocols, hasTraits, hasTypes, hasPatterns, joinsInPatterns, packsBytes, delegates, genericMessages, saysMessages, wholeSign } from './schema.js';
+import { applies, checksMessages, hasNotes, hasProtocols, hasTraits, hasTypes, hasPatterns, joinsInPatterns, packsBytes, delegates, genericMessages, saysMessages, loopsOverParts, wholeSign } from './schema.js';
 import {
   endsWithState, repliesAnytime,
   armSeparator, canLink, canMonitor, canUpdate, commentPrefix, docBlock, docPrefix, elseIfWord, errorWords, hasDownHandler, hasMacros, hasRegistries, hasSupervisors, isServerLanguage, joinAddress,
@@ -275,7 +275,8 @@ function surfaceGrammar(cfg) {
   if (cfg.loops !== 'functional') {
     const labeled = cfg.loopExit === 'labeled';
     statements.push(['loop', `${labeled ? '[ identifier , ":" ] , ' : ''}( for | while${cfg.forever === 'loop' ? ' | "loop" , block' : ''} )`]);
-    statements.push(['for', cfg.loops === 'for_in' ? '"for" , identifier , [ "," , identifier ] , "in" , expression , block' : '"for" , "(" , simple , ";" , expression , ";" , simple , ")" , block']);
+    if (loopsOverParts(cfg)) statements.push(['loop_variable', 'identifier | "(" , identifier , "," , identifier , { "," , identifier } , ")"']);
+    statements.push(['for', cfg.loops === 'for_in' ? `"for" , ${loopsOverParts(cfg) ? 'loop_variable' : 'identifier'} , [ "," , ${loopsOverParts(cfg) ? 'loop_variable' : 'identifier'} ] , "in" , expression , block` : '"for" , "(" , simple , ";" , expression , ";" , simple , ")" , block']);
     statements.push(['while', '"while" , expression , block']);
     statements.push(['leave', `( "break" | "continue" )${labeled ? ' , [ identifier ]' : ''}`]);
   }

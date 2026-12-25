@@ -201,7 +201,7 @@ export function keywordsFor(cfg) {
 
 /** The names of types and of the values in them that come with the language. */
 export const builtinTypes = (cfg) => new Set([
-  'Int', 'Float', 'String', 'Bool', 'Unit', 'Any', 'List', 'Tuple', 'Option', 'Result', 'Error', 'Future',
+  'Int', 'Float', 'String', 'Bool', 'Unit', 'Void', 'Any', 'List', 'Tuple', 'Option', 'Result', 'Error', 'Future',
   'Channel', 'Pid', 'Ref', 'Address', 'Response', 'Map', 'File', 'Some', 'Ok', 'Err',
   ...sizedTypes(cfg), ...(cfg.decimals === 'builtin' ? ['Decimal'] : []), ...(hasChars(cfg) ? ['Char'] : []), ...(cfg.bytesType === 'own' ? ['Bytes'] : []), ...(cfg.sets === 'builtin' ? ['Set'] : []), ...(givesTasks(cfg) ? ['Task'] : []), ...(sharesTables(cfg) ? ['Table', 'View'] : []),
 ]);
