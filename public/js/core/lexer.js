@@ -251,7 +251,7 @@ function softKeywords(cfg) {
   };
   if (cfg.concurrency === 'actors') {
     // `receive` gives up `after 100`, a message leaves `after 100`, a call waits `within 100`.
-    const duration = (after, before) => (before === undefined || /[\s[]/.test(before)) && (/^[ \t]+[\d(]/.test(after) || (startsName.test(after) && !keywords.has(startsName.exec(after)[1])));
+    const duration = (after, before) => (before === undefined || /[\s[]/.test(before)) && (/^[ \t]+[\d(\p{Lu}]/u.test(after) || (startsName.test(after) && !keywords.has(startsName.exec(after)[1])));
     starts.after = duration;
     if (isServerLanguage(cfg) && cfg.askTimeout === 'limit') starts.within = duration;
   }

@@ -1217,7 +1217,8 @@ class Parser {
 
   child(at, words) {
     const value = this.unary();
-    if (value.type !== 'Call') this.fail('`child` needs a call, like child Worker()', at);
+    // One of another module has that in front.
+    if (value.type !== 'Call' && !(value.type === 'MethodCall' && /^\p{Lu}/u.test(value.name ?? value.method ?? ''))) this.fail('`child` needs a call, like child Worker()', at);
     const named = this.eat('as') ? (hasRegistries(this.cfg) ? { address: this.binary(0) } : { as: this.nameToken('a name for the child').value }) : {};
     const restart = this.isName(this.tok) && this.tok.line === at.line ? this.wordOf(words.restarts, 'when to restart') : 'permanent';
     return this.node('Child', at, { value, ...named, restart });

@@ -63,6 +63,7 @@ test('messages are said with words', () => {
   ok('cast Add(2) on sum after 10\nio.print(call Total() on sum)\ntime.sleep(30)\nif call Total() on sum > 2 { io.print("more") }', '1', 'more');
   ok('sum |> cast Add(2) |> cast Add(3) |> call Total() within 100 |> io.print', '6');
   ok('sum\n  |> cast Add(2) after 10\n  |> call Total()\n  |> io.print\nlet same = sum |> cast Add(1)\nio.print(same == sum)', '1', 'true');
+  ok('let SOON = 10\ncast Add(2) on sum after SOON\ntime.sleep(30)\nio.print(call Total() on sum within SOON)', '3');
   // `on`, `call` and `cast` are names everywhere else.
   ok('let on = 4\nlet call = 1\ncast Add(on) on sum\nio.print(call Total() on sum + call, on)', '6 4');
   const shop = `server Shop { call Price(n: Int) -> Result<Int, String> { if n > 5 { Err("too much") } else { Ok(n * 2) } } }

@@ -23,6 +23,13 @@ test('private names stay private and equal names stay apart', () => {
   fails(aether(), files(main('b.hidden()')), 'link', /hidden/);
 });
 
+test('a supervisor starts servers of another module', () => {
+  const main = (child) => files({ 'src/main.ae': `import "./b"\nsupervisor App {\n  strategy one_for_one\n  child ${child}\n}\nspawn App()\nprint("up")`, 'src/b.ae': 'pub server Sum(n: Int) {\n  call Total() -> Int { n }\n}\npub fn sum() { }' });
+  const cfg = aether({ concurrency: 'actors', onCrash: 'supervisor' });
+  prints(cfg, main('b.Sum(1)'), 'up');
+  fails(cfg, main('b.sum()'), 'syntax', /`child` needs a call, like child Worker\(\)/);
+});
+
 test('cycles are refused or allowed', () => {
   const code = files({ 'src/main.ae': 'import "./a"\nprint(a.even(4))', 'src/a.ae': 'import "./b"\npub fn even(n: Int) -> Bool { if n == 0 { true } else { b.odd(n - 1) } }', 'src/b.ae': 'import "./a"\npub fn odd(n: Int) -> Bool { if n == 0 { false } else { a.even(n - 1) } }' });
   fails(aether(), code, 'link', /import cycle: a -> b -> a/);
