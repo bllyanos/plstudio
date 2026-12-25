@@ -1348,6 +1348,7 @@ class Checker {
       this.fn = { node: m, returns: false };
       const news = m.name === 'Down' ? DOWN.map((what) => (what === 'who' ? this.anyAddress() : STRING)) : [];
       if (m.name === 'Down' && m.params.length !== DOWN.length) this.report(`Down carries ${DOWN.join(' and ')}, not ${m.params.length} value${m.params.length === 1 ? '' : 's'}`, m.loc);
+      if (m.name === 'Shutdown' && m.params.length) this.report('`Shutdown` takes nothing, as it is sent when the program is asked to end', m.loc);
       const byValue = !repliesAnytime(this.cfg);
       const finish = (body, inner) => {
         const result = this.block(body, inner);

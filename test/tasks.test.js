@@ -76,3 +76,10 @@ test('among actors, a page that cannot be fetched is a value', () => {
   prints(cfg, 'print(httpGet("/api/x"))', 'Ok(Response { status: 200, url: "/api/x", body: "healthy" })');
   prints(cfg, 'print(httpGet("https://nowhere.invalid/x"))', 'Err("cannot fetch https://nowhere.invalid/x: there is no such host")');
 });
+
+test('an actor sets its own limits, and a server hears that the program should end', () => {
+  works('actors.limit_memory(1_000_000)\nactors.limit_time(time.infinity)\nactors.limit_time(500)\nio.print("fine")', 'fine');
+  wrong('actors.limit_memory(0)', 'runtime', /cannot do with 0 bytes/);
+  wrong('actors.limit_time("a")', 'check', /Int/);
+  wrong('server Counter() {\n  cast Shutdown(n: Int) {\n    io.print(n)\n  }\n}\nspawn Counter()', 'check', /`Shutdown` takes nothing/);
+});

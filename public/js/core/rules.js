@@ -150,6 +150,7 @@ const RULES = [
     [(c) => c.concurrency === 'actors' && c.onCrash === 'restart', 'An actor is restarted 3 times, then it stays stopped.'],
     [(c) => hasRegistries(c), 'An address belongs to one actor at a time. Taking one that is in use is a crash.'],
     [(c) => c.concurrency === 'csp_channels', 'A channel hands values over in the order they were sent, each to one receiver.'],
+    [(c) => isServerLanguage(c), 'When the system asks the program to end, every server that handles `Shutdown` gets this message, the last that started first. The program waits until they are done, but not for ever. It carries nothing, and a program can send it too.'],
     [() => true, 'When every task waits for another one, the program stops and says so.'],
     [(c) => c.programEnd === 'exit', '`sleep(infinity)` never comes back. At the end of `main` it keeps a service running until somebody stops the program.'],
     [(c) => c.concurrency === 'actors', (c) => `\`infinity\` goes wherever a number of milliseconds goes${isServerLanguage(c) ? ', so it also takes the limit off a call' : ''}. It is no number, so nothing can be calculated with it.`],

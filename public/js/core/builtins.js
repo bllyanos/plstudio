@@ -287,6 +287,9 @@ export const BUILTINS = {
     group: 'Tasks', name: 'addressAs', about: 'The same address with its kind, if it leads to this kind of server, or to one that keeps this protocol', only: ['addressKind', 'as'], min: 2, max: 2, shown: (cfg) => [[leadsTo(cfg, 'a'), T('kind')], Maybe(leadsTo(cfg, 'b'))],
     fn: (rt, [who, kind], loc) => { need(kind?.k === 'actor' || kind?.k === 'protocol', '`actors.as` needs the name of a server or a protocol', loc); return rt.optional(rt.leadsToKind(who, kind, loc), who); },
   },
+  // Programs here are small and end soon, so nobody goes beyond these.
+  limitmemory: { group: 'Tasks', name: 'limitMemory', about: 'How much memory the running actor may have, in bytes. With more it crashes', only: ['concurrency', 'actors'], min: 1, max: 1, t: [[INT], UNIT], fn: (rt, [n], loc) => { need(numArg(n, 'actors.limit_memory', loc) >= 1, `an actor cannot do with ${format(n)} bytes of memory`, loc); return null; } },
+  limittime: { group: 'Tasks', name: 'limitTime', about: 'How long the running actor may take from now on, in milliseconds. After that it crashes. For a server it counts for the message it is at', only: ['concurrency', 'actors'], min: 1, max: 1, t: [[INT], UNIT], from: () => ['Infinity'], fn: (rt, [ms], loc) => { if (ms !== INFINITY) numArg(ms, 'actors.limit_time', loc); return null; } },
   registered: {
     group: 'Tasks', name: 'registered', about: 'The addresses in a registry', shown: (cfg) => [[callsRegistries(cfg) ? T('registry') : STRING], List(leadsTo(cfg, 'a'))], min: 1, max: 1, only: ['actorAddress', 'registry'], t: [[STRING], List(STRING)], fn: (rt, [which], loc) => {
       const registry = callsRegistries(rt.cfg) ? which?.registry : which;
@@ -460,7 +463,7 @@ const MODULES = {
   random: { int: 'randomint', float: 'randomfloat', bytes: 'randombytes', pick: 'randompick', shuffle: 'randomshuffle' },
   system: { args: 'arguments', env: 'environment', exit: 'exitprogram' },
   log: { debug: 'logdebug', info: 'loginfo', warn: 'logwarn', error: 'logerror' },
-  actors: { cast: 'cast', call: 'call', alive: 'alive', as: 'addressas', registered: 'registered' },
+  actors: { cast: 'cast', call: 'call', alive: 'alive', as: 'addressas', registered: 'registered', limitMemory: 'limitmemory', limitTime: 'limittime' },
   tasks: { async: 'taskasync', await: 'taskawait', map: 'taskmap' },
   tables: { new: 'tablenew', view: 'tableview', get: 'tableget', hasKey: 'tablehaskey', length: 'tablelength', put: 'tableput', remove: 'tableremove', add: 'tableadd' },
   assert: { isTrue: 'assert', equal: 'assertequal' },
