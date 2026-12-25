@@ -1,6 +1,6 @@
 import { ignoreMark, ignoresByComment } from './names.js';
 import { applies, asksKind, opensActors, bareMessages, callsMessages, givesTasks, sharesTables, checksMessages, hasPatterns, hasProtocols, hasTraits, hasTypes, delegates, genericMessages, importsLibrary, describes, hasNotes, joinsInPatterns, packsBytes, readsTypes, saysMessages, saysVoid, wholeSign } from './schema.js';
-import { endsWithState, callsRegistries, concatSign, constructStyle, declaresMessages, hasChars, hasRegistries, hasSupervisors, isServerLanguage, lambdaExample, listsTypes, recordWord, setsNextState, templateMark, traitWord, variantWord } from './lexer.js';
+import { commentPrefix, endsWithState, callsRegistries, concatSign, constructStyle, declaresMessages, hasChars, hasRegistries, hasSupervisors, isServerLanguage, lambdaExample, listsTypes, recordWord, setsNextState, templateMark, traitWord, variantWord } from './lexer.js';
 import { BUILTINS, builtin, homesOf, inModules, libraryModules, onlyFunctions, packageOf } from './builtins.js';
 import { convertName } from './naming.js';
 import { printType } from './printer.js';
@@ -187,7 +187,7 @@ const RULES = [
     [(c) => describes(c) && c.docFormat === 'markdown', 'The text is CommonMark.'],
     [(c) => describes(c) && c.docFormat === 'plain', 'The text is shown as it is written. Lines that are indented keep their form.'],
     [(c) => describes(c) && c.docParams === 'tags', 'A `@param` for something that is no parameter is a warning. A missing one is not.'],
-    [(c) => describes(c) && c.docExamples === 'tested', 'An example is a line that starts with `> `, and what it gives stands below it. The tests run it with the names of its module, and compare with `==`.'],
+    [(c) => describes(c) && c.docExamples === 'tested', (c) => `An example says what it gives behind \`${commentPrefix(c)} =>\`. The tests run it with the names of its module, and compare what comes out.`],
     [(c) => describes(c) && c.docMissing !== 'allow', 'Only what other modules can see needs a description. Tests and `main` never do.'],
     [(c) => describes(c) && c.docOutput !== 'editor', 'The manual has only what is public, module by module, in the order of the file.'],
   ]],

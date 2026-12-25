@@ -31,7 +31,7 @@ function linesOf(node, cfg, { write, local }) {
   }
   if (example) {
     const [call, result] = example.map(write);
-    const lines = cfg.docExamples === 'tested' ? [`> ${call}`, result] : [call];
+    const lines = cfg.docExamples === 'tested' ? [`${call}  ${commentPrefix(cfg)} => ${result}`] : [call];
     out.push('');
     if (style === 'tags') out.push('@example');
     out.push(...(isFormatted(cfg) ? ['```', ...lines, '```'] : lines.map((l) => `  ${l}`)));

@@ -21,7 +21,7 @@ test('every form of description prints, and runs', () => {
 test('descriptions look like the design', () => {
   assert.equal(top({ comments: 'hash' }), '# Prices, in whole cents.\n# Nothing is rounded before the end.\n\n## What several of the same cost.\n## `price` is what one costs, in cents.\n## `count` is how many there are.\n## Gives the sum.\n##\n## ```\n## total(10, 3)\n## ```');
   assert.equal(top({ docComments: 'block', docParams: 'tags', docModule: 'none', docFormat: 'plain' }), '/**\n * What several of the same cost.\n *\n * @param price what one costs, in cents\n * @param count how many there are\n * @returns the sum\n *\n * @example\n *   total(10, 3)\n */');
-  assert.match(top({ docComments: 'attribute', docExamples: 'tested' }), /^@moduledoc """\nPrices.*\n"""\n\n@doc """\nWhat.*> total\(10, 3\)\n30\n```\n"""$/s);
+  assert.match(top({ docComments: 'attribute', docExamples: 'tested' }), /^@moduledoc """\nPrices.*\n"""\n\n@doc """\nWhat.*total\(10, 3\)  \/\/ => 30\n```\n"""$/s);
   assert.match(top({ docParams: 'sections' }), /\/\/\/ # Arguments\n\/\/\/ - `price`: what/);
 });
 
