@@ -114,3 +114,19 @@ test('whole files are read by their path', () => {
   prints({ ...c, errors: 'exceptions' }, 'io.print(lists.length(files.lines("prices.txt")))', '2');
   fails(c, 'io.print(files.read(1))', 'check', /String/);
 });
+
+test('more ways to look at a list', () => {
+  const cfg = inModules('aether', { nullSafety: 'option' });
+  const code = 'let all = [1, 2, 3]\nio.print(lists.first(all), lists.last(all), lists.first(lists.drop(all, 9)))\nio.print(lists.find(all, x => x > 1), lists.any(all, x => x > 2), lists.all(all, x => x > 2))\nio.print(lists.take(all, 2), lists.take(all, -1), lists.drop(all, 2), lists.drop(all, -1))';
+  prints(cfg, code, 'Some(1) Some(3) None', 'Some(2) true false', '[1, 2] [] [3] [1, 2, 3]');
+});
+
+test('a pattern can say whose shape it means', () => {
+  const cfg = preset('aether', { matching: 'match', nullSafety: 'option' });
+  const files = (use) => `// file: src/main.ae\nimport "./b"\nlet out = match b.go() { ${use} => "yes", _ => "no" }\nprint(out)\n// file: src/b.ae\npub enum Problem { Gone, Late }\npub fn go() -> Problem { Late }`;
+  prints(cfg, files('b.Late'), 'yes');
+  prints(cfg, files('b.Gone'), 'no');
+  fails(cfg, files('b.Nope'), 'link', /module `b` has no `Nope`/);
+  fails(cfg, files('c.Late'), 'link', /there is no module `c` here/);
+  fails(cfg, files('b.late'), 'syntax', /name of a shape after the module/);
+});

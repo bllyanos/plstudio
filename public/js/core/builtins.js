@@ -351,6 +351,13 @@ export const BUILTINS = {
   deletefile: { group: 'Files', name: 'deleteFile', about: 'Deletes a file', ...MODULES_ONLY, min: 1, max: 1, part: 'files', t: [[STRING], Fallible(UNIT)], fn: (rt, [path], loc) => { const problem = missing(rt, path, 'files.delete', loc); rt.disk.delete(path); return rt.outcome(problem, undefined, loc); } },
 
   // ---- around a program, only in modules: these names are too common to stand alone
+  listfirst: { group: 'Lists', name: 'first', about: 'The first item, if there is one', ...MODULES_ONLY, min: 1, max: 1, t: [[List(A)], Maybe(A)], fn: (rt, [xs], loc) => rt.optional(listArg(xs, 'first', loc).length > 0, xs[0]) },
+  listlast: { group: 'Lists', name: 'last', about: 'The last item, if there is one', ...MODULES_ONLY, min: 1, max: 1, t: [[List(A)], Maybe(A)], fn: (rt, [xs], loc) => rt.optional(listArg(xs, 'last', loc).length > 0, xs.at(-1)) },
+  listfind: { group: 'Lists', name: 'find', about: 'The first item for which the function is true, if there is one', ...MODULES_ONLY, min: 2, max: 2, t: [[List(A), Fn(A, BOOL)], Maybe(A)], fn: function* (rt, [xs, f], loc) { for (const x of listArg(xs, 'find', loc)) if (rt.bool(yield* rt.call(f, [x], loc), loc)) return rt.optional(true, x); return rt.optional(false); } },
+  listany: { group: 'Lists', name: 'any', about: 'Whether the function is true for at least one item', ...MODULES_ONLY, min: 2, max: 2, t: [[List(A), Fn(A, BOOL)], BOOL], fn: function* (rt, [xs, f], loc) { for (const x of listArg(xs, 'any', loc)) if (rt.bool(yield* rt.call(f, [x], loc), loc)) return true; return false; } },
+  listall: { group: 'Lists', name: 'all', about: 'Whether the function is true for every item, which it is if there are none', ...MODULES_ONLY, min: 2, max: 2, t: [[List(A), Fn(A, BOOL)], BOOL], fn: function* (rt, [xs, f], loc) { for (const x of listArg(xs, 'all', loc)) if (!rt.bool(yield* rt.call(f, [x], loc), loc)) return false; return true; } },
+  listtake: { group: 'Lists', name: 'take', about: 'The first items, at most so many', ...MODULES_ONLY, min: 2, max: 2, t: [[List(A), INT], List(A)], fn: (rt, [xs, n], loc) => listArg(xs, 'take', loc).slice(0, countOf(n, 'lists.take', loc)) },
+  listdrop: { group: 'Lists', name: 'drop', about: 'What is left without the first items', ...MODULES_ONLY, min: 2, max: 2, t: [[List(A), INT], List(A)], fn: (rt, [xs, n], loc) => listArg(xs, 'drop', loc).slice(countOf(n, 'lists.drop', loc)) },
   writeout: { group: 'Basics', name: 'writeOut', about: 'Writes a text without ending the line', ...MODULES_ONLY, min: 1, max: 1, t: [[STRING], UNIT], fn: (rt, [text], loc) => rt.write(textArg(text, 'io.write', loc)) },
   readinput: { group: 'Basics', name: 'readInput', about: 'The next line somebody types, if there is one', ...MODULES_ONLY, min: 0, max: 0, t: [[], Maybe(STRING)], fn: (rt) => rt.optional(false) },
   arguments: { group: 'System', name: 'arguments', about: 'What stands behind the program on the command line', ...MODULES_ONLY, min: 0, max: 0, t: [[], List(STRING)], fn: () => [] },
@@ -414,6 +421,8 @@ function settle(b, cfg) {
 // ---- modules --------------------------------------------------------------
 const isText = (v) => typeof v === 'string', isKind = (k) => (v) => v?.k === k;
 /** A function that works on several kinds of value, kept to one of them. */
+/** How many items to take, where less than none is none. */
+const countOf = (n, name, loc) => Math.max(0, Number(plainNumber(numArg(n, name, loc))));
 const only = (key, what, test, ...t) => ({ key, what, test, t });
 const [aList, aMap, aSet, aText] = [['lists', Array.isArray], ['maps', isKind('map')], ['sets', isKind('set')], ['text', isText]];
 
@@ -423,6 +432,7 @@ const MODULES = {
   lists: {
     length: only('length', ...aList, [List(A)], INT), isEmpty: only('isempty', ...aList, [List(A)], BOOL), get: only('get', ...aList, [List(A), INT], Maybe(A)), contains: only('contains', ...aList, [List(A), A], BOOL),
     append: 'append', reverse: 'reverse', join: 'join', sum: 'sum', sort: 'sort', sortBy: 'sortby', map: 'map', filter: 'filter', reduce: 'reduce', forEach: 'foreach', enumerate: 'enumerate', range: 'range',
+    first: 'listfirst', last: 'listlast', find: 'listfind', any: 'listany', all: 'listall', take: 'listtake', drop: 'listdrop',
   },
   maps: {
     from: 'dict', length: only('length', ...aMap, [Dict], INT), isEmpty: only('isempty', ...aMap, [Dict], BOOL), get: only('get', ...aMap, [Dict, K], Maybe(V)), remove: only('remove', ...aMap, [Dict, K], Dict),

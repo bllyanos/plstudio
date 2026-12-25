@@ -918,6 +918,11 @@ class Parser {
     if (!this.isName(t)) this.fail(`expected a pattern, found ${this.describe(t)}`);
     this.next();
     if (t.value === '_') return { type: 'PWild' };
+    if (!this.isUpper(t) && this.at('.') && this.isName(this.peek())) {
+      this.next();
+      if (!this.isUpper(this.tok)) this.fail('a pattern has the name of a shape after the module');
+      return { ...this.anyPattern(), module: t.value };
+    }
     if (this.isUpper(t) && this.at('{') && this.style === 'braces') return this.fieldPatterns(t.value, '}');
     if (!this.at('(')) return this.isUpper(t) ? { type: 'PCtor', name: t.value, args: [] } : { type: 'PBind', name: t.value };
     return this.fieldPatterns(t.value, ')');

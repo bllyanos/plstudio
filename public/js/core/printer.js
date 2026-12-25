@@ -450,6 +450,7 @@ class Printer {
     if (p.type === 'PBind') return this.local(p.name);
     if (p.type === 'PAfter') return `after ${this.expr(p.ms)}`;
     if (p.type === 'PLiteral') return printLiteral(p.value);
+    if (p.module) return `${p.module}.${this.pattern({ ...p, module: null })}`;
     if (p.fields) {
       const list = [...p.fields.map((f) => this.given(this.member(f.name), this.pattern(f.pattern))), ...(p.open && this.cfg.fieldRest === 'marked' ? ['..'] : [])].join(', ');
       return this.style === 'braces' ? `${p.name} { ${list} }` : `${p.name}(${list})`;

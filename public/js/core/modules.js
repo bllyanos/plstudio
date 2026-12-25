@@ -96,6 +96,9 @@ function candidates({ ref, loc }, from, cfg, solution) {
   return [...local, cfg.moduleUnit === 'directory' ? dir : `${dir}/${name}`];
 }
 
+/** The names of all shapes that a module declares. */
+const shapesIn = (mod) => new Set(mod.files.flatMap((f) => f.body).filter((n) => n.type === 'TypeDecl').flatMap((n) => [...(n.variants ?? []), ...(n.kind === 'adt' ? [] : [n])].map((v) => v.name)));
+
 /**
  * @returns {{body: object[], library: object[], all: object[], tests: object[], trace: object[], solution: object, modules: number}}
  * `body` is what a run executes, `library` what a test can call, `all` what gets checked.
@@ -248,6 +251,7 @@ function rewriter(mod, file, order, cfg) {
     if (target.library) return builtin(canonicalName(`${target.library}.${name}`), cfg) ? `${target.library}.${name}` : fail(`module \`${target.library}\` has no \`${name}\``, loc);
     if (target.native) return target.known(name) ? name : fail(`package \`${target.native}\` has no \`${name}\``, loc);
     const decl = target.decls.get(name);
+    if (!decl && shapesIn(target).has(name)) return name;
     if (!decl) fail(`module \`${target.name}\` has no \`${name}\``, loc);
     if (!decl.public && target !== mod) fail(`\`${name}\` is private to module \`${target.name}\``, loc);
     return target.unique.get(name);
@@ -278,7 +282,13 @@ function rewriter(mod, file, order, cfg) {
 
   // Only where there are several modules can something be hidden from one of them.
   const here = order.length > 1 ? { from: mod.name } : {};
-  const marked = (p) => (order.length > 1 ? mapPattern(p, (x) => (x.type === 'PCtor' ? { ...x, ...here } : x)) : p);
+  /** `users.NotFound` in a pattern: the shape has to be one of that module. */
+  const ofModule = ({ module, ...x }) => {
+    if (module && !spaces.get(module)?.decls) fail(`there is no module \`${module}\` here`, x.loc);
+    if (module && !shapesIn(spaces.get(module)).has(x.name)) fail(`module \`${module}\` has no \`${x.name}\``, x.loc);
+    return { ...x, ...here };
+  };
+  const marked = (p) => mapPattern(p, (x) => (x.type === 'PCtor' ? ofModule(x) : x));
   const defaults = (fields) => fields.map((f) => noted(f.default ? { ...f, default: walk(f.default, null) } : f));
 
   const child = (parent, own = []) => ({ own: new Set(own), parent });
