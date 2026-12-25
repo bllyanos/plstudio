@@ -56,6 +56,7 @@ test('bytes are taken apart by how their parts are stored', () => {
 
 test('the same form makes them', () => {
   prints(cfg(), 'let name = b"Ada"\nprint(<<1: U8, length(name): U16, name: Bytes | b"!">>, <<b"a", 258: Little(U16)>>, <<8: Bits(4), 1: Bits(4), -1: I16>>, << -1: I8>>)', 'b"\\x01\\x00\\x03Ada!" b"a\\x02\\x01" b"\\x81\\xff\\xff" b"\\xff"');
+  prints(cfg(), 'print(<<-1: I8, 18446744073709551615: U64>>)', 'b"\\xff\\xff\\xff\\xff\\xff\\xff\\xff\\xff\\xff"');
   fails(cfg(), 'let n = 300\nprint(<<n: U8>>)', 'runtime', /300 does not fit in U8, which goes from 0 to 255/);
   fails(cfg(), 'let n = 4\nprint(<<n: Bits(2), 0: Bits(6)>>)', 'runtime', /4 does not fit in 2 bits/);
   fails(cfg(), 'print(<<300: U8>>)', 'check', /does not fit in a U8/);

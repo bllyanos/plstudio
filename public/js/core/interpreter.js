@@ -888,7 +888,13 @@ class Interpreter {
         return [...items, ...rest];
       }
       case 'Tuple': return tuple(yield* this.evalArgs(node.items, env));
-      case 'Packed': return this.pack(node, yield* this.evalArgs(node.items, env), node.rest ? yield* this.ev(node.rest, env) : undefined, loc);
+      case 'Packed': {
+        // Numbers in the source can be larger than an Int here, so they are taken as they are.
+        const literal = (x) => (x.type === 'Num' && isWhole(x.value) ? BigInt(x.value) : x.type === 'Unary' && x.op === '-' && x.value.type === 'Num' && isWhole(x.value.value) ? -BigInt(x.value.value) : null);
+        const known = node.items.map(literal);
+        const others = yield* this.evalArgs(node.items.filter((_, i) => known[i] === null), env);
+        return this.pack(node, known.map((n) => n ?? others.shift()), node.rest ? yield* this.ev(node.rest, env) : undefined, loc);
+      }
       case 'Lambda': return this.closure(node, env);
       case 'Let': return yield* this.let(node, env);
       case 'Assign': return yield* this.assign(node, env);

@@ -1,4 +1,4 @@
-import { applies, checksMessages, delegates, givesTasks, sharesTables, hasNotes, hasPatterns, hasProtocols, hasTraits, saysMessages, wholeSign } from './schema.js';
+import { applies, packsBytes, checksMessages, delegates, givesTasks, sharesTables, hasNotes, hasPatterns, hasProtocols, hasTraits, saysMessages, wholeSign } from './schema.js';
 import { canonicalName } from './naming.js';
 import { Float } from './values.js';
 
@@ -391,7 +391,9 @@ export function tokenize(code, cfg) {
       continue;
     }
 
-    const multi = operators.find((op) => code.startsWith(op, i));
+    // `<<-1: I8>>` holds a number, and no arrow.
+    const isPacked = packsBytes(cfg) && code[i - 1] === '<' && code[i] === '<';
+    const multi = !isPacked && operators.find((op) => code.startsWith(op, i));
     if (multi) push('operator', i + multi.length);
     else if (SINGLE_OPS.includes(c)) push('operator', i + 1);
     else if (PUNCT.includes(c) || (c === '@' && hasNotes(cfg))) push('punct', i + 1);

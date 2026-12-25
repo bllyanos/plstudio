@@ -818,7 +818,10 @@ class Checker {
       case 'Tuple': return T('Tuple', ...node.items.map((x) => this.infer(x, scope)));
       case 'Packed': {
         node.items.forEach((x, i) => {
-          const unit = node.units[i], got = this.infer(x, scope);
+          const unit = node.units[i];
+          // A number in the source has the type it is stored as, which can be larger than an Int.
+          if (isLiteral(x) && unit && unit.name !== 'Bytes') { this.fitsUnit(x, unit); return; }
+          const got = this.infer(x, scope);
           if (!unit || unit.name === 'Bytes') this.expect(BYTES, got, x.loc ?? loc, 'this part');
           else if (got && !this.isWhole(got)) this.report(`this part is a whole number, stored as ${unit.name}, and not ${this.say(got)}`, x.loc ?? loc);
           this.fitsUnit(x, unit);
