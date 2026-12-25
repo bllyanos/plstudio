@@ -77,10 +77,11 @@ function lexical(cfg) {
     ['number', 'digits , [ "." , digits ] , [ ( "e" | "E" ) , [ "+" | "-" ] , digits ]\n| "0x" , hex , { hex | "_" } | "0b" , bit , { bit | "_" }'],
     ['digits', 'digit , { digit | "_" }'],
     ['string', `'"' , ${mark ? '{ character | hole }' : '{ character }'} , '"'${hasChars(cfg) ? '' : ` | "'" , { character } , "'"`}\n| '"""' , ${mark ? '{ character | newline | hole }' : '{ character | newline }'} , '"""'   (* loses its indentation *)`],
+    ...(cfg.rawText === 'prefix' ? [['raw_string', `'r"' , { any , except '"' } , '"' | 'r"""' , { any | newline } , '"""'   (* a backslash stands for itself *)`]] : []),
     ...(mark ? [['hole', `${q(mark)} , ${lisp ? 'form' : 'expression'} , "}"`]] : []),
     ...(hasChars(cfg) ? [['char', `"'" , character , "'"   (* one character *)`]] : []),
     ...(cfg.bytesType === 'own' ? [['bytes', `'b"' , { character | "\\x" , hex , hex } , '"'`]] : []),
-    ['character', `any , except quotes and "\\" | "\\" , ( "n" | "t" | "r" | "0" | "u{" , hex , { hex } , "}" | any )`],
+    ['character', `any , except quotes and "\\" | "\\" , ( "n" | "t" | "r" | "0" | "u{" , hex , { hex } , "}" | ${cfg.rawText === 'prefix' ? 'any , except letter and digit' : 'any'} )`],
     ['boolean', '"true" | "false"'],
     ['comment', `${q(commentPrefix(cfg))} , { any } , newline`],
     ...(cfg.docComments === 'lines' ? [['doc_comment', `${q(docPrefix(cfg))} , { any } , newline   (* describes what follows *)`]] : []),
@@ -122,7 +123,7 @@ function genericRules(cfg) {
   return [['type_params', `${open} , type_param , { "," , type_param } , ${close}`], ['type_param', one]];
 }
 
-const literals = (cfg) => ['number', 'string', hasChars(cfg) && 'char', cfg.bytesType === 'own' && 'bytes', 'boolean', q(nullLiteral(cfg))].filter(Boolean).join(' | ');
+const literals = (cfg) => ['number', 'string', cfg.rawText === 'prefix' && 'raw_string', hasChars(cfg) && 'char', cfg.bytesType === 'own' && 'bytes', 'boolean', q(nullLiteral(cfg))].filter(Boolean).join(' | ');
 
 /** The words for declaring types, the names of their rules, and what may stand before them. */
 function typeWords(cfg) {

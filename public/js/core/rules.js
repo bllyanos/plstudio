@@ -27,6 +27,7 @@ const RULES = [
     [(c) => c.concat !== 'plus', (c) => `\`+\` only adds numbers. \`${concatSign(c)}\` joins two texts, two lists${c.bytesType === 'own' ? ' or two Bytes' : ''}.`],
     [hasChars, 'A Char is no text: `str(c)` makes one. Double quotes always make a text, single quotes a Char.'],
     [(c) => c.bytesType === 'own', (c) => `Bytes never change, and never turn into a text by themselves. A byte is a number from 0 to 255, and \`\\xff\` writes one that is no letter.${c.textAccess === 'direct' ? ' Positions and loops work on them as on a list.' : ''}`],
+    [(c) => c.rawText === 'prefix', (c) => `In \`r"\\d+"\` nothing is special, so a backslash stands for itself${templateMark(c) ? ' and there are no values in it' : ''}. If it has quotes, it stands in \`r"""..."""\`. In any other text, a backslash before a letter or digit has to mean something.`],
     [(c) => templateMark(c), (c) => `A backslash before \`${templateMark(c)}\` makes it ordinary text. Text over several lines stands between \`"""\` and loses its indentation.`],
     [(c) => !templateMark(c), 'Text over several lines stands between `"""` and loses its indentation.'],
     [() => true, (c) => `Maps${c.sets === 'builtin' ? ' and sets' : ''} keep the order in which ${c.sets === 'builtin' ? 'things' : 'keys'} were added, and are equal without it. Any value can be a key.`],

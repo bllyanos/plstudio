@@ -10,7 +10,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   varKeyword: 'let', mutability: 'immutable_default', rebinding: 'shadow', unusedName: 'warn', unusedMark: 'underscore', assignOp: '=', nullSafety: 'option',
   typing: 'static', inference: 'local', typeSyntax: 'colon_suffix', compatibility: 'nominal', generics: 'angle', bounds: 'named',
   intSizes: 'one', intOverflow: 'checked', division: 'float', intRounding: 'zero', numberMix: 'auto', floatZero: 'crash', decimals: 'none',
-  interpolation: 'none', concat: 'plus', textUnit: 'codepoint', charType: 'text', textAccess: 'direct', bytesType: 'list',
+  interpolation: 'none', concat: 'plus', textUnit: 'codepoint', charType: 'text', textAccess: 'direct', rawText: 'none', bytesType: 'list',
   fnKeyword: 'fn', fnClauses: 'clauses', shortFn: 'block', lambda: 'fat', returnStyle: 'implicit', returnArrow: 'arrow', callStyle: 'positional', pipeOp: 'enabled',
   matching: 'match', matchArrow: 'fat', armGuard: 'when', listPattern: 'bar', wholePattern: 'none', joinPattern: 'none', bytesPattern: 'none', elseIf: 'else_if', conditional: 'if_expr', guards: 'none',
   loops: 'for_in', rangeSyntax: 'inclusive', indexed: 'pair', loopParts: 'name', comprehension: 'none', forever: 'loop', loopExit: 'plain',
@@ -380,6 +380,12 @@ export const STEPS = [
         key: 'textAccess', group: 'Text', label: 'Looking into a text', options: [
           opt('direct', 'Like a list', 'Positions and loops work on text as well. Python, Go, Swift.'),
           opt('functions', 'As a list of characters', 'chars(...) makes the list, so nobody expects it to be free. Rust, Gleam, Elixir.'),
+        ],
+      },
+      {
+        key: 'rawText', group: 'Text', label: 'Text without escapes', options: [
+          opt('none', 'None', 'A backslash in a pattern or a path is written twice. Java, Lua.'),
+          opt('prefix', 'r"..."', 'A backslash stands for itself there, and one without a meaning in any other text is a mistake. Python, Rust.'),
         ],
       },
       {

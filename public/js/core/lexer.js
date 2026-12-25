@@ -269,6 +269,28 @@ function softKeywords(cfg) {
   return (word, after, before, behind) => Object.hasOwn(starts, word) && before !== '.' && starts[word](after, before, behind);
 }
 
+/** Where `r"..."` ends. Nothing in there is special but its quotes. */
+function rawEnd(code, i) {
+  const quote = code.startsWith('"""', i + 1) ? '"""' : '"';
+  const from = i + 1 + quote.length, end = code.indexOf(quote, from), line = code.indexOf('\n', from);
+  if (end === -1 || (quote === '"' && line !== -1 && line < end)) return { end: quote === '"' && line !== -1 ? line : code.length, closed: false };
+  return { end: end + quote.length, closed: true };
+}
+
+const isRaw = (code, i) => code[i] === 'r' && code[i + 1] === '"' && !isIdentPart(code[i - 1] ?? ' ');
+
+/** The first escape between two places that stands for nothing, like `\d`. */
+function wrongEscape(code, from, to, mark) {
+  for (let j = from; j < to;) {
+    if (code[j] === '\\') {
+      if (/[\p{L}\p{N}]/u.test(code[j + 1]) && !/^(?:[ntr0]|u\{[\da-fA-F]{1,6}\})/.test(code.slice(j + 1, j + 10))) return code.slice(j, j + 2);
+      j += 2;
+    } else if (mark && code[from] !== "'" && code.startsWith(mark, j)) j = holeEnd(code, j + mark.length, mark);
+    else j++;
+  }
+  return null;
+}
+
 /** Where the text that starts at `i` ends. Quotes inside a `${...}` belong to the value, not to the text around it. */
 function stringEnd(code, i, mark) {
   const quote = code.startsWith('"""', i) ? '"""' : code[i];
@@ -285,6 +307,7 @@ function stringEnd(code, i, mark) {
 function holeEnd(code, start, mark) {
   let j = start;
   for (let depth = 1; j < code.length && depth && code[j] !== '\n';) {
+    if (isRaw(code, j)) { j = rawEnd(code, j).end; continue; }
     if (code[j] === '"' || code[j] === "'") { j = stringEnd(code, j, mark).end; continue; }
     if (code[j] === '{') depth++;
     if (code[j] === '}') depth--;
@@ -355,6 +378,13 @@ export function tokenize(code, cfg) {
 
     if (c === '"' || c === "'") {
       const { end, closed } = stringEnd(code, i, mark);
+      const wrong = closed && cfg.rawText === 'prefix' ? wrongEscape(code, i, end, mark) : null;
+      push('string', end, !closed ? 'unterminated string' : wrong ? `there is no escape \`${wrong}\`. A backslash is \`\\\\\`, and in \`r"..."\` it stands for itself` : undefined);
+      continue;
+    }
+
+    if (cfg.rawText === 'prefix' && isRaw(code, i)) {
+      const { end, closed } = rawEnd(code, i);
       push('string', end, closed ? undefined : 'unterminated string');
       continue;
     }
@@ -422,7 +452,8 @@ const unescape = (raw) => raw.replace(/\\(?:u\{([\da-fA-F]{1,6})\}|([\s\S]))/g, 
 });
 
 /** What stands between the quotes. Text over several lines starts below its quotes and loses the indentation they share. */
-function contents({ value }) {
+function contents({ value: written }) {
+  const value = written.replace(/^r/, '');
   if (!value.startsWith('"""')) return value.slice(1, -1);
   const lines = value.slice(3, -3).split('\n');
   if (lines.length === 1) return lines[0];
@@ -432,7 +463,7 @@ function contents({ value }) {
   return lines.map((l) => l.slice(margin)).join('\n');
 }
 
-export const stringValue = (tok) => unescape(contents(tok));
+export const stringValue = (tok) => (tok.value[0] === 'r' ? contents(tok) : unescape(contents(tok)));
 
 /** The numbers in `b"..."`. `\xff` is one of them, and any other character is as many as it needs. */
 export function bytesValue({ value }) {

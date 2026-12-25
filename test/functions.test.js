@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { build, finishProgram } from '../public/js/core/nodes.js';
 import { printFile } from '../public/js/core/printer.js';
+import { parse } from '../public/js/core/parser.js';
 import { randomConfig } from '../public/js/core/presets.js';
 import { run } from '../public/js/core/engine.js';
 import { fails, preset, prints, seeded } from './helpers.js';
@@ -265,4 +266,10 @@ test('every way to write functions survives printing and parsing in every langua
       print(call('put', num(7), list(num(1)))),
     ];
   }
+});
+
+test('a field with a capital after `:` is a value, and not a type of a module', () => {
+  const c = preset('pyra', { typing: 'static', typeSyntax: 'prefix', returnArrow: 'colon', shortFn: 'block', visibility: 'capitalized', dataModel: 'struct_trait', fnClauses: 'clauses', matching: 'match' });
+  const program = parse('def f(card): card.Name\n', c);
+  assert.ok(program.body[0].body, 'it has a body');
 });

@@ -1307,7 +1307,7 @@ class Parser {
     const name = this.nameToken('a function name').value;
     const generic = this.typeParams();
     const params = this.params(true, !signatureOnly);
-    const ret = this.returnType();
+    const ret = this.returnType(false, params);
     const when = signatureOnly ? null : this.guard();
     if (when && !this.clauses) this.fail(`functions in ${this.cfg.name} have one body, so nothing chooses between them`, when.loc);
     const body = signatureOnly ? null : this.fnBody();
@@ -1395,14 +1395,20 @@ class Parser {
   }
 
   /** `within` a larger type anything can follow. */
-  returnType(within = false) {
+  returnType(within = false, params = []) {
     if (!this.types) return null;
     switch (this.cfg.returnArrow) {
       case 'arrow': return this.eat('->') ? this.typeExpr() : null;
       case 'colon': {
         if (!this.at(':') || this.peek().type === 'NEWLINE') return null;
         // `def double(n): n * 2` has no type. After one, the line goes on with a sign or ends.
-        if (!within && this.cfg.blocks === 'indent' && this.cfg.shortFn === 'block') return this.attempt(() => { this.next(); const t = this.typeExpr(); return this.at(':', ',', ')', ']', '>', '=', ':=', '<-', '=>', ';', 'when', 'if') || ['NEWLINE', 'EOF'].includes(this.tok.type) ? t : null; });
+        if (!within && this.cfg.blocks === 'indent' && this.cfg.shortFn === 'block') return this.attempt(() => {
+          this.next();
+          // `card.Name` is a field of what the function takes, even if it looks like a type of a module.
+          if (this.peek().value === '.' && params.some((p) => p.name === this.tok.value || (p.pattern && patternNames(p.pattern).includes(this.tok.value)))) return null;
+          const t = this.typeExpr();
+          return this.at(':', ',', ')', ']', '>', '=', ':=', '<-', '=>', ';', 'when', 'if') || ['NEWLINE', 'EOF'].includes(this.tok.type) ? t : null;
+        });
         this.next();
         return this.typeExpr();
       }

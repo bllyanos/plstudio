@@ -76,6 +76,7 @@ const SPECIMENS = {
   concat: (c) => [letb('name', joinTwo(c, id('first'), id('last')))],
   charType: (c) => [letb('initial', c.charType === 'char' ? N('Char', { value: new Char('A') }) : str('A'))],
   textAccess: (c) => [letb('initial', N('Index', { object: c.textAccess === 'direct' ? id('name') : call('chars', id('name')), index: num(0) }))],
+  rawText: (c) => plain(c.rawText === 'prefix' ? 'path = r"C:\\new"' : 'path = "C:\\\\new"'),
   stdlibNames: () => [print(str('Hello'))],
   libraryCalls: () => [letb('count', method(id('scores'), 'length'))],
   bytesType: (c) => [letb('start', c.bytesType === 'own' ? N('Bytes', { value: new Bytes([80, 78, 71]) }) : list(num(80), num(78), num(71)))],

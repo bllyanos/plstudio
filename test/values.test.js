@@ -131,3 +131,13 @@ test('an open file can be an actor, and then no function takes one', () => {
   assert.match(markdownSpec(c), /An open file is an actor/);
   assert.doesNotMatch(markdownSpec({ ...c, concurrency: 'async_await' }), /An open file is an actor/);
 });
+
+test('a raw text takes everything as it is', () => {
+  const raw = preset('aether', { rawText: 'prefix', interpolation: 'hash' });
+  prints(raw, String.raw`print(r"\d+#{x}\", "a\\d\u{41}\"")`, String.raw`\d+#{x}\ a\dA"`);
+  prints(raw, 'let r = 1\nprint("#{r"\\}"}", r, r"""\n  a "b"\n    \\n\n  """)', '\\} 1 a "b"', '  \\n');
+  fails(raw, String.raw`print("\d")`, 'syntax', /no escape `\\d`/);
+  fails(raw, 'print(r"a\nb")', 'syntax', /unterminated/);
+  fails(preset('aether'), 'print(r"a")', 'syntax', /./);
+  prints(preset('aether'), String.raw`print("\d")`, 'd');
+});
