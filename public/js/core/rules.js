@@ -44,6 +44,7 @@ const RULES = [
     [(c) => constructStyle(c) !== 'order', 'Fields can be given in any order.'],
     [(c) => constructStyle(c) !== 'order' && c.fieldNames === 'shapes' && c.blocks !== 'sexpr', 'A shape of a type can be made and taken apart in order, without the names of its fields: `Rect(3, 4)`. A struct always needs them. Fields at the end that have a default can be left out.'],
     [(c) => c.matching === 'match' && c.typing === 'static' && inModules(c) && c.blocks !== 'sexpr', 'A pattern looks for the name of a shape in the type of its value. So two modules can have shapes with the same name, and no pattern has to say which one is meant. It can, with the module in front: `Err(users.NotFound)`. Making such a value takes the module if the name alone is not clear.'],
+    [(c) => c.typing === 'static' && inModules(c) && c.blocks !== 'sexpr', 'A type can have its module in front, as in `row: users.Row`. It needs that where two imported modules have a type with this name.'],
     [(c) => constructStyle(c) !== 'order' && c.concurrency === 'actors', 'What a message carries is given and taken apart in order, like the arguments of a function.'],
     [hasPatterns, 'A binding can take a value apart if its type has one shape. Several shapes need branches.'],
     [(c) => applies('copying', c) && c.copying === 'copy', 'Lists and maps are copied like everything else, and so is what a function gets or gives back. A compiler may leave out a copy nobody can notice.'],

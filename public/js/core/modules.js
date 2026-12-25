@@ -280,6 +280,19 @@ function rewriter(mod, file, order, cfg) {
   }
   for (const [name, unique] of mod.unique) names.set(name, unique);
 
+  /** `users.Row` in an annotation: the type has to be one of that module. */
+  const annotated = (x, loc) => {
+    if (!x || typeof x !== 'object') return;
+    if (x.within) {
+      const target = spaces.get(x.within);
+      const decl = target?.decls?.get(x.name);
+      if (!target && !libraryModules(cfg).some((m) => m.module === x.within)) fail(`there is no module \`${x.within}\` here`, loc);
+      if (target?.decls && !decl) fail(`module \`${x.within}\` has no \`${x.name}\``, loc);
+      if (decl && !decl.public && target !== mod) fail(`\`${x.name}\` is private to module \`${x.within}\``, loc);
+    }
+    for (const [key, v] of Object.entries(x)) if (key !== 'loc') annotated(v, x.loc ?? loc);
+  };
+
   // Only where there are several modules can something be hidden from one of them.
   const here = order.length > 1 ? { from: mod.name } : {};
   /** `users.NotFound` in a pattern: the shape has to be one of that module. */
@@ -402,5 +415,5 @@ function rewriter(mod, file, order, cfg) {
       }
     }
   }
-  return { top: (node) => walk(node, null), body: (list) => block(list, null) };
+  return { top: (node) => { annotated(node); return walk(node, null); }, body: (list) => { annotated(list); return block(list, null); } };
 }

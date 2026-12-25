@@ -126,7 +126,7 @@ class Printer {
       const [l, r] = this.cfg.generics === 'square' ? '[]' : '<>';
       s = `${t.name}${l}${args.map((a) => this.type(a)).join(', ')}${r}`;
     }
-    return `${t.borrow ? '&' : ''}${s}${t.nullable ? '?' : ''}`;
+    return `${t.borrow ? '&' : ''}${t.within ? `${t.within}.` : ''}${s}${t.nullable ? '?' : ''}`;
   }
 
   annotated(name, ann) {

@@ -606,6 +606,9 @@ class Parser {
     return { name, ann };
   }
 
+  /** Whether `users.` stands here, in front of a type. */
+  atModule() { return this.isName(this.tok) && !this.isUpper(this.tok) && this.is(this.peek(), '.') && this.isName(this.peek(2)); }
+
   typeExpr() {
     const borrow = Boolean(this.eat('&'));
     let t;
@@ -623,9 +626,11 @@ class Parser {
       this.expect(')');
       t = { name: 'Tuple', args };
     } else {
+      const within = this.atModule() ? this.next().value : null;
+      if (within) this.next();
       if (!this.isUpper(this.tok)) this.fail(`expected a type, found ${this.describe(this.tok)}`);
       if (saysVoid(this.cfg) && this.at('Unit')) this.fail(`${this.cfg.name} calls it \`Void\``);
-      t = { name: saysVoid(this.cfg) && this.at('Void') ? 'Unit' : this.tok.value, args: [] };
+      t = { name: saysVoid(this.cfg) && this.at('Void') ? 'Unit' : this.tok.value, args: [], ...(within && { within }) };
       this.next();
       const [open, close] = { angle: '<>', square: '[]', none: '  ' }[this.cfg.generics];
       if (this.cfg.generics !== 'none' && this.eat(open)) {
@@ -1401,7 +1406,7 @@ class Parser {
         this.next();
         return this.typeExpr();
       }
-      case 'space': return this.isUpper(this.tok) || this.at('(', '&') || this.atKeyword(this.cfg.fnKeyword) ? this.typeExpr() : null;
+      case 'space': return this.isUpper(this.tok) || this.atModule() || this.at('(', '&') || this.atKeyword(this.cfg.fnKeyword) ? this.typeExpr() : null;
       default: return null;
     }
   }

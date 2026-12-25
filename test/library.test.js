@@ -130,3 +130,12 @@ test('a pattern can say whose shape it means', () => {
   fails(cfg, files('c.Late'), 'link', /there is no module `c` here/);
   fails(cfg, files('b.late'), 'syntax', /name of a shape after the module/);
 });
+
+test('a type can have its module in front', () => {
+  const cfg = preset('aether', {});
+  const files = (type) => `// file: src/main.ae\nimport "./b"\nfn f(row: ${type}, all: List<${type}>) -> ${type} { row }\nprint(f(b.row(), []).n)\n// file: src/b.ae\npub struct Row { n: Int }\nstruct Own { n: Int }\npub fn row() -> Row { Row { n: 1 } }`;
+  prints(cfg, files('b.Row'), '1');
+  fails(cfg, files('b.Own'), 'link', /`Own` is private to module `b`/);
+  fails(cfg, files('b.Nope'), 'link', /module `b` has no `Nope`/);
+  fails(cfg, files('c.Row'), 'link', /there is no module `c` here/);
+});
