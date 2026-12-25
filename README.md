@@ -55,6 +55,9 @@ What you pick there shows in the advice, the notes and the scores.
 Every choice, edited sample and open view is saved as you go, and comes back with the next visit. The browser holds
 a copy until the database has all of it. **Save** puts a version in the library, with its history.
 
+`npm run export -- swarm ../swarmlang` writes the specification and the blueprint of a saved design into a folder.
+PL Studio does not have to run for it.
+
 ## Layout
 
 ```
