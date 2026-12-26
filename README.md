@@ -71,7 +71,8 @@ npm run library -- run ../swarmlang [names]    its programs in the simulator, ne
 ```
 
 Everything happens in memory. A program reaches the servers that it starts itself, over HTTP, WebSockets and TCP, but no
-other host, and nothing secure. There is no SQL: a database only knows the statements of `kv` and `jobs`. A hash of
+other host, and nothing secure. The disk starts with two notes and a small folder `public`, which is also what `assets` can
+take into the program. There is no SQL: a database only knows the statements of `kv` and `jobs`. A hash of
 a password looks like Argon2id, but only the run that made it can check it. Whoever needs any of that hears it as a clear error.
 
 ## Layout

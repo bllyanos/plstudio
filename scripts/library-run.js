@@ -12,7 +12,7 @@ const sources = (dir) => fs.readdirSync(dir, { recursive: true }).filter((f) => 
 /** A text, or bytes that are none. */
 const contentOf = (data) => { try { return new TextDecoder('utf-8', { fatal: true }).decode(data); } catch { return new Bytes([...data]); } };
 /** All files of a project, as the simulator takes them. */
-const project = (dir) => sources(dir).map((f) => `# file: ${f}\n${fs.readFileSync(path.join(dir, f), 'utf8')}`).join('\n');
+const project = (dir) => sources(dir).map((f) => `# file: ${f.replace(/^(packages\/[^/]+)\/src\//, '$1/')}\n${fs.readFileSync(path.join(dir, f), 'utf8')}`).join('\n');
 const where = (code, e) => `${e.phase}${e.line ? `, line ${e.line}` : ''}: ${e.message}${e.line ? `\n      ${code.split('\n')[e.line - 1]?.trim()}` : ''}`;
 
 /** What a program really prints, without what goes to the error output. */
@@ -46,18 +46,23 @@ export function runAll(folder, names) {
   const programs = path.join(folder, 'programs');
   // The disk of the simulator has what these programs find on the real one.
   for (const name of Object.keys(FILES)) delete FILES[name];
+  // A project finds its own files too, as they can become a part of the program. There is one disk for it and its packages.
+  const withFiles = (dir) => {
+    for (const f of fs.readdirSync(dir, { recursive: true })) if (!f.endsWith('.swr') && fs.statSync(path.join(dir, f)).isFile()) FILES[f.replace(/^packages\/[^/]+\//, '')] = contentOf(fs.readFileSync(path.join(dir, f)));
+    return project(dir);
+  };
   for (const f of fs.readdirSync(path.join(programs, 'files'))) FILES[`programs/files/${f}`] = contentOf(fs.readFileSync(path.join(programs, 'files', f)));
   for (const f of fs.readdirSync(programs).sort()) {
     const full = path.join(programs, f), name = path.basename(f, '.swr');
     if (!wanted(name)) continue;
     if (f.endsWith('.swr')) compare(name, fs.readFileSync(full, 'utf8'));
-    else if (fs.statSync(full).isDirectory() && sources(full).length) compare(name, project(full));
+    else if (fs.statSync(full).isDirectory() && sources(full).length) compare(name, withFiles(full));
   }
   const examples = path.join(folder, 'examples');
   for (const name of fs.readdirSync(examples).sort()) {
     const dir = path.join(examples, name);
     if (!wanted(name) || !fs.statSync(dir).isDirectory() || !sources(dir).length) continue;
-    const code = project(dir);
+    const code = withFiles(dir);
     const { output, error } = run(code, cfg, STEPS);
     if (verbose) console.log(output.join('\n'));
     say(`examples/${name}`, code, error && where(code, error));

@@ -1,6 +1,7 @@
 import { PLError } from '../errors.js';
 import { NONE, float } from '../values.js';
 import { dataOf } from '../formats.js';
+import { ASSETS } from './assets.js';
 import { CRYPTO } from './crypto.js';
 import { DATA, made } from './data.js';
 import { FILES } from './files.js';
@@ -34,6 +35,7 @@ const metrics = {
 };
 
 export const NATIVES = {
+  ...ASSETS,
   ...DATA,
   ...regexNatives(made),
   ...timeNatives(made),

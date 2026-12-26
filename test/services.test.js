@@ -8,6 +8,7 @@ import { fixedRules, standardLibrary } from '../public/js/core/rules.js';
 import { markdownSpec } from '../public/js/core/spec.js';
 import { PRESETS } from '../public/js/core/presets.js';
 import { Bytes } from '../public/js/core/values.js';
+import { FILES } from '../public/js/core/library.js';
 import { LIBRARY_DESIGN } from '../public/js/core/library/design.js';
 import { missingIn, sourceModule, sourceNames } from '../public/js/core/library/index.js';
 import { CRYPTO, hmac, isSigned, pbkdf2, publicKey, sha256, sha512, sign } from '../public/js/core/library/crypto.js';
@@ -288,4 +289,24 @@ end
 test('tests run with the library too', () => {
   const code = `# file: main.swr\n${main('io.print(1)')}\n# file: tests/main_test.swr\nimport assert\nimport yaml\n\ntest "a" do\n  assert.is_true(yaml.write(1) == "1\\n")\nend\n`;
   assert.deepEqual(runTests(code, cfg).results.map((r) => r.error), [null]);
+});
+
+test('files become a part of the program', () => {
+  says('_ = files.write("prices.txt", "x")\nio.print(PRICES, assets.bytes("notes.txt"), "notes.txt" |> assets.text)\nio.print(maps.keys(PUBLIC), http.asset(PUBLIC, []).headers, http.asset(PUBLIC, ["app.css"]).body, http.asset(PUBLIC, ["x"]).status)',
+    ['tea 4\njam 7 b"Buy tea" Buy tea', '["app.css", "index.html"] [("content-type", "text/html; charset=utf-8")] b"h1 { color: green }\\n" 404'],
+    'PRICES = assets.text("prices.txt")\nPUBLIC = assets.folder("public")\n', 'io assets files http maps');
+  const wrong = (call, message) => fails(cfg, main(`io.print(${call})`, 'PATH = "notes.txt"\n', 'io assets lists'), 'check', message);
+  wrong('assets.text(PATH)', /^`assets\.text` needs a path that is written out here/);
+  wrong('["notes.txt"] |> lists.map(assets.bytes)', /^`assets\.bytes` needs a path that is written out here/);
+  for (const path of ['/notes.txt', 'public/../notes.txt', '', 'a\\\\b']) wrong(`assets.text("${path}")`, /is no path for `assets`/);
+  wrong('assets.text("gone.txt")', /^there is no gone\.txt\. A path in `assets` starts at the folder of the project$/);
+  wrong('assets.folder("notes.txt")', /^notes\.txt is a file, and no folder/);
+  wrong('assets.text("public")', /^public is a folder/);
+  const before = { ...FILES };
+  try {
+    Object.assign(FILES, { 'public/.secret': 'x', 'public/.git/config': 'x', 'public/a/b.txt': 'x', 'hidden/.x': 'x', 'raw.bin': new Bytes([255]) });
+    says('io.print(maps.keys(assets.folder("public")), assets.bytes("raw.bin"))', ['["a/b.txt", "app.css", "index.html"] b"\\xff"'], '', 'io assets maps');
+    wrong('assets.folder("hidden")', /^there are no files in the folder hidden$/);
+    wrong('assets.text("raw.bin")', /^raw\.bin is no text in UTF-8/);
+  } finally { for (const name of Object.keys(FILES)) if (!Object.hasOwn(before, name)) delete FILES[name]; }
 });

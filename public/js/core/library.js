@@ -15,7 +15,7 @@ export const C_LIBRARY = {
 };
 
 /** The disk of the simulator. */
-export const FILES = { 'prices.txt': 'tea 4\njam 7', 'notes.txt': 'Buy tea' };
+export const FILES = { 'prices.txt': 'tea 4\njam 7', 'notes.txt': 'Buy tea', 'public/index.html': '<h1>Tea</h1>\n', 'public/app.css': 'h1 { color: green }\n' };
 
 /** Where the parts of a large standard library live when it is kept small. */
 export const PACKAGES = { http: ['httpGet'], files: ['readFile', 'readLines', 'open', 'close', 'readAll', 'readLine', 'writeLine'] };

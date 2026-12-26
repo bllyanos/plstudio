@@ -5,6 +5,7 @@ import { PLError, foreignWordHint } from './errors.js';
 import { asFunction, builtin, byteType, characterType, onlyFunctions } from './builtins.js';
 import { conversion, externMessage, fixedField, heldBy, immutableMessage, joinHint, movedMessage, movesData, noAccess, noBytes, rebindMessage, stateMessage } from './interpreter.js';
 import { C_LIBRARY } from './library.js';
+import { assetProblem, notWrittenOut } from './library/assets.js';
 import { Float, sizeLimits } from './values.js';
 import { repliesAnytime, callsRegistries, concatOp, concatSign, constructStyle, hasChars, hasDownHandler, joinAddress, marksFields, setsNextState, sizedTypes, splitAddress } from './lexer.js';
 import { hiddenField } from './shapes.js';
@@ -471,6 +472,17 @@ class Checker {
     if (!decl) return this.report('`reflection.note` needs the name of an annotation', note.loc ?? loc);
     const types = decl.params.map((p) => p.ann);
     return T('Option', types.length === 1 ? types[0] : types.length ? T('Tuple', ...types) : UNIT);
+  }
+
+  /** A file becomes a part of the program, so its path is known and leads to one before that runs. */
+  asset(fn, args, scope, loc) {
+    const before = this.errors.length, name = fn.name.slice('assets.'.length);
+    const type = this.signature(fn, args, scope, loc);
+    if (this.errors.length === before) {
+      const why = args[0].type === 'Str' ? assetProblem(name, args[0].value) : notWrittenOut(name);
+      if (why) this.report(why, loc);
+    }
+    return type;
   }
 
   /** `json.read(text)`: the type goes along to where the program runs. */
@@ -1487,6 +1499,7 @@ class Checker {
     const constant = builtin(canonicalName(node.name), this.cfg)?.constant;
     if (constant && !this.functions.has(node.name)) return constant.t;
     const fn = this.functions.get(node.name);
+    if (fn?.inLibrary && node.name.startsWith('assets.')) return this.report(notWrittenOut(node.name.slice('assets.'.length)), node.loc);
     return fn && this.counted.get(node.name)?.length === 1 ? this.functionType(fn) : T('Function');
   }
 
@@ -1679,6 +1692,7 @@ class Checker {
       const fn = this.functionFor(name, args.length);
       if (fn && READERS.has(name)) return this.readingLibrary(callee, fn, args, scope, loc);
       if (fn && name === 'reflection.note') return this.noteOn(args, scope, loc);
+      if (fn?.inLibrary && name.startsWith('assets.')) return this.asset(fn, args, scope, loc);
       if (fn) return this.signature(fn, args, scope, loc, null, fn.typeParams?.length ? callee : null);
       args.forEach((a) => this.infer(a, scope));
       return this.wrongCount(name, args.length, loc);

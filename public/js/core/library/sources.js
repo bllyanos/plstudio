@@ -315,6 +315,40 @@ pub extern fn is_true(ok: Bool)
 pub extern fn equal[A](got: A, want: A)
 `,
 
+  assets: `# Files that become a part of the program: pages, templates, migrations, pictures. They are read when
+# the program is compiled, so \`swarm run\` and a file from \`swarm build\` find the same ones, and nobody
+# has to bring them along.
+#
+# \`\`\`swarm
+# PAGE = assets.text("templates/page.html")
+#
+# fn main(), do: io.print(strings.replace(PAGE, "{name}", "Ada"))  # => <h1>Hello Ada</h1>
+# \`\`\`
+#
+# A path starts at the folder with the \`swarm.toml\`, or at that of the package it is written in. It is
+# written out, and a file that is not there is a mistake before the program runs. What changes on the
+# disk later changes nothing in a program that runs.
+#
+# All of them together can have 64 MB, and they stay in the memory. A constant holds them once for all
+# actors. What is larger, or only known while the program runs, is for the module \`files\`.
+
+## The text in a file. It has to be UTF-8.
+pub extern fn text(path: String) String
+
+## Everything in a file, also if it is no text.
+pub extern fn bytes(path: String) Bytes
+
+## All files in a folder and in the folders inside of it, by their paths from there, in the order of
+## their names. Those that start with a dot stay out.
+##
+## \`\`\`swarm
+## MIGRATIONS = assets.folder("migrations")
+##
+## fn main(), do: io.print(maps.keys(MIGRATIONS))  # => ["1_users.sql", "2_notes.sql"]
+## \`\`\`
+pub extern fn folder(path: String) Map[String, Bytes]
+`,
+
   bytes: `# Bytes, as they are in files and on the wire. They never change: every function gives new
 # ones. \`strings.bytes\` and \`strings.from_bytes\` turn a text into them and back.
 
@@ -1079,6 +1113,68 @@ end
 
 ## A response with any bytes, like a picture. \`kind\` says what they are: \`image/png\`.
 pub fn bytes(body: Bytes, kind: String) Response, do: Response(headers: [("content-type", kind)], body:)
+
+## A file from a folder in \`assets\`, or a 404 if there is none. \`path\` is what stands behind the address
+## of the folder, and a folder in there stands for its \`index.html\`. Its ending says what kind of file it
+## is. Nothing outside of \`files\` can be reached.
+##
+## \`\`\`swarm
+## PUBLIC = assets.folder("public")
+##
+## fn route(request: Request) Response
+## fn route(Request(method: "GET", path: ["static" | rest], ..)), do: http.asset(PUBLIC, rest)
+## fn route(_), do: http.status(404)
+## #| fn main(), do: io.print(http.asset(PUBLIC, ["app.css"]).headers, http.asset(PUBLIC, ["x"]).status)
+## \`\`\`
+##
+## \`\`\`output
+## [("content-type", "text/css; charset=utf-8")] 404
+## \`\`\`
+pub fn asset(files: Map[String, Bytes], path: List[String]) Response do
+  name = lists.join(path, "/")
+  index = lists.join(path + ["index.html"], "/")
+  match (maps.get(files, name), maps.get(files, index)) do
+    (Some(data), _) -> bytes(data, kind_of(name))
+    (None, Some(data)) -> bytes(data, kind_of(index))
+    _ -> status(404)
+  end
+end
+
+fn kind_of(name: String) String do
+  ending = strings.split(name, ".") |> lists.last |> options.unwrap_or("") |> strings.lower
+  match ending do
+    "avif" -> "image/avif"
+    "css" -> "text/css; charset=utf-8"
+    "csv" -> "text/csv; charset=utf-8"
+    "gif" -> "image/gif"
+    "htm" -> "text/html; charset=utf-8"
+    "html" -> "text/html; charset=utf-8"
+    "ico" -> "image/x-icon"
+    "jpeg" -> "image/jpeg"
+    "jpg" -> "image/jpeg"
+    "js" -> "text/javascript; charset=utf-8"
+    "json" -> "application/json"
+    "map" -> "application/json"
+    "md" -> "text/markdown; charset=utf-8"
+    "mjs" -> "text/javascript; charset=utf-8"
+    "mp3" -> "audio/mpeg"
+    "mp4" -> "video/mp4"
+    "pdf" -> "application/pdf"
+    "png" -> "image/png"
+    "svg" -> "image/svg+xml"
+    "ttf" -> "font/ttf"
+    "txt" -> "text/plain; charset=utf-8"
+    "wasm" -> "application/wasm"
+    "webm" -> "video/webm"
+    "webmanifest" -> "application/manifest+json"
+    "webp" -> "image/webp"
+    "woff" -> "font/woff"
+    "woff2" -> "font/woff2"
+    "xml" -> "application/xml"
+    "zip" -> "application/zip"
+    _ -> "application/octet-stream"
+  end
+end
 
 ## A response with a page for a browser. It goes out as it is, so what people typed has to
 ## go through \`http.escape\` first.
