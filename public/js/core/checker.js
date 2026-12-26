@@ -1,5 +1,5 @@
 import { leadsTo } from './nodes.js';
-import { LOOP_ITEM, hasServices, repliesLater, runsStart, givesTasks, sharesTables, applies, checksMessages, hasNotes, hasTraits, hasTypes, readsTypes, saysVoid } from './schema.js';
+import { LOOP_ITEM, hasServices, hasFieldValues, repliesLater, runsStart, givesTasks, sharesTables, applies, checksMessages, hasNotes, hasTraits, hasTypes, readsTypes, saysVoid } from './schema.js';
 import { canonicalName, convertName } from './naming.js';
 import { PLError, foreignWordHint } from './errors.js';
 import { asFunction, builtin, byteType, characterType, onlyFunctions } from './builtins.js';
@@ -1005,6 +1005,7 @@ class Checker {
       case 'MethodCall': return this.methodCall(node, scope);
       case 'Construct': return this.construct(node, scope);
       case 'Field': return this.field(node, scope);
+      case 'FieldAlone': return this.fieldAlone(node);
       case 'Index': {
         const t = this.infer(node.object, scope);
         const i = this.infer(node.index, scope);
@@ -1917,6 +1918,7 @@ class Checker {
   }
 
   field(node, scope) {
+    if (hasFieldValues(this.cfg) && node.object.type === 'Ident' && this.generics.has(node.object.name) && !scope.find(node.object.name)) return this.report(`\`${node.object.name}\` can be any type, so nobody knows whether it has a field \`${node.name}\`. \`reflection.fields\` lists those that it has`, node.loc);
     const object = this.leads(this.infer(node.object, scope));
     if (!object) return null;
     const supervisor = this.supervisors.get(object.name === 'Ref' || object.name === 'Pid' ? object.args?.[0]?.name : null);
@@ -1939,6 +1941,19 @@ class Checker {
     if (object.name === 'Response') return { status: INT, url: STRING, body: this.cfg.bytesType === 'own' ? BYTES : STRING }[node.name] ?? this.report(`Response has no field \`${node.name}\``, node.loc);
     if (object.name === 'Error') return node.name === 'message' ? null : this.report(`Error has no field \`${node.name}\``, node.loc);
     return this.report(`${this.say(bare(object))} has no field \`${node.name}\``, node.loc);
+  }
+
+  /** `User.age`: the field itself. What is compared with it is the value, so an Option around its type is taken off. */
+  fieldAlone(node) {
+    const type = this.types.get(node.of);
+    const fields = !type || type.distinct ? null : type.kind === 'adt' ? (type.variants.length === 1 && type.variants[0].name === type.name ? type.variants[0].fields : null) : type.fields;
+    if (!fields) return this.report(`\`${node.of}\` is no struct, so there is no field \`${node.of}.${node.name}\``, node.loc);
+    const field = fields.find((f) => f.name === node.name);
+    const hidden = hiddenField(type, field, node.from, this.cfg);
+    if (hidden || !field) return this.report(hidden ?? `${node.of} has no field \`${node.name}\``, node.loc);
+    const open = new Map((type.params ?? []).map((p) => [p.name, null]));
+    const held = fill(field.ann, open);
+    return T(this.types.has('reflection.FieldOf') ? 'reflection.FieldOf' : 'FieldOf', T(node.of, ...open.values()), held?.name === 'Option' ? held.args[0] : held);
   }
 
   // ---- pattern matching

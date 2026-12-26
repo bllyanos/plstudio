@@ -296,6 +296,7 @@ const SPECIMENS = {
     c.annotations === 'typed' && N('AnnotationDecl', { name: 'Column', vis: 'plain', params: [param('name', Str)] }),
     h.record('User', [{ ...param('name', Str), ...(c.annotations === 'typed' && { notes: [note('Column', str('user_name'))] }) }], { vis: 'plain' }),
   ],
+  fieldValues: (c) => plain(c.fieldValues === 'typed' ? 'equals(User.age, 36)' : 'equals("age", 36)'),
   reflection: (c) => plain({ build: 'reflection.fields(User)\nreflection.build(User, values)', read: 'reflection.fields(User)', none: '' }[c.reflection]),
 
   stdlib: (c, h) => { const { imports, use } = h.library('http', 'httpGet'); return [...imports, letb('page', use('httpGet', str('/news')))]; },

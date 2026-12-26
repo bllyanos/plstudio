@@ -69,19 +69,34 @@ const json = (rt, [text, look], loc, type) => readAndCheck(rt, () => parseJson(t
 const declOf = (rt, of) => rt.decls.get(of.name) ?? rt.decls.get(of.type);
 /** A field or a shape as a program sees it. Where it came from goes along, for `reflection.note`. */
 const placed = (value, of) => { Object.defineProperty(value, 'of', { value: of }); return value; };
-function* fieldsOf(rt, decl, fields, loc) {
+function* fieldsOf(rt, decl, fields, loc, as = 'Field') {
   const out = [];
   for (const f of fields) {
     const kind = printType(shorten(f.ann), rt.cfg);
     const fallback = f.default ? some(format(bare(rt, yield* rt.ev(f.default, rt.globals)))) : NONE;
-    out.push(placed(made(rt, 'reflection', 'Field', { place: place(rt, loc), name: f.name, kind, default: fallback, docs: rt.docsOf(decl, f.name) }, loc), f));
+    out.push(placed(made(rt, 'reflection', as, { place: place(rt, f, loc), name: f.name, kind, default: fallback, docs: rt.docsOf(decl, f.name) }, loc), f));
   }
   return out;
+}
+const fieldsIn = (decl) => (decl.kind === 'adt' ? decl.variants.find((v) => v.name === decl.name)?.fields ?? [] : decl.whole ?? decl.fields);
+/** `User.age` as a value. Where nothing says what a parameter of the type is, it is Void. */
+export function* fieldAlone(rt, { of, name }, loc) {
+  const decl = rt.decls.get(of), field = fieldsIn(decl).find((f) => f.name === name);
+  const open = new Set((decl.typeParams ?? []).map((p) => p.name));
+  const settled = (t) => (!t ? t : open.has(t.name) ? { name: 'Unit' } : { ...t, args: t.args?.map(settled) });
+  const [value] = yield* fieldsOf(rt, decl, [{ ...field, ann: settled(field.ann), is: field }], loc, 'FieldOf');
+  return value;
 }
 /** What stands in a value whose type only has a name of its own. */
 const bare = (rt, v) => (v?.k === 'struct' && rt.decls.get(v.type)?.distinct ? bare(rt, [...v.fields.values()][0]) : v);
 const shorten = (t) => (t?.name ? { ...t, name: shortName(t.name), args: t.args?.map(shorten) } : t);
-const place = (rt, loc) => rt.construct(rt.ofLibrary('reflection', 'Place'), [{ value: rt.places = (rt.places ?? 0) + 1 }], loc);
+/** The same part of a program always has the same place. */
+const place = (rt, part, loc) => {
+  rt.places ??= new Map();
+  const of = part.is ?? part;
+  if (!rt.places.has(of)) rt.places.set(of, rt.places.size + 1);
+  return rt.construct(rt.ofLibrary('reflection', 'Place'), [{ value: rt.places.get(of) }], loc);
+};
 
 function* note(rt, [of, wanted], loc) {
   const found = (of.of ?? declOf(rt, of))?.notes?.find((n) => n.of === wanted.name);
@@ -109,10 +124,10 @@ export const DATA = {
   ...checkedBy(made),
   'reflection.name': (rt, [of]) => shortName(of.name),
   'reflection.docs': (rt, [of]) => rt.docsOf(declOf(rt, of)),
-  'reflection.fields': (rt, [of], loc) => { const decl = declOf(rt, of); return fieldsOf(rt, decl, decl.kind === 'adt' ? decl.variants.find((v) => v.name === decl.name)?.fields ?? [] : decl.whole ?? decl.fields, loc); },
+  'reflection.fields': (rt, [of], loc) => { const decl = declOf(rt, of); return fieldsOf(rt, decl, fieldsIn(decl), loc); },
   *'reflection.shapes'(rt, [of], loc) {
     const decl = declOf(rt, of), out = [];
-    for (const v of decl.kind === 'adt' ? decl.variants : [decl]) out.push(placed(made(rt, 'reflection', 'Shape', { place: place(rt, loc), name: shortName(v.name), docs: v === decl ? rt.docsOf(decl) : rt.docsOf(decl, v.name), fields: yield* fieldsOf(rt, decl, v.fields, loc) }, loc), v));
+    for (const v of decl.kind === 'adt' ? decl.variants : [decl]) out.push(placed(made(rt, 'reflection', 'Shape', { place: place(rt, v, loc), name: shortName(v.name), docs: v === decl ? rt.docsOf(decl) : rt.docsOf(decl, v.name), fields: yield* fieldsOf(rt, decl, v.fields, loc) }, loc), v));
     return out;
   },
   'reflection.note': note,

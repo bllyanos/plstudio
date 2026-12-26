@@ -11,6 +11,7 @@ import { versionsOf } from './patterns.js';
 import { hiddenField } from './shapes.js';
 import { readJson } from './formats.js';
 import { nativeFor } from './library/index.js';
+import { fieldAlone } from './library/data.js';
 
 const MAX_STEPS = 3_000_000;
 const MAX_SIZE = 20_000_000; // items or letters in one value
@@ -1081,6 +1082,7 @@ class Interpreter {
         const object = yield* this.ev(node.object, env);
         return node.safe && object === null ? null : this.field(object, node.name, loc, node.from);
       }
+      case 'FieldAlone': return yield* fieldAlone(this, node, loc);
       case 'Index': {
         const object = yield* this.ev(node.object, env);
         const i = yield* this.ev(node.index, env);

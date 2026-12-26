@@ -1,5 +1,5 @@
 import { ignoreMark, ignoresByComment } from './names.js';
-import { applies, hasCLibraries, hasServices, asksKind, opensActors, bareMessages, callsMessages, givesTasks, sharesTables, checksMessages, hasPatterns, hasProtocols, hasTraits, hasTypes, delegates, repliesLater, takesTuples, runsStart, genericMessages, importsLibrary, describes, hasNotes, joinsInPatterns, packsBytes, readsTypes, saysMessages, saysVoid, wholeSign } from './schema.js';
+import { applies, hasCLibraries, hasServices, asksKind, opensActors, bareMessages, callsMessages, givesTasks, sharesTables, checksMessages, hasPatterns, hasProtocols, hasTraits, hasTypes, delegates, repliesLater, takesTuples, hasFieldValues, runsStart, genericMessages, importsLibrary, describes, hasNotes, joinsInPatterns, packsBytes, readsTypes, saysMessages, saysVoid, wholeSign } from './schema.js';
 import { commentPrefix, endsWithState, callsRegistries, concatSign, constructStyle, declaresMessages, hasChars, hasRegistries, hasSupervisors, isServerLanguage, lambdaExample, listsTypes, recordWord, setsNextState, templateMark, traitWord, variantWord } from './lexer.js';
 import { BUILTINS, builtin, homesOf, inModules, libraryModules, onlyFunctions, packageOf } from './builtins.js';
 import { convertName } from './naming.js';
@@ -186,6 +186,8 @@ const RULES = [
     [hasNotes, (c) => `An annotation is declared like a type with fields: \`annotation Column(${c.typeSyntax === 'prefix' ? 'String name' : 'name: String'})\`. \`@Column("id")\` stands before a type, a shape or a field, and each one only once.`],
     [hasNotes, 'Annotations are only data. They change nothing by themselves, and take values that are written out, not calculated.'],
     [(c) => hasNotes(c) && readsTypes(c), '`@json.Name("userName")` says what a field or a shape is called in JSON. Two of them cannot have the same name there.'],
+    [hasFieldValues, (c) => { const of = (...args) => printType(T('FieldOf', ...args), c); return `\`User.age\` is the field itself, a \`${of(T('User'), T('Int'))}\` of the module \`reflection\`, and so is \`users.User.age\` with a module in front. A field that is an Option of an Int is a \`${of(T('User'), T('Int'))}\` too, as one compares it with what is inside, and its \`kind\` says the rest.`; }],
+    [hasFieldValues, 'That works for structs and other names for them. If a variable, a constant or a trait has the name of the type, that one is meant.'],
     [(c) => hasNotes(c) && c.reflection !== 'none', (c) => `The module \`reflection\` gives the fields of a type with their names, types, comments and annotations${c.reflection === 'build' ? ', and makes a value from a map with one entry for each. That checks everything a literal would, and gives a Result' : ''}. It cannot call a function by its name, or change a value.`],
   ]],
   ['Documentation', [

@@ -28,7 +28,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   manifest: 'toml', registry: 'central', depStore: 'project', versioning: 'newest', lockfile: 'lock',
   toolchain: 'single', testing: 'blocks', testPlace: 'beside', formatter: 'canonical', editor: 'lsp',
   docComments: 'lines', docModule: 'top', docFormat: 'markdown', docParams: 'prose', docExamples: 'shown', docMissing: 'allow', docOutput: 'site',
-  decoding: 'tree', missingField: 'option', extraField: 'ignore', fieldSpelling: 'same', shapeTag: 'type', annotations: 'none', reflection: 'none',
+  decoding: 'tree', missingField: 'option', extraField: 'ignore', fieldSpelling: 'same', shapeTag: 'type', annotations: 'none', reflection: 'none', fieldValues: 'none',
   stdlib: 'large', stdlibNames: 'global', stdlibImport: 'always', services: 'none', libraryCalls: 'value', ffi: 'extern', metaprogramming: 'none', evolution: 'edition',
 });
 
@@ -58,6 +58,8 @@ export const hasNotes = (c) => canNote(c) && c.annotations === 'typed';
 const NEEDED = ['naming', 'mutability', 'nullSafety', 'typing', 'compatibility', 'generics', 'bounds', 'intSizes', 'intOverflow', 'division', 'intRounding', 'numberMix', 'floatZero', 'decimals', 'charType', 'textUnit', 'textAccess', 'bytesType', 'fnClauses', 'returnStyle', 'matching', 'dataModel', 'productForm', 'shapeForm', 'traits', 'fieldDefaults', 'fieldNames', 'fieldPrivacy', 'equality', 'ordering', 'indexing', 'errors', 'concurrency', 'actorForm', 'handlers', 'actorState', 'actorAddress', 'addressForm', 'protocol', 'protocols', 'addressKind', 'messageCalls', 'messageTypes', 'emptyMessage', 'askTimeout', 'askResult', 'unknownMessage', 'lostMessage', 'onCrash', 'monitoring', 'downStyle', 'tasks', 'delegation', 'laterReplies', 'sharedTables', 'openFiles', 'nothing', 'cleanup', 'decoding', 'missingField', 'extraField', 'fieldSpelling', 'shapeTag', 'annotations', 'reflection', 'stdlib', 'stdlibNames', 'libraryCalls'];
 const runsLibrary = (c) => NEEDED.every((key) => c[key] === LIBRARY_DESIGN[key]);
 export const hasServices = (c) => c.services === 'built' && runsLibrary(c);
+/** `User.age` is a value of its own, which says what kind of field it is. */
+export const hasFieldValues = (c) => hasServices(c) && c.fieldValues === 'typed';
 export const importsLibrary = (c) => canImportLibrary(c) && c.stdlibImport === 'import';
 /** A message can take any type, when types have parameters and are checked where they are declared. */
 const canTakeAny = (c) => isServer(c) && checksMessages(c) && hasTypes(c) && c.inference !== 'full' && c.generics !== 'none' && c.bounds !== 'late' && c.blocks !== 'sexpr';
@@ -1259,6 +1261,12 @@ export const STEPS = [
           opt('build', 'Reading them and making values', 'Libraries can fill any type themselves, like json does. Only data: nothing is called by its name, and no value changes. Go, Java, C#.'),
           opt('read', 'Only reading them', 'Libraries see fields, types and annotations, for tables and forms.'),
           opt('none', 'Not possible', 'Annotations are for the compiler and its own library. Rust, Haskell.'),
+        ],
+      },
+      {
+        key: 'fieldValues', label: 'A field on its own', under: ['annotations', 'typed'], when: hasServices, options: [
+          opt('none', 'Only by its name', 'A library that needs a field gets a text, and a wrong one shows when the program runs.'),
+          opt('typed', 'User.age', 'The field itself, as a value that knows its type: a `FieldOf` of the user and of a number. So a library can take a field and a value for it, and a wrong name or a mix-up does not compile. Close to key paths in Swift and to Kotlin\'s User::age.'),
         ],
       },
     ],

@@ -3085,7 +3085,8 @@ end
 # end
 # \`\`\`
 #
-# A type goes in by its name. A function that passes one on takes a \`Type[A]\`.
+# A type goes in by its name. A function that passes one on takes a \`Type[A]\`. One field on its own is
+# written \`User.name\`, and is a \`FieldOf[User, String]\`.
 
 import json
 
@@ -3095,6 +3096,33 @@ newtype Place = Int
 ## A field of a type. \`kind\` is its type as it would be written, like \`Option[Int]\`. \`default\`
 ## is the value it has if nobody gives one, as a text, unless that is worked out each time.
 pub struct Field do
+  place: Place
+  name: String
+  kind: String
+  default: Option[String]
+  docs: String
+end
+
+## One field of the struct \`A\`, whose values are a \`B\`: \`User.age\`, or \`users.User.age\` with a module. A
+## field that is an \`Option[Int]\` is a \`FieldOf[User, Int]\` too, and \`kind\` says that it can be missing. So a
+## library can take a field and a value for it, and a mix-up is a mistake when the program is
+## compiled.
+##
+## \`\`\`swarm
+## #| struct User do
+## #|   name: String
+## #|   age: Option[Int]
+## #| end
+## fn pair[A, B](field: FieldOf[A, B], value: B) String, do: "#{field.name} = #{value}"
+##
+## fn main() do
+##   io.print(pair(User.age, 36), User.age.kind)      # => age = 36 Option[Int]
+##   io.print(pair(User.name, 36))      # error: \`value\` in \`pair\` expects String, got Int
+## end
+## \`\`\`
+##
+## \`reflection.note\` takes it like a \`Field\`.
+pub struct FieldOf[A, B] do
   place: Place
   name: String
   kind: String

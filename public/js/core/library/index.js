@@ -89,15 +89,16 @@ function partOf(name) {
 }
 
 /** The modules and the names of types that are mentioned in there. */
-function mentioned(value, mods = new Set(), names = new Set()) {
-  if (Array.isArray(value)) value.forEach((v) => mentioned(v, mods, names));
+function mentioned(value, mods = new Set(), names = new Set(), found = { fields: false }) {
+  if (Array.isArray(value)) value.forEach((v) => mentioned(v, mods, names, found));
   else if (value && typeof value === 'object' && !value.k) {
     if (isUpper(value.name)) names.add(value.name);
     if (value.type === 'Ident' && Object.hasOwn(SOURCES, value.name)) mods.add(value.name);
     if (typeof value.module === 'string' && Object.hasOwn(SOURCES, value.module)) mods.add(value.module);
-    for (const [key, v] of Object.entries(value)) if (key !== 'loc') mentioned(v, mods, names);
+    if (value.type === 'Field' && isUpper(value.object.name)) found.fields = true;
+    for (const [key, v] of Object.entries(value)) if (key !== 'loc') mentioned(v, mods, names, found);
   }
-  return { mods, names };
+  return { mods, names, ...found };
 }
 
 let homes = null;
@@ -110,11 +111,11 @@ function homesOfType(name) {
   return homes.get(name) ?? [];
 }
 
-/** The modules that these files need, each like one that `link` has read from a file. */
-export function libraryFor(files, imported) {
+/** The modules that these files need, each like one that `link` has read from a file. `User.age` needs the type of a field. */
+export function libraryFor(files, imported, hasFields = false) {
   const own = new Set(files.flatMap((f) => f.body).filter((n) => n.name).map((n) => n.name));
-  const { names, mods } = mentioned(files.map((f) => f.body));
-  const wanted = [...imported(mods), ...[...names].filter((n) => !own.has(n)).flatMap(homesOfType)];
+  const { names, mods, fields } = mentioned(files.map((f) => f.body));
+  const wanted = [...(fields && hasFields ? ['reflection'] : []), ...imported(mods), ...[...names].filter((n) => !own.has(n)).flatMap(homesOfType)];
   const found = new Map();
   while (wanted.length) {
     const name = wanted.pop();
