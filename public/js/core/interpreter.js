@@ -1,5 +1,5 @@
 import { endsWithState, repliesAnytime, callsRegistries, concatSign, hasChars, joinAddress, marksFields, mutableKeyword, nullLiteral, setsNextState, sizedTypes, splitAddress } from './lexer.js';
-import { applies, checksMessages, hasServices, hasTraits, saysVoid } from './schema.js';
+import { applies, checksMessages, hasServices, hasTraits, runsStart, saysVoid } from './schema.js';
 import { canonicalName, convertName } from './naming.js';
 import { PLError, foreignWordHint } from './errors.js';
 import { BUILTINS, ProgramEnd, asFunction, builtin, inModules, onlyFunctions } from './builtins.js';
@@ -1491,9 +1491,11 @@ class Interpreter {
     const state = new Env(this.startEnv(node, args, loc), true);
     for (const v of node.state) state.declare(v.name, this.asWritten(v.ann, yield* this.ev(v.value, state), v.loc), assigns);
     task.state = state.vars;
+    let first = node.inLibrary || runsStart(this.cfg) ? node.handlers.find((m) => m.name === 'Start') : null;
     for (;;) {
-      yield* this.wait(() => task.mailbox.length > 0, loc);
-      const item = task.mailbox.shift();
+      if (!first) yield* this.wait(() => task.mailbox.length > 0, loc);
+      const item = first ? { value: variant('Start'), asked: null, loc: first.loc } : task.mailbox.shift();
+      first = null;
       if (item.stops) throw new Signal('stop', undefined, loc);
       Object.assign(task, { item, pending: new Map() });
       const result = yield* this.handle(node, item, state);

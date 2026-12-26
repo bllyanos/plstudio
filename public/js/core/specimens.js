@@ -192,6 +192,14 @@ const SPECIMENS = {
       ]), ...(later && { from: 'caller' }) },
     ] })];
   },
+  startHandler: (c) => {
+    const on = c.startHandler === 'on';
+    const later = (ms) => N('Tell', { ...tell(id('self'), call('Tick')), delay: num(ms) });
+    return [N('ServerDecl', { name: 'Clock', vis: 'plain', params: [], state: [{ name: 'ticks', ann: Int, value: num(0) }], handlers: [
+      on && handler('on', 'Start', [], null, [later(10)]),
+      handler('on', 'Tick', [], null, [later(10), changeState(c, 'ticks', bin('+', id('ticks'), num(1)))]),
+    ].filter(Boolean) })];
+  },
   actorForm: (c) => (c.actorForm === 'server' ? [counter([add(c), total(c)])]
     : [N('ActorDecl', { name: 'Counter', vis: 'plain', messages: [{ name: 'Add', params: [param('n', Int)] }], body: [N('Receive', { arms: [{ pattern: { type: 'PCtor', name: 'Add', args: [{ type: 'PBind', name: 'n' }] }, body: [print(id('n'))] }] })] })]),
   protocol: (c) => [

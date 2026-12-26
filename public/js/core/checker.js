@@ -1,5 +1,5 @@
 import { leadsTo } from './nodes.js';
-import { hasServices, repliesLater, givesTasks, sharesTables, applies, checksMessages, hasNotes, hasTraits, hasTypes, readsTypes, saysVoid } from './schema.js';
+import { hasServices, repliesLater, runsStart, givesTasks, sharesTables, applies, checksMessages, hasNotes, hasTraits, hasTypes, readsTypes, saysVoid } from './schema.js';
 import { canonicalName, convertName } from './naming.js';
 import { PLError, foreignWordHint } from './errors.js';
 import { asFunction, builtin, byteType, characterType, onlyFunctions } from './builtins.js';
@@ -183,7 +183,7 @@ class Checker {
       this.actors.add(node.name);
       if (node.children) this.supervisors.set(node.name, node);
       if (node.handlers) this.servers.set(node.name, node);
-      if (node.handlers) this.protocols.set(node.name, node.handlers.filter((m) => m.name !== 'Down'));
+      if (node.handlers) this.protocols.set(node.name, node.handlers.filter((m) => m.name !== 'Down' && !this.isStart(m, node)));
       else if (node.messages && this.checked) this.protocols.set(node.name, node.messages);
       const twice = (node.messages ?? []).find((m, i, all) => all.findIndex((x) => x.name === m.name) < i);
       if (twice) this.report(`${node.name} declares ${twice.name} twice`, twice.loc);
@@ -197,6 +197,7 @@ class Checker {
       node.messages.forEach((m, i, all) => {
         if (all.findIndex((x) => sameMessage(this.cfg, x, m)) < i) this.report(`${node.name} lists ${m.name} twice`, m.loc);
         if (m.name === 'Down') this.report('Down comes from `monitor`, so no protocol has to list it', m.loc);
+        if (this.isStart(m, node)) this.report('Start runs by itself when a server starts, and nobody sends it. So no protocol lists it', m.loc);
         if (!node.inLibrary) this.needsTypes({ ...m, type: 'Message' });
       });
     }
@@ -1421,6 +1422,10 @@ class Checker {
       const news = m.name === 'Down' ? DOWN.map((what) => (what === 'who' ? this.anyAddress() : STRING)) : [];
       if (m.name === 'Down' && m.params.length !== DOWN.length) this.report(`Down carries ${DOWN.join(' and ')}, not ${m.params.length} value${m.params.length === 1 ? '' : 's'}`, m.loc);
       if (m.name === 'Shutdown' && m.params.length) this.report('`Shutdown` takes nothing, as it is sent when the program is asked to end', m.loc);
+      if (this.isStart(m, node)) {
+        if (m.params.length || m.ret) this.report('`on Start` takes nothing and replies nothing, as nobody sends it: it runs once when the server starts. Give it another name if it is a message', m.loc);
+        else if (m.from) this.report('nobody waits for a reply to Start', m.loc);
+      }
       const byValue = !repliesAnytime(this.cfg);
       const finish = (body, inner) => {
         const result = this.block(body, inner);
@@ -1448,6 +1453,9 @@ class Checker {
     this.server = null;
   }
 
+  /** `on Start`, which is no message. The servers of the library have it in every design. */
+  isStart(m, server) { return m.name === 'Start' && (server.inLibrary || runsStart(this.cfg)); }
+
   /** What a message finds at its target, if the compiler checks that. */
   handlerFor(target, node) {
     const name = target?.args?.[0]?.name;
@@ -1466,6 +1474,7 @@ class Checker {
     const count = (m.args ?? []).length;
     const handler = named.length > 1 ? named.find((x) => x.params.length === count) : named[0];
     if (named.length && !handler) return this.report(`${message} carries ${named.map((x) => x.params.length).sort().join(' or ')} values, got ${count}`, node.loc);
+    if (!handler && message === 'Start' && this.servers.get(name)?.handlers.some((m) => this.isStart(m, this.servers.get(name)))) return this.report(`nobody sends Start: \`on Start\` of ${name} runs by itself when it starts. ${all}`, node.loc);
     if (!handler) return this.report(`${name} does not accept ${message}. ${all}`, node.loc);
     if (handler.kind === 'cast' && node.type === 'Ask') this.report(`${message} is a cast: it never replies, so do not wait for it`, node.loc);
     if (handler.kind === 'call' && node.type === 'Tell') this.report(`${message} is a call: wait for its reply`, node.loc);

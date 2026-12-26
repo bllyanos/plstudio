@@ -22,7 +22,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   moduleUnit: 'file', importStyle: 'qualified', resolution: 'relative', cycles: 'forbid', entryPoint: 'main',
   memory: 'gc', cleanup: 'defer', errors: 'result', unusedResult: 'error',
   concurrency: 'async_await', awaitStyle: 'prefix', channelOps: 'arrow',
-  actorForm: 'server', handlers: 'split', protocol: 'checked', protocols: 'none', messageSyntax: 'operator', messageTypes: 'fixed', delegation: 'none', laterReplies: 'none', messageWords: 'none', emptyMessage: 'parens', messageCalls: 'none', tasks: 'none', sharedTables: 'none', addressKind: 'none', actorAddress: 'ref', actorState: 'next', replyStyle: 'value', addressForm: 'call', mailbox: 'unbounded', onCrash: 'supervisor', superviseStyle: 'otp',
+  actorForm: 'server', handlers: 'split', protocol: 'checked', protocols: 'none', messageSyntax: 'operator', messageTypes: 'fixed', delegation: 'none', laterReplies: 'none', startHandler: 'none', messageWords: 'none', emptyMessage: 'parens', messageCalls: 'none', tasks: 'none', sharedTables: 'none', addressKind: 'none', actorAddress: 'ref', actorState: 'next', replyStyle: 'value', addressForm: 'call', mailbox: 'unbounded', onCrash: 'supervisor', superviseStyle: 'otp',
   monitoring: 'both', downStyle: 'message', askResult: 'crash', askTimeout: 'limit', lostMessage: 'drop', unknownMessage: 'crash',
   sharing: 'copy', scheduling: 'preempt', programEnd: 'wait',
   manifest: 'toml', registry: 'central', depStore: 'project', versioning: 'newest', lockfile: 'lock',
@@ -68,6 +68,9 @@ export const delegates = (c) => canDelegate(c) && c.delegation === 'delegate';
 const canReplyLater = (c) => canDelegate(c) && checksMessages(c) && c.stdlibNames === 'modules';
 /** `on Take() Item from caller`: the server keeps who waits, and `actors.reply` replies later. */
 export const repliesLater = (c) => canReplyLater(c) && c.laterReplies === 'from';
+const canStart = (c) => isServer(c) && c.handlers === 'shared' && c.blocks !== 'sexpr';
+/** `on Start` runs by itself before the first message, and nobody can send it. */
+export const runsStart = (c) => canStart(c) && c.startHandler === 'on';
 const canSayMessages = (c) => isServer(c) && c.messageSyntax === 'operator' && c.blocks !== 'sexpr';
 /** `call Total() on counter` and `cast Add(1) on counter`, in words. */
 export const saysMessages = (c) => canSayMessages(c) && c.messageWords === 'on';
@@ -906,6 +909,12 @@ export const STEPS = [
         key: 'laterReplies', label: 'Replies that wait for something', under: ['actorForm', 'server'], when: canReplyLater, options: [
           opt('none', 'A handler always replies', 'Whoever cannot get an answer yet has to ask again, or leaves its address and waits for a message.'),
           opt('from', 'on Take Item from caller', 'The handler names whoever waits, the server keeps that in its state, and `actors.reply(caller, item)` replies when the time has come. It says whether somebody still waited. The `from` of handle_call and GenServer.reply, with types.'),
+        ],
+      },
+      {
+        key: 'startHandler', label: 'What a server does first', under: ['actorForm', 'server'], when: canStart, options: [
+          opt('none', 'It waits for a message', 'The state gets its first values, and nothing else happens. Whoever starts the server also has to send it what gets it going.'),
+          opt('on', 'on Start', 'A handler that runs once before the first message, and again after every restart. It can plan messages to itself, load what takes a while and set the state. Nobody can send `Start`. The `handle_continue` of GenServer.'),
         ],
       },
       {
