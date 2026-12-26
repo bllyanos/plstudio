@@ -330,6 +330,8 @@ export function shapesOf(nodes, cfg) {
       case 'Tell': case 'Ask':
         if (node.message.type === 'Construct' && (checksMessages(cfg) || !ctors.has(node.message.name))) fail(`what a message carries is given in order: ${cfg.blocks === 'sexpr' ? `(${node.message.name} ...)` : `${node.message.name}(...)`}`, node.message.loc);
         return out;
+      // An alias leads to the type itself. Nothing says yet what its parameters are.
+      case 'FieldAlone': return { ...out, of: aliases.has(node.of) ? expand({ name: node.of, args: aliases.get(node.of).typeParams?.map(() => null) }, node.loc).name : node.of };
       default: return out;
     }
   }

@@ -1,5 +1,5 @@
 import { leadsTo } from './nodes.js';
-import { hasServices, repliesLater, givesTasks, sharesTables, applies, checksMessages, hasNotes, hasTraits, hasTypes, readsTypes, saysVoid } from './schema.js';
+import { LOOP_ITEM, hasServices, hasFieldValues, writesHtml, repliesLater, runsStart, givesTasks, sharesTables, applies, checksMessages, hasNotes, hasTraits, hasTypes, readsTypes, saysVoid } from './schema.js';
 import { canonicalName, convertName } from './naming.js';
 import { PLError, foreignWordHint } from './errors.js';
 import { asFunction, builtin, byteType, characterType, onlyFunctions } from './builtins.js';
@@ -10,6 +10,7 @@ import { assetProblem, notWrittenOut } from './library/assets.js';
 import { Float, sizeLimits } from './values.js';
 import { repliesAnytime, callsRegistries, concatOp, concatSign, constructStyle, hasChars, hasDownHandler, joinAddress, marksFields, setsNextState, sizedTypes, splitAddress } from './lexer.js';
 import { hiddenField } from './shapes.js';
+import { layoutOf, whyNotHere } from './html.js';
 import { failingStep, holdsType, typeToString } from './ast.js';
 import { LEADS, printPattern, printType } from './printer.js';
 import { LIBRARY_NOTES, fieldKey, isSingle, isWrittenOut, shapeKey, shapesIn, unreadable } from './formats.js';
@@ -183,7 +184,7 @@ class Checker {
       this.actors.add(node.name);
       if (node.children) this.supervisors.set(node.name, node);
       if (node.handlers) this.servers.set(node.name, node);
-      if (node.handlers) this.protocols.set(node.name, node.handlers.filter((m) => m.name !== 'Down'));
+      if (node.handlers) this.protocols.set(node.name, node.handlers.filter((m) => m.name !== 'Down' && !this.isStart(m, node)));
       else if (node.messages && this.checked) this.protocols.set(node.name, node.messages);
       const twice = (node.messages ?? []).find((m, i, all) => all.findIndex((x) => x.name === m.name) < i);
       if (twice) this.report(`${node.name} declares ${twice.name} twice`, twice.loc);
@@ -197,6 +198,7 @@ class Checker {
       node.messages.forEach((m, i, all) => {
         if (all.findIndex((x) => sameMessage(this.cfg, x, m)) < i) this.report(`${node.name} lists ${m.name} twice`, m.loc);
         if (m.name === 'Down') this.report('Down comes from `monitor`, so no protocol has to list it', m.loc);
+        if (this.isStart(m, node)) this.report('Start runs by itself when a server starts, and nobody sends it. So no protocol lists it', m.loc);
         if (!node.inLibrary) this.needsTypes({ ...m, type: 'Message' });
       });
     }
@@ -392,8 +394,9 @@ class Checker {
     }
     if (node.type === 'Lambda') {
       const args = want?.name === 'Function' && want.args.length ? want.args : [];
-      if (args.length && args.length - 1 !== node.params.length) this.report(`this function takes ${node.params.length} argument${node.params.length === 1 ? '' : 's'}, but it is called with ${args.length - 1}`, node.loc);
       const inner = new Scope(scope);
+      if (node.splits && args.length === 2) return this.takesTuple(node, args, inner);
+      if (args.length && args.length - 1 !== node.params.length) this.report(`this function takes ${node.params.length} argument${node.params.length === 1 ? '' : 's'}, but it is called with ${args.length - 1}`, node.loc);
       node.params.forEach((p, i) => this.introduce(p, args.length > i + 1 ? args[i] : null, inner, node.loc));
       const result = this.given(node, args.at(-1), inner);
       return T('Function', ...node.params.map((_, i) => (args.length > i + 1 ? args[i] : null)), result);
@@ -411,6 +414,19 @@ class Checker {
       return fn ? this.functionType(fn) : this.report(`no version of \`${node.name}\` takes ${want.args.length - 1} argument${want.args.length === 2 ? '' : 's'}`, node.loc);
     }
     return this.infer(node, scope);
+  }
+
+  /** One tuple comes, and each of its parts gets a name. If nothing else says what comes, this does. */
+  takesTuple(node, [whole, result], scope) {
+    const count = node.params.length;
+    const type = whole ?? T('Tuple', ...node.params.map(() => null));
+    const fits = type.name === 'Tuple' && type.args.length === count;
+    if (type.name === 'Tuple' && !fits) this.report(`this function has ${count} names for the ${type.args.length} values of ${this.say(type)}. Write \`_\` for what it does not need`, node.loc);
+    else if (!fits) this.report(`this function takes ${count} arguments, but it is called with one, which is ${this.say(type)}`, node.loc);
+    // What comes has to have a name, and a part of a tuple does not.
+    node.isSplit = true;
+    node.params.forEach((p, i) => this.introduce(p, fits ? type.args[i] : null, scope, node.loc));
+    return T('Function', type, this.given(node, result, scope));
   }
 
   /** Tells every `json.read` that this value comes from what it has to give. */
@@ -539,11 +555,17 @@ class Checker {
   given(node, want, scope) {
     const isBlock = node.body.type === 'Block';
     const saved = this.lambda;
+    this.block(node.parts ?? [], scope);
     const own = this.lambda = { want, returned: [], failed: [] };
     if (isBlock && this.cfg.returnStyle === 'implicit') this.expecting(node.body, want);
     const last = isBlock ? this.block(node.body.body, scope) : this.inferAs(node.body, want, scope);
     this.lambda = saved;
     if (isBlock) this.lambdas.add(node);
+    // Where nothing is wanted, nobody looks at what comes last.
+    if (saysVoid(this.cfg) && want?.name === 'Unit' && !own.returned.some((t) => t && t.name !== 'Unit')) {
+      for (const { t, loc } of own.failed) this.leaves(t, UNIT, 'this function', loc);
+      return UNIT;
+    }
     const falls = !isBlock || (this.cfg.returnStyle === 'implicit' && !this.endsEarly(node.body.body));
     const types = [...(falls ? [last] : []), ...own.returned];
     const type = types.length ? this.unify(types) : isBlock && !this.endsEarly(node.body.body) ? UNIT : null;
@@ -574,7 +596,7 @@ class Checker {
   }
 
   introduce(name, type, scope, loc, mutable = false) {
-    if (this.reuse !== 'shadow' && name !== '_' && scope.findLocal(name) && !(this.reuse === 'block' && scope.vars.has(name))) this.report(rebindMessage(name, this.cfg), loc);
+    if (this.reuse !== 'shadow' && name !== '_' && !name.startsWith(LOOP_ITEM) && scope.findLocal(name) && !(this.reuse === 'block' && scope.vars.has(name))) this.report(rebindMessage(name, this.cfg), loc);
     scope.add(name, type, mutable);
   }
 
@@ -587,7 +609,7 @@ class Checker {
   expect(want, got, loc, what) {
     if (this.compatible(want, got)) return;
     if (got.name === 'Null') this.report(`${what} is ${this.say(want)} and can never be null`, loc);
-    else this.report(`${what} expects ${this.say(want)}, got ${this.say(got)}${want.name === 'Address' && got.name === 'String' ? `. ${this.visibly()}` : ''}${this.whyNot(want, got)}`, loc);
+    else this.report(`${what} expects ${this.say(want)}, got ${this.say(got)}${want.name === 'Address' && got.name === 'String' ? `. ${this.visibly()}` : ''}${this.whyNot(want, got)}${/^(html\.)?Html$/.test(want.name) && got.name === 'String' && writesHtml(this.cfg) ? '. Write a page as `html"..."`' : ''}`, loc);
   }
 
   /** What is missing where an address does not keep a protocol. */
@@ -795,6 +817,7 @@ class Checker {
     }
     if (node.names.length > 1) {
       if (got?.name === 'Tuple' && got.args.length !== node.names.length) this.report(`there are ${node.names.length} names for ${got.args.length} values`, node.loc);
+      else if (got && got.name !== 'Tuple' && got.name !== 'Any' && node.value.name?.startsWith(LOOP_ITEM)) this.report(`there are ${node.names.length} names for one value of the type ${this.say(got)}`, node.loc);
       node.names.forEach((n, i) => this.introduce(n, got?.name === 'Tuple' ? got.args[i] ?? null : null, scope, node.loc, mutable));
       return UNIT;
     }
@@ -832,6 +855,7 @@ class Checker {
         if (typeof node.value === 'bigint' && this.cfg.intOverflow === 'checked' && BigInt.asIntN(64, node.value) !== node.value) this.report(`${node.value} does not fit in an Int, which has 64 bits`, loc);
         return node.value instanceof Float ? FLOAT : LITERAL;
       case 'Template': { const types = node.parts.map((p) => this.infer(p, scope)); return this.addressOf(node, () => types.at(this.leadsFromLeft ? 0 : -1)) ?? STRING; }
+      case 'Html': return this.html(node, scope);
       case 'Map': {
         const types = [0, 1].map((side) => this.together(node.entries.map((e) => this.infer(side ? e.value : e.key, scope)), side ? 'a map' : 'the keys of a map', loc));
         return T('Map', ...types);
@@ -988,6 +1012,7 @@ class Checker {
       case 'MethodCall': return this.methodCall(node, scope);
       case 'Construct': return this.construct(node, scope);
       case 'Field': return this.field(node, scope);
+      case 'FieldAlone': return this.fieldAlone(node);
       case 'Index': {
         const t = this.infer(node.object, scope);
         const i = this.infer(node.index, scope);
@@ -1421,6 +1446,10 @@ class Checker {
       const news = m.name === 'Down' ? DOWN.map((what) => (what === 'who' ? this.anyAddress() : STRING)) : [];
       if (m.name === 'Down' && m.params.length !== DOWN.length) this.report(`Down carries ${DOWN.join(' and ')}, not ${m.params.length} value${m.params.length === 1 ? '' : 's'}`, m.loc);
       if (m.name === 'Shutdown' && m.params.length) this.report('`Shutdown` takes nothing, as it is sent when the program is asked to end', m.loc);
+      if (this.isStart(m, node)) {
+        if (m.params.length || m.ret) this.report('`on Start` takes nothing and replies nothing, as nobody sends it: it runs once when the server starts. Give it another name if it is a message', m.loc);
+        else if (m.from) this.report('nobody waits for a reply to Start', m.loc);
+      }
       const byValue = !repliesAnytime(this.cfg);
       const finish = (body, inner) => {
         const result = this.block(body, inner);
@@ -1448,6 +1477,9 @@ class Checker {
     this.server = null;
   }
 
+  /** `on Start`, which is no message. The servers of the library have it in every design. */
+  isStart(m, server) { return m.name === 'Start' && (server.inLibrary || runsStart(this.cfg)); }
+
   /** What a message finds at its target, if the compiler checks that. */
   handlerFor(target, node) {
     const name = target?.args?.[0]?.name;
@@ -1466,6 +1498,7 @@ class Checker {
     const count = (m.args ?? []).length;
     const handler = named.length > 1 ? named.find((x) => x.params.length === count) : named[0];
     if (named.length && !handler) return this.report(`${message} carries ${named.map((x) => x.params.length).sort().join(' or ')} values, got ${count}`, node.loc);
+    if (!handler && message === 'Start' && this.servers.get(name)?.handlers.some((m) => this.isStart(m, this.servers.get(name)))) return this.report(`nobody sends Start: \`on Start\` of ${name} runs by itself when it starts. ${all}`, node.loc);
     if (!handler) return this.report(`${name} does not accept ${message}. ${all}`, node.loc);
     if (handler.kind === 'cast' && node.type === 'Ask') this.report(`${message} is a cast: it never replies, so do not wait for it`, node.loc);
     if (handler.kind === 'call' && node.type === 'Tell') this.report(`${message} is a call: wait for its reply`, node.loc);
@@ -1892,6 +1925,7 @@ class Checker {
   }
 
   field(node, scope) {
+    if (hasFieldValues(this.cfg) && node.object.type === 'Ident' && this.generics.has(node.object.name) && !scope.find(node.object.name)) return this.report(`\`${node.object.name}\` can be any type, so nobody knows whether it has a field \`${node.name}\`. \`reflection.fields\` lists those that it has`, node.loc);
     const object = this.leads(this.infer(node.object, scope));
     if (!object) return null;
     const supervisor = this.supervisors.get(object.name === 'Ref' || object.name === 'Pid' ? object.args?.[0]?.name : null);
@@ -1914,6 +1948,34 @@ class Checker {
     if (object.name === 'Response') return { status: INT, url: STRING, body: this.cfg.bytesType === 'own' ? BYTES : STRING }[node.name] ?? this.report(`Response has no field \`${node.name}\``, node.loc);
     if (object.name === 'Error') return node.name === 'message' ? null : this.report(`Error has no field \`${node.name}\``, node.loc);
     return this.report(`${this.say(bare(object))} has no field \`${node.name}\``, node.loc);
+  }
+
+  /** A page, in which no value may become anything but text. */
+  html(node, scope) {
+    const own = this.types.has('html.Html') ? 'html.Html' : 'Html';
+    const { places, open } = layoutOf(node.parts);
+    const is = { isHtml: (t) => t?.name === own, isNumber: (t) => this.isNumber(t), isNew: (t) => Boolean(this.types.get(t.name)?.distinct) };
+    node.parts.forEach((part, i) => {
+      if (places[i].text !== undefined) return;
+      const type = this.infer(part, scope);
+      const why = type && whyNotHere(places[i], type, (t) => this.say(t), is);
+      if (why) this.report(why, part.loc ?? node.loc);
+    });
+    if (open) this.report(`this HTML ${open}. Whatever stands behind it in the page would get into it`, node.loc);
+    return T(own);
+  }
+
+  /** `User.age`: the field itself. What is compared with it is the value, so an Option around its type is taken off. */
+  fieldAlone(node) {
+    const type = this.types.get(node.of);
+    const fields = !type || type.distinct ? null : type.kind === 'adt' ? (type.variants.length === 1 && type.variants[0].name === type.name ? type.variants[0].fields : null) : type.fields;
+    if (!fields) return this.report(`\`${node.of}\` is no struct, so there is no field \`${node.of}.${node.name}\``, node.loc);
+    const field = fields.find((f) => f.name === node.name);
+    const hidden = hiddenField(type, field, node.from, this.cfg);
+    if (hidden || !field) return this.report(hidden ?? `${node.of} has no field \`${node.name}\``, node.loc);
+    const open = new Map((type.params ?? []).map((p) => [p.name, null]));
+    const held = fill(field.ann, open);
+    return T(this.types.has('reflection.FieldOf') ? 'reflection.FieldOf' : 'FieldOf', T(node.of, ...open.values()), held?.name === 'Option' ? held.args[0] : held);
   }
 
   // ---- pattern matching

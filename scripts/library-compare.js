@@ -12,8 +12,8 @@ const nextLine = (module, n) => Math.min(Infinity, ...module.body.map((x) => x.l
 
 /** The statements in a module, with the constants in them filled in. */
 function statements(text) {
-  const constants = Object.fromEntries([...text.matchAll(/^([A-Z_]+) = "(.*)"$/gm)].map(([, name, value]) => [name, value]));
-  return [...text.matchAll(/\b(?:Run|First|Query)\(\s*("""[\s\S]*?"""|"(?:[^"\\]|\\.)*")/g)].map(([, s]) => s.replace(/^"+|"+$/g, '').replace(/#\{([A-Z_]+)\}/g, (_, name) => constants[name] ?? name).replace(/\s+/g, ' ').trim());
+  const constants = Object.fromEntries([...text.matchAll(/^([A-Z_]+) = (?:"(.*)"|([\d_]+))$/gm)].map(([, name, words, number]) => [name, words ?? number.replaceAll('_', '')]));
+  return [...text.matchAll(/\b(?:Run|First|Query)\(\s*("""[\s\S]*?"""|"(?:[^"\\]|\\.)*")/g)].map(([, s]) => s.replace(/^"+|"+$/g, '').replace(/#\{([A-Z_]+)\}/g, (_, name) => constants[name] ?? _).replace(/\s+/g, ' ').trim());
 }
 
 /** Says all of it, and gives 1 if there is anything. */

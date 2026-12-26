@@ -406,6 +406,19 @@ pub extern fn to_base64(data: Bytes) String
 ## The bytes that \`to_base64\` wrote.
 pub extern fn from_base64(text: String) Result[Bytes, String]
 
+## Bytes in less room, as a \`.gz\` file has them. What repeats itself gets small, like text and JSON, and
+## pictures and films stay as they are.
+##
+## \`\`\`swarm
+## packed = bytes.gzip(b"many many many words")
+## bytes.gunzip(packed, 1000)  # => Ok(b"many many many words")
+## \`\`\`
+pub extern fn gzip(data: Bytes) Bytes
+
+## What \`gzip\` packed, or another program that knows the format. A few bytes can stand for very many, so
+## with more than \`most\` of them it is an \`Err\`, and also if something is broken or missing.
+pub extern fn gunzip(data: Bytes, most: Int) Result[Bytes, String]
+
 ## Two digits for each byte, like \`ff00\`.
 ##
 ## \`\`\`swarm
@@ -733,11 +746,51 @@ fn begin(number: Int, owner: Address) Int do
 end
 `,
 
+  html: `# Pages for a browser. What stands in \`html"..."\` is of the type \`Html\`, and every value in it is only
+# text there, whatever somebody typed:
+#
+# \`\`\`swarm
+# name = "<script>alert(1)</script>"
+# html"<p>Hello #{name}</p>".value      # => "<p>Hello &lt;script&gt;alert(1)&lt;/script&gt;</p>"
+# \`\`\`
+#
+# Another \`Html\` goes in as it is, and so does a list of them:
+#
+# \`\`\`swarm
+# rows = ["tea", "cake"] |> lists.map(name -> html"<li>#{name}</li>")
+# html"<ul>#{rows}</ul>".value          # => "<ul><li>tea</li><li>cake</li></ul>"
+# \`\`\`
+#
+# In the quotes of an attribute, a Bool or an Option says whether there is one: \`checked="#{is_done}"\`. Where a
+# text could become something else, like in a \`<script>\`, a value does not compile.
+
+import json
+import strings
+
+## A piece of a page. \`html.Html(text)\` makes one of any text, as it is. Whoever writes that says that
+## nothing in it comes from somebody else, for example for a file of the program:
+## \`html.Html(assets.text("templates/page.html"))\`.
+pub newtype Html = String
+
+## A value for the scripts of a page, as JSON in an element with this \`id\`. A script reads it with
+## \`JSON.parse(document.getElementById("cart").textContent)\`.
+##
+## \`\`\`swarm
+## html.data("cart", ["</script>"]).value  # => "<script type=\\"application/json\\" id=\\"cart\\">[\\"\\\\u003c/script>\\"]</script>"
+## \`\`\`
+pub fn data[A](id: String, value: A) Html do
+  # In JSON a \`<\` only stands in texts. Without one, nothing can end the element.
+  text = Html(json.write(value) |> strings.replace("<", "\\\\u003c"))
+  Html("<script type=\\"application/json\\" id=\\"#{html"#{id}".value}\\">#{text.value}</script>")
+end
+`,
+
   http: `# Web pages: a server that answers requests, and requests to other servers.
 # \`http.serve(8080, route)\` is all that a small server needs.
 
 ## What somebody asks for. \`path\` has the parts of the address, so \`/users/7\` is
-## \`["users", "7"]\` and \`/\` is \`[]\`. The names of the headers are in small letters. If a
+## \`["users", "7"]\` and \`/\` is \`[]\`. Somebody who only wants the headers, with \`HEAD\`, is asked for as a
+## \`GET\`, and the body of the answer stays here. The names of the headers are in small letters. If a
 ## name is in the query twice, the last one counts. \`http.body\` gives the body as it was sent,
 ## and \`http.body_text\` as a text. \`target\` is the address as it was sent.
 pub struct Request do
@@ -772,7 +825,7 @@ protocol Uploading do
 end
 
 ## The answer. \`url\` is where a page was found in the end, and only an answer from elsewhere has it.
-## \`socket\` is what \`http.websocket\` sets, and \`make\` is what \`http.stream\` and \`http.events\` set.
+## \`socket\` is what \`http.websocket\` sets, and \`make\` and \`size\` are what \`http.stream\` and \`http.events\` set.
 pub struct Response do
   status: Int = 200
   headers: List[(String, String)] = []
@@ -780,6 +833,7 @@ pub struct Response do
   url: String = ""
   socket: Option[fn(Address[WebSocket]) Address[Receiver]] = None
   make: Option[fn(Address[Stream]) Void] = None
+  size: Option[Int] = None
 end
 
 ## A program has a server for each WebSocket, and it accepts what comes in. Every text
@@ -990,7 +1044,12 @@ fn make_body(number: Int, make: fn(Address[Stream]) Result[Void, String]) Result
 end
 
 server RequestStream(number: Int, owner: Address) do
-  state is_open: Bool = watch(owner, self)
+  state is_open: Bool = true
+
+  on Start() do
+    monitor owner
+    self |> actors.cast(Look(), 500)
+  end
 
   on Send(data: Bytes) do
     if is_open do
@@ -1018,12 +1077,6 @@ server RequestStream(number: Int, owner: Address) do
 
   on Finish(), do: stop
   on Down(_, _), do: stop
-end
-
-fn watch(owner: Address, me: Address[RequestStream]) Bool do
-  monitor owner
-  me |> actors.cast(Look(), 500)
-  true
 end
 
 ## A response with text in it.
@@ -1116,31 +1169,194 @@ pub fn bytes(body: Bytes, kind: String) Response, do: Response(headers: [("conte
 
 ## A file from a folder in \`assets\`, or a 404 if there is none. \`path\` is what stands behind the address
 ## of the folder, and a folder in there stands for its \`index.html\`. Its ending says what kind of file it
-## is. Nothing outside of \`files\` can be reached.
+## is. Nothing outside of \`files\` can be reached. Whoever has the file already only hears that it is still
+## the same.
 ##
 ## \`\`\`swarm
 ## PUBLIC = assets.folder("public")
 ##
 ## fn route(request: Request) Response
-## fn route(Request(method: "GET", path: ["static" | rest], ..)), do: http.asset(PUBLIC, rest)
+## fn route(Request(method: "GET", path: ["static" | rest], ..) as request), do: http.asset(request, PUBLIC, rest)
 ## fn route(_), do: http.status(404)
-## #| fn main(), do: io.print(http.asset(PUBLIC, ["app.css"]).headers, http.asset(PUBLIC, ["x"]).status)
+## #| fn main(), do: io.print(http.asset(REQUEST, PUBLIC, ["app.css"]).status, http.asset(REQUEST, PUBLIC, ["x"]).status)
+## #| REQUEST = http.Request(method: "GET", path: [], query: {}, headers: {}, peer: "")
 ## \`\`\`
 ##
 ## \`\`\`output
-## [("content-type", "text/css; charset=utf-8")] 404
+## 200 404
 ## \`\`\`
-pub fn asset(files: Map[String, Bytes], path: List[String]) Response do
+pub fn asset(request: Request, files: Map[String, Bytes], path: List[String]) Response do
   name = lists.join(path, "/")
   index = lists.join(path + ["index.html"], "/")
   match (maps.get(files, name), maps.get(files, index)) do
-    (Some(data), _) -> bytes(data, kind_of(name))
-    (None, Some(data)) -> bytes(data, kind_of(index))
+    (Some(data), _) -> asset_of(request, data, kind_of(name))
+    (None, Some(data)) -> asset_of(request, data, kind_of(index))
     _ -> status(404)
   end
 end
 
-fn kind_of(name: String) String do
+fn asset_of(request: Request, data: Bytes, kind: String) Response do
+  size = length_of(data)
+  match wanted(request, tag_of(data), size) do
+    Part(from, to) -> bytes(cut_out(data, from, to), kind)
+    _ -> bytes(data, kind)
+  end
+    |> with_part(request, tag_of(data), size)
+end
+
+## A file from the disk, of any size, or a 404 if there is none. Its ending says what kind of file it is.
+## It goes out in pieces, so it does not have to fit into the memory, and the other side can ask for a part
+## of it: players jump to any place in a film that way, and downloads go on where they broke off. Whoever
+## has the file already only hears that it is still the same.
+##
+## The path is used as it is, so what comes from outside has to be checked first. Parts of \`request.path\`
+## never lead out of a folder:
+##
+## \`\`\`swarm
+## #| import http
+## fn route(request: Request) Response
+## fn route(Request(method: "GET", path: ["films", name], ..) as request), do: http.file(request, "films/#{name}")
+## fn route(_), do: http.status(404)
+## \`\`\`
+##
+## If the file changes on its way, the connection breaks, so nobody takes a mixture for one of them.
+pub fn file(request: Request, path: String) Response do
+  match look_at(path) do
+    Ok(Some((size, tag))) -> do
+      kind = kind_of(path)
+      match wanted(request, tag, size) do
+        Part(from, to) -> stream(kind, to - from, out -> send_part(out, path, tag, from, to - from))
+        Whole -> match small(path, size) do
+          Some(data) -> bytes(data, kind)
+          None -> stream(kind, size, out -> send_part(out, path, tag, 0, size))
+        end
+        _ -> bytes(b"", kind)
+      end
+        |> with_part(request, tag, size)
+    end
+    Ok(None) -> status(404)
+    Err(why) -> panic(why)
+  end
+end
+
+# Most files are no work for actors of their own.
+fn small(path: String, size: Int) Option[Bytes] do
+  match if size <= COPIED do files.read_bytes(path) else Err("") end do
+    Ok(data) when length_of(data) == size -> Some(data)
+    _ -> None
+  end
+end
+
+fn send_part(out: Address[Stream], path: String, tag: String, from: Int, size: Int) Void do
+  opened = open_same(path, tag) |> results.unwrap
+  results.unwrap(call Seek(from) on opened)
+  results.unwrap(copy(opened, path, out, size))
+end
+
+fn open_same(path: String, tag: String) Result[Address[OpenFile], String] do
+  opened = files.open(path, Reading)?
+  match look_at(path)? do
+    Some((_, now)) when now == tag -> Ok(opened)
+    _ -> Err("#{path} changed on its way")
+  end
+end
+
+## The same response with an \`ETag\`, which stands for exactly this body. Whoever has it already says so the
+## next time, and then the answer is only a 304, which means that nothing changed. The page is still made,
+## but it does not go over the line:
+## \`http.json(users) |> http.with_etag(request)\`. If the response has the header \`etag\` already, it is that one.
+pub fn with_etag(response: Response, request: Request) Response do
+  if response.status != 200 or options.is_some(response.make) or options.is_some(response.socket) do
+    return response
+  end
+  tag = match lists.find(response.headers, (name, _) -> strings.lower(name) == "etag") do
+    Some((_, tag)) -> tag
+    None -> tag_of(response.body)
+  end
+  if is_known(request, tag) do
+    unchanged(response, tag)
+  else
+    response with (headers: with_header(response.headers, "etag", tag))
+  end
+end
+
+# What is wanted of something with a tag and a size. The end of a part does not belong to it.
+type Wanted =
+  | Whole
+  | Part(from: Int, to: Int)
+  | Nothing
+  | Outside
+
+fn wanted(request: Request, tag: String, size: Int) Wanted do
+  if is_known(request, tag) do
+    return Nothing
+  end
+  match (maps.get(request.headers, "range"), maps.get(request.headers, "if-range")) do
+    # It has a part of something else.
+    (Some(_), Some(other)) when other != tag -> Whole
+    (Some("bytes=" + range), _) when request.method == "GET" -> part_in(strings.split(range, "-"), size)
+    _ -> Whole
+  end
+end
+
+# What makes no sense, or names several parts, counts as if nobody had said it.
+fn part_in(range: List[String], size: Int) Wanted
+fn part_in(["", last], size) do
+  match strings.parse_int(last) do
+    Some(0) -> Outside
+    Some(n) -> if size == 0 do Outside else Part(math.max(size - n, 0), size) end
+    None -> Whole
+  end
+end
+
+fn part_in([first, last], size) do
+  match (strings.parse_int(first), if last == "" do Some(size) else strings.parse_int(last) end) do
+    (Some(from), Some(to)) when last != "" and from > to -> Whole
+    (Some(from), Some(_)) when from >= size -> Outside
+    (Some(from), Some(to)) -> Part(from, math.min(size, if last == "" do size else to + 1 end))
+    _ -> Whole
+  end
+end
+
+fn part_in(_, _), do: Whole
+
+fn with_part(response: Response, request: Request, tag: String, size: Int) Response do
+  headers = response.headers + [("etag", tag), ("accept-ranges", "bytes")]
+  match wanted(request, tag, size) do
+    Whole -> response with (headers:)
+    Part(from, to) -> response with (status: 206, headers: lists.append(headers, ("content-range", "bytes #{from}-#{to - 1}/#{size}")))
+    Nothing -> unchanged(response with (headers:), tag)
+    Outside -> status(416) with (headers: [("content-range", "bytes */#{size}")])
+  end
+end
+
+# Whether the other side has this already.
+fn is_known(request: Request, tag: String) Bool do
+  match maps.get(request.headers, "if-none-match") do
+    Some("*") -> true
+    Some(known) -> strings.split(known, ",") |> lists.map(one -> strip(strings.trim(one))) |> lists.contains(strip(tag))
+    None -> false
+  end
+end
+
+# A \`W/\` says that it is the same page in other bytes, like one that is packed.
+fn strip(tag: String) String
+fn strip("W/" + tag), do: tag
+fn strip(tag), do: tag
+
+fn unchanged(response: Response, tag: String) Response do
+  about_body = ["content-type", "content-language", "content-disposition"]
+  headers = lists.filter(response.headers, (name, _) -> not lists.contains(about_body, strings.lower(name)))
+  # The answer with a body says so too, if it can be packed.
+  Response(status: 304, headers: with_header(headers, "etag", tag) |> lists.append(("vary", "accept-encoding")))
+end
+
+fn with_header(headers: List[(String, String)], name: String, value: String) List[(String, String)] do
+  lists.filter(headers, (other, _) -> strings.lower(other) != name) |> lists.append((name, value))
+end
+
+## What kind of file a name stands for, by its ending: \`text/css; charset=utf-8\` for \`style.css\`.
+pub fn kind_of(name: String) String do
   ending = strings.split(name, ".") |> lists.last |> options.unwrap_or("") |> strings.lower
   match ending do
     "avif" -> "image/avif"
@@ -1176,10 +1392,9 @@ fn kind_of(name: String) String do
   end
 end
 
-## A response with a page for a browser. It goes out as it is, so what people typed has to
-## go through \`http.escape\` first.
-pub fn html(body: String) Response do
-  Response(headers: [("content-type", "text/html; charset=utf-8")], body: strings.bytes(body))
+## A response with a page for a browser: \`http.html(html"<h1>Hello #{name}</h1>")\`.
+pub fn html(page: Html) Response do
+  Response(headers: [("content-type", "text/html; charset=utf-8")], body: strings.bytes(page.value))
 end
 
 ## A response with any value, written as JSON.
@@ -1205,7 +1420,8 @@ pub struct Cookie do
   is_readable: Bool = false
 end
 
-extern fn decode(text: String) String
+## Text from an address as it was before \`http.encode\`.
+pub extern fn decode(text: String) String
 
 ## Text as it can stand in any part of an address: \`"/search?q=" + http.encode(words)\`.
 pub extern fn encode(text: String) String
@@ -1258,6 +1474,12 @@ pub fn stream(kind: String, make: fn(Address[Stream]) Void) Response do
   Response(headers: [("content-type", kind)], make: Some(make))
 end
 
+## The same for a body whose size is known, in bytes, so the other side can tell how much is still to come.
+## If \`make\` sends more or less than that, the connection breaks.
+pub fn stream(kind: String, size: Int, make: fn(Address[Stream]) Void) Response do
+  Response(headers: [("content-type", kind)], make: Some(make), size: Some(size))
+end
+
 ## Sends events to a browser, whenever something happens (server-sent events). There they come
 ## from \`new EventSource("/news")\`, which connects again if the connection breaks. Every event is
 ## made with \`http.event\`. If others send them, \`make\` tells them where to, and waits:
@@ -1307,6 +1529,219 @@ fn field(name, value) do
   end
 end
 
+## The same response, and it goes out as it is. Usually texts, JSON and the like are packed with gzip from
+## 1 KB on, if the other side says that it can read that. Whoever sees how long such answers are, and can
+## have the server repeat a text of theirs in them, finds out letter by letter what else stands there. So
+## this is for answers that have both in them, a secret and something that others choose:
+## \`http.json(found) |> http.uncompressed\`. It says \`cache-control: no-transform\`, which proxies respect too.
+pub fn uncompressed(response: Response) Response do
+  response with (headers: lists.append(response.headers, ("cache-control", "no-transform")))
+end
+
+## Which pages of other sites may use a route, see \`http.cors\`. An origin is the start of an address, like
+## \`https://app.example.com\`, and \`*\` means all of them. Without \`headers\` a page can only send those that
+## every form could, and \`content-type\`. Of an answer it reads the usual headers, and those in \`readable\`.
+## Cookies only come along \`with_cookies\`. A browser remembers for \`lifetime\` milliseconds what it may do.
+pub struct Cors do
+  origins: List[String]
+  methods: List[String] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]
+  headers: List[String] = []
+  readable: List[String] = []
+  with_cookies: Bool = false
+  lifetime: Int = 600_000
+end
+
+## The same route, which pages of other sites can use too. A browser asks first whether it may, with
+## \`OPTIONS\`, and hears the answer from here:
+##
+## \`\`\`swarm
+## #| import http
+## #| fn route(_: Request) Response, do: http.status(404)
+## fn main(), do: http.serve(8080, route |> http.cors(http.Cors(origins: ["https://app.example.com"])))
+## \`\`\`
+##
+## This is only about what browsers let a page do. Everybody else can send any request, as always.
+pub fn cors(route: fn(Request) Response, rules: Cors) fn(Request) Response do
+  if rules.with_cookies and lists.contains(rules.origins, "*") do
+    panic("with cookies, \`http.Cors\` has to name its origins: a \`*\` would let every page act as whoever looks at it")
+  end
+  request -> match (maps.get(request.headers, "origin"), maps.get(request.headers, "access-control-request-method")) do
+    (None, _) -> with_vary(route(request))
+    (Some(origin), Some(_)) when request.method == "OPTIONS" -> with_origin(status(204), origin, rules) |> with_rules(origin, rules)
+    (Some(origin), _) -> with_origin(route(request), origin, rules)
+  end
+end
+
+fn is_welcome(origin: String, rules: Cors) Bool do
+  lists.contains(rules.origins, origin) or lists.contains(rules.origins, "*")
+end
+
+fn with_origin(response: Response, origin: String, rules: Cors) Response do
+  if is_welcome(origin, rules) do
+    cookies = if rules.with_cookies do [("access-control-allow-credentials", "true")] else [] end
+    readable = if rules.readable == [] do [] else [("access-control-expose-headers", lists.join(rules.readable, ", "))] end
+    with_vary(response with (headers: response.headers + [("access-control-allow-origin", origin)] + cookies + readable))
+  else
+    with_vary(response)
+  end
+end
+
+fn with_rules(response: Response, origin: String, rules: Cors) Response do
+  if is_welcome(origin, rules) do
+    more = [
+      ("access-control-allow-methods", lists.join(rules.methods, ", ")),
+      ("access-control-allow-headers", lists.join(["content-type"] + rules.headers, ", ")),
+      ("access-control-max-age", "#{rules.lifetime / 1000}"),
+    ]
+    response with (headers: response.headers + more)
+  else
+    response
+  end
+end
+
+# A cache must not give the answer for one origin to another.
+fn with_vary(response: Response) Response, do: response with (headers: lists.append(response.headers, ("vary", "origin")))
+
+## The same route, and only our own pages can change something. A browser sends the cookies of a user along,
+## whatever page made it ask, so another site could act in their name (CSRF). What such a page sends is
+## answered with a 403. \`GET\` and \`OPTIONS\` always go through, so they must not change anything, but a
+## WebSocket does not. Nothing has to stand in forms for this, as browsers say themselves where a request
+## comes from. Programs that are no browsers do not, and go through.
+##
+## \`\`\`swarm
+## #| import http
+## #| fn route(_: Request) Response, do: http.status(404)
+## fn main(), do: http.serve(8080, http.same_origin(route))
+## \`\`\`
+pub fn same_origin(route: fn(Request) Response) fn(Request) Response, do: same_origin(route, [])
+
+## The same, and pages of these origins can do it too: \`["https://admin.example.com"]\`.
+pub fn same_origin(route: fn(Request) Response, trusted: List[String]) fn(Request) Response do
+  request -> if is_ours(request, trusted) do route(request) else status(403) end
+end
+
+fn is_ours(request: Request, trusted: List[String]) Bool do
+  header = name -> maps.get(request.headers, name)
+  is_socket = options.unwrap_or(header("upgrade"), "") |> strings.lower |> strings.contains("websocket")
+  is_harmless = lists.contains(["GET", "HEAD", "OPTIONS"], request.method) and not is_socket
+  match (header("sec-fetch-site"), header("origin")) do
+    _ when is_harmless -> true
+    (_, Some(origin)) when lists.contains(trusted, origin) -> true
+    (Some(site), _) -> site == "same-origin" or site == "none"
+    # An older browser. The name of the host has to do.
+    (None, Some(origin)) -> options.map(strings.split_once(origin, "://"), (_, host) -> host) == header("host")
+    (None, None) -> true
+  end
+end
+
+## Who asks, for counting: the address without its port. With IPv6 it is the first half, as every home has
+## all addresses that begin so. Behind a proxy that is the proxy, so \`http.behind_proxy\` comes first.
+pub fn visitor(request: Request) String, do: visitor_of(request.peer)
+
+## The same route behind a proxy, like Caddy or nginx: \`peer\` is whoever asked that, as it says in the last
+## part of \`x-forwarded-for\`. Only for programs that nobody can reach without the proxy, as everybody else can
+## write anything there.
+pub fn behind_proxy(route: fn(Request) Response) fn(Request) Response do
+  request -> match maps.get(request.headers, "x-forwarded-for") do
+    Some(all) -> route(request with (peer: strings.split(all, ",") |> lists.last |> options.unwrap_or("") |> strings.trim))
+    None -> route(request)
+  end
+end
+
+## Counts who does something too often. \`most\` times are fine at once, and after that one more whenever its
+## share of \`each\` milliseconds is over: with \`Limiter(10, 60_000)\` every six seconds. So nobody gets more than
+## twice \`most\` in any such time.
+##
+## \`\`\`swarm
+## registry limiters: Limiter
+##
+## supervisor App do
+##   restart one
+##   child Limiter(10, 60_000) as limiters("log in")
+## end
+##
+## fn log_in(request: Request) Response do
+##   match call Take(http.visitor(request)) on limiters("log in") do
+##     Ok(_) -> http.text("welcome")
+##     Err(wait) -> http.too_many(wait)
+##   end
+## end
+## \`\`\`
+##
+## A key is any text: an address, a user, a token. It remembers 100,000 of them, about 20 MB. If more come within
+## that time, those that were here first are forgotten.
+pub server Limiter(most: Int, each: Int) do
+  # When each key is even again, for those of this while and those of the one before. Whoever is in neither was
+  # not here for so long that nothing of it counts any more. They are no struct, as a map in one is copied.
+  state now: Map[String, Int] = {}
+  state before: Map[String, Int] = {}
+  state since: Int = time.ticks()
+
+  on Start() do
+    if most < 1 or each < 1 do
+      panic("a \`Limiter\` allows something at least once, in at least a millisecond, and not #{most} times in #{each}")
+    end
+  end
+
+  ## Whether one more is fine for this key, which counts then. The \`Err\` says in how many milliseconds it is.
+  on Take(key: String) Result[Void, Int] do
+    ticks = time.ticks()
+    key = short(key)
+    is_over = ticks - since >= each or maps.length(now) >= MOST_SEEN
+    # In parts of a millisecond, \`most\` of them, so nothing is rounded.
+    moment = ticks * most
+    found = match maps.get(now, key) do
+      None -> maps.get(before, key)
+      found -> found
+    end
+    debt = math.max(options.unwrap_or(found, moment), moment) + each
+    too_much = debt - moment - each * most
+    if too_much > 0 and is_over do
+      reply Err(waits(too_much, most)) with (before: now, now: {}, since: ticks)
+    elsif too_much > 0 do
+      return Err(waits(too_much, most))
+    elsif is_over do
+      reply Ok() with (before: now, now: {key: debt}, since: ticks)
+    else
+      reply Ok() with (now: maps.put(now, key, debt))
+    end
+  end
+end
+
+MOST_SEEN = 50_000
+
+fn waits(parts: Int, most: Int) Int, do: (parts + most - 1) / most
+
+# Nobody fills the memory with keys that never end.
+fn short(key: String) String do
+  if strings.length(key) > 64 do crypto_sum(strings.bytes(key)) else key end
+end
+
+## The same route, for so many requests as the limiter allows for each key. Whoever asks more often gets a 429,
+## which says when to come back:
+##
+## \`\`\`swarm
+## #| import http
+## #| fn route(_: Request) Response, do: http.status(404)
+## #| registry limiters: Limiter
+## supervisor App do
+##   restart one
+##   child Limiter(300, 60_000) as limiters("all")
+##   child HttpServer(8080, route |> http.limit(limiters("all"), http.visitor))
+## end
+## \`\`\`
+pub fn limit(route: fn(Request) Response, limiter: Address[Limiter], key: fn(Request) String) fn(Request) Response do
+  request -> match call Take(key(request)) on limiter do
+    Ok(_) -> route(request)
+    Err(wait) -> too_many(wait)
+  end
+end
+
+## The answer for whoever asks too often, and can come back in so many milliseconds.
+pub fn too_many(milliseconds: Int) Response do
+  status(429) with (headers: [("retry-after", "#{(milliseconds + 999) / 1000}")])
+end
+
 ## Goes on as a WebSocket, so both sides can send texts at any time. \`start\` gives the
 ## server that gets them. A browser lets every page in the world connect, cookies
 ## included: where that matters, look at \`origin\` in the headers of the request first.
@@ -1344,16 +1779,6 @@ pub fn connect_with(request: Outgoing, start: fn(Address[WebSocket]) Address[Rec
   # It answers as soon as the server of the program is there.
   _ = call Peer on socket
   Ok(socket)
-end
-
-## Text as it can stand in HTML.
-pub fn escape(text: String) String do
-  text
-    |> strings.replace("&", "&amp;")
-    |> strings.replace("<", "&lt;")
-    |> strings.replace(">", "&gt;")
-    |> strings.replace("\\"", "&quot;")
-    |> strings.replace("'", "&#39;")
 end
 
 ## Answers requests at a port, for as long as the program runs.
@@ -1399,6 +1824,14 @@ extern fn begin(handle: Int)
 extern fn read(handle: Int) Option[Request]
 extern fn check(response: Response)
 extern fn write(handle: Int, response: Response)
+extern fn pack(accepts: String, response: Response) (Response, Bool)
+extern fn pack_more(known: Bytes, pieces: List[Bytes], is_last: Bool) (Bytes, Bytes)
+extern fn tag_of(data: Bytes) String
+extern fn visitor_of(peer: String) String
+extern fn crypto_sum(data: Bytes) String
+extern fn cut_out(data: Bytes, from: Int, to: Int) Bytes
+extern fn look_at(path: String) Result[Option[(Int, String)], String]
+extern fn cut(who: Address)
 extern fn is_stale(handle: Int) Bool
 extern fn look_again(handle: Int)
 extern fn let_go(handle: Int)
@@ -1529,15 +1962,18 @@ server HttpConnection(line: Line, route: fn(Request) Response, is_new: Bool) do
   state worker: Option[Address] = greet(line.number, self, is_new)
 
   on Ready() do
-    now = go_on(line.number, route, self)
-    if now == None and is_many(line.number) do
-      spawn Http2Connection(line, route)
-      stop
+    # Whoever works on a request is not forgotten for the next one, which is read after the answer.
+    if worker == None do
+      now = go_on(line.number, route, self)
+      if now == None and is_many(line.number) do
+        spawn Http2Connection(line, route)
+        stop
+      end
+      next with (worker: now)
     end
-    next with (worker: now)
   end
 
-  on Answer(response: Response) do
+  on Answer(response: Response, is_packed: Bool) do
     match (response.socket, response.make) do
       (Some(start), _) -> do
         if upgrade(line.number, response) do
@@ -1546,8 +1982,8 @@ server HttpConnection(line: Line, route: fn(Request) Response, is_new: Bool) do
         end
       end
       (_, Some(make)) -> do
-        if begin_pieces(line.number, response) do
-          spawn HttpStream(line, route, make, has_events(response))
+        if begin_pieces(line.number, as_sent(response, is_packed)) do
+          spawn HttpStream(line, route, make, how_to(response, is_packed))
           stop
         end
       end
@@ -1600,12 +2036,40 @@ pub protocol Stream do
   on Close()
 end
 
-server HttpStream(line: Line, route: fn(Request) Response, make: fn(Address[Stream]) Void, is_events: Bool) do
+server HttpStream(line: Line, route: fn(Request) Response, make: fn(Address[Stream]) Void, how: How) do
   state maker: Address = start_maker(line.number, make, self)
+  state packing: Packing = Packing()
+  state sent: Int = 0
 
-  on Send(data: Bytes), do: write_piece(line.number, data, maker)
+  on Send(data: Bytes) do
+    now = sent + length_of(data)
+    if is_too_much(how, now) do
+      cut(maker)
+      panic(not_the_size(how, now))
+    end
+    if how.is_packed do
+      next with (packing: gather(packing, data, self), sent: now)
+    end
+    write_piece(line.number, data, maker)
+    next with (sent: now)
+  end
+
+  on Flush() do
+    if packing.pieces != [] do
+      known, data = pack_more(packing.known, packing.pieces, false)
+      write_piece(line.number, data, maker)
+      next with (packing: Packing(known:))
+    end
+  end
 
   on Close() do
+    if how.is_packed do
+      write_piece(line.number, pack_more(packing.known, packing.pieces, true)[1], maker)
+    end
+    if is_too_little(how, sent) do
+      cut(maker)
+      panic(not_the_size(how, sent))
+    end
     end_pieces(line.number, maker)
     spawn HttpConnection(line, route, false)
     stop
@@ -1627,8 +2091,8 @@ server HttpStream(line: Line, route: fn(Request) Response, make: fn(Address[Stre
 
   # Proxies cut off who is silent.
   on Look() do
-    if is_events do
-      write_piece(line.number, b":\\n\\n", maker)
+    if how.is_events do
+      cast Send(b":\\n\\n") on self
       self |> actors.cast(Look(), 30_000)
     end
   end
@@ -1636,10 +2100,51 @@ server HttpStream(line: Line, route: fn(Request) Response, make: fn(Address[Stre
   # A browser connects again, and finds the next program. Any other body goes on to its end.
   on Drain() do
     _ = is_last(line.number)
-    if is_events do
+    if how.is_events do
       cast Close on self
     end
   end
+end
+
+# How a stream goes out.
+struct How do
+  is_events: Bool
+  is_packed: Bool
+  size: Option[Int]
+end
+
+fn how_to(response: Response, is_packed: Bool) How do
+  How(is_events: has_events(response), is_packed:, size: response.size)
+end
+
+# A body that is packed on its way has another size, which nobody knows.
+fn as_sent(response: Response, is_packed: Bool) Response do
+  if is_packed do response with (size: None) else response end
+end
+
+fn is_too_much(how: How, sent: Int) Bool, do: sent > options.unwrap_or(how.size, sent)
+fn is_too_little(how: How, sent: Int) Bool, do: sent < options.unwrap_or(how.size, sent)
+
+fn not_the_size(how: How, sent: Int) String do
+  "the body has #{sent} bytes and not #{options.unwrap_or(how.size, 0)}, as was said"
+end
+
+# What a stream keeps to pack its pieces: what is known of those before, and those that wait, the last one
+# first. All that are here already go out together, as many small ones would not get any smaller.
+struct Packing do
+  known: Bytes = b""
+  pieces: List[Bytes] = []
+end
+
+protocol Packs do
+  on Flush()
+end
+
+fn gather(packing: Packing, data: Bytes, me: Address[Packs]) Packing do
+  if packing.pieces == [] do
+    cast Flush on me
+  end
+  packing with (pieces: [data] + packing.pieces)
 end
 
 server StreamMaker(make: fn(Address[Stream]) Void, out: Address[Stream]) do
@@ -1679,12 +2184,12 @@ server Http2Connection(line: Line, route: fn(Request) Response) do
     next with (waiting: settle(line.number, waiting))
   end
 
-  on Answer(number: Int, response: Response) do
+  on Answer(number: Int, response: Response, is_packed: Bool) do
     match (response.socket, response.make) do
       (Some(_), _) -> write_one(line.number, number, text("a WebSocket needs HTTP/1.1") with (status: 426))
       (_, Some(make)) -> do
-        if begin_one(line.number, number, response) do
-          out = spawn Http2Stream(self, number, make, has_events(response))
+        if begin_one(line.number, number, as_sent(response, is_packed)) do
+          out = spawn Http2Stream(self, number, make, how_to(response, is_packed))
           hands_on(line.number, number, out)
           monitor out
           cast Work on out
@@ -1793,39 +2298,65 @@ end
 server Http2Request(route: fn(Request) Response, to: Address[Http2Connection], number: Int) do
   on Work(request: Request) do
     actors.limit_time(60_000)
-    response = route(request)
-    check(response)
-    cast Answer(number, response) on to
+    response, is_packed = answer_to(request, route)
+    cast Answer(number, response, is_packed) on to
     stop
   end
 end
 
-server Http2Stream(to: Address[Http2Connection], number: Int, make: fn(Address[Stream]) Void, is_events: Bool) do
+server Http2Stream(to: Address[Http2Connection], number: Int, make: fn(Address[Stream]) Void, how: How) do
+  state packing: Packing = Packing()
+  state sent: Int = 0
+
   on Work() do
     maker = begin_maker(make, self)
     cast Made(number, maker) on to
-    if is_events do
+    if how.is_events do
       self |> actors.cast(Look(), 30_000)
     end
   end
 
   on Send(data: Bytes) do
+    now = sent + length_of(data)
+    if is_too_much(how, now) do
+      panic(not_the_size(how, now))
+    end
+    if how.is_packed do
+      next with (packing: gather(packing, data, self), sent: now)
+    end
     if not (call Part(number, data) on to within time.infinity) do
       stop
+    end
+    next with (sent: now)
+  end
+
+  on Flush() do
+    if packing.pieces != [] do
+      known, data = pack_more(packing.known, packing.pieces, false)
+      if not (call Part(number, data) on to within time.infinity) do
+        stop
+      end
+      next with (packing: Packing(known:))
     end
   end
 
   on Close() do
+    if how.is_packed do
+      _ = call Part(number, pack_more(packing.known, packing.pieces, true)[1]) on to within time.infinity
+    end
+    if is_too_little(how, sent) do
+      panic(not_the_size(how, sent))
+    end
     cast End(number) on to
     stop
   end
 
   on Down(_, reason) do
     # Without the end of the body, the other side hears that something is missing.
-    if reason == "normal" do
-      cast End(number) on to
+    if reason != "normal" do
+      stop
     end
-    stop
+    cast Close on self
   end
 
   on Look() do
@@ -1834,7 +2365,7 @@ server Http2Stream(to: Address[Http2Connection], number: Int, make: fn(Address[S
   end
 
   on Drain() do
-    if is_events do
+    if how.is_events do
       cast Close on self
     end
   end
@@ -1976,6 +2507,16 @@ fn go_on(number: Int, route: fn(Request) Response, me: Address[HttpConnection]) 
   end
 end
 
+# The answer of a route, and whether the pieces of its body have to be packed on their way.
+fn answer_to(request: Request, route: fn(Request) Response) (Response, Bool) do
+  response = route(request)
+  check(response)
+  match maps.get(request.headers, "accept-encoding") do
+    Some(accepts) -> pack(accepts, response)
+    None -> pack("", response)
+  end
+end
+
 fn with_upload(request: Request, from: Address[Uploading]) Request do
   if request.number == 0 do
     request
@@ -1993,9 +2534,8 @@ end
 server HttpRequest(route: fn(Request) Response, to: Address[HttpConnection]) do
   on Work(request: Request) do
     actors.limit_time(60_000)
-    response = route(request)
-    check(response)
-    cast Answer(response) on to
+    response, is_packed = answer_to(request, route)
+    cast Answer(response, is_packed) on to
     stop
   end
 end
@@ -2021,8 +2561,8 @@ pub extern fn inspect[A](value: A) A
 pub extern fn inspect[A](value: A, label: String) A
 `,
 
-  jobs: `# Work for later that does not get lost: jobs stand in a database of \`sqlite\` until they are
-# done, also if the program ends in between.
+  jobs: `# Work for later that does not get lost: jobs stand in a database until they are done, also if the
+# program ends in between.
 #
 # \`\`\`swarm
 # #| struct Email do
@@ -2047,10 +2587,14 @@ pub extern fn inspect[A](value: A, label: String) A
 # most an hour. After 10 times it is left alone, and \`jobs.failed\` shows it. If the whole
 # program ends in the middle of a job, it is done again half a minute later. So a job can
 # happen twice, and has to be made for that.
+#
+# With the pool of the package \`pg\` in the place of \`db\`, the same jobs stand in a Postgres, and
+# workers on several machines share them.
 
 import json
 import lists
 import log
+import maps
 import math
 import options
 import results
@@ -2058,10 +2602,21 @@ import strings
 import tasks
 import time
 
+## What jobs can stand in: a database of \`sqlite\`, a pool of the package \`pg\`, and the transactions of
+## both.
+pub protocol Statements do
+  on Run(sql: String) Result[Int, String]
+  on Run[A](sql: String, values: A) Result[Int, String]
+  on First[A](sql: String) Result[Option[A], String]
+  on First[A, B](sql: String, values: B) Result[Option[A], String]
+  on Query[A, B](sql: String, values: B) Result[List[A], String]
+end
+
 ## Jobs of one kind, each an \`A\`.
 pub struct Queue[A] do
-  db: Address[Database]
+  db: Address[Statements]
   name: String
+  is_postgres: Bool
 end
 
 ## A job that was tried too often, and why it did not work the last time.
@@ -2073,8 +2628,9 @@ end
 
 ## Which jobs a \`Worker\` does, and how. \`jobs.work\` makes it.
 pub struct Work do
-  db: Address[Database]
+  db: Address[Statements]
   name: String
+  is_postgres: Bool
   run: fn(String) Result[Void, String]
 end
 
@@ -2089,70 +2645,106 @@ end
 MOST_TRIES = 10
 # So often a worker looks for jobs, and says that it is still at the ones it has.
 LOOK = 250
+# The same after the database did not answer.
+LOOK_LATER = 2_000
 # So long nobody else takes a job that a worker has.
 HOLD = 30_000
 
+IN_SQLITE = """
+  create table if not exists _jobs (
+    id integer primary key, queue text not null, job text not null, planned integer not null, starts integer not null,
+    tries integer not null default 0, error text, has_failed integer not null default 0, name text, every integer, unique (queue, name)
+  );
+  create index if not exists _jobs_next on _jobs (queue, starts) where has_failed = 0
+  """
+
+# Of two programs that start at once, one waits until the other has made the table.
+IN_POSTGRES = """
+  select pg_advisory_xact_lock(7_381_274);
+  create table if not exists _jobs (
+    id bigint generated always as identity primary key, queue text not null, job text not null, planned bigint not null, starts bigint not null,
+    tries bigint not null default 0, error text, has_failed bigint not null default 0, name text, every bigint, unique (queue, name)
+  );
+  create index if not exists _jobs_next on _jobs (queue, starts) where has_failed = 0
+  """
+
 ## The queue with this name in a database, which is made if there is none.
-pub fn queue[A](db: Address[Database], name: String) Result[Queue[A], String] do
-  call Run("""
-    create table if not exists _jobs (
-      id integer primary key, queue text not null, job text not null, planned integer not null, starts integer not null,
-      tries integer not null default 0, error text, has_failed integer not null default 0, name text, every integer, unique (queue, name)
-    );
-    create index if not exists _jobs_next on _jobs (queue, starts) where has_failed = 0
-    """) on db?
-  Ok(Queue(db:, name:))
+pub fn queue[A](db: Address[Statements], name: String) Result[Queue[A], String] do
+  is_postgres = is_in_postgres(db)?
+  call Run(if is_postgres do IN_POSTGRES else IN_SQLITE end) on db?
+  Ok(Queue(db:, name:, is_postgres:))
 end
+
+# Only one of them knows this function. The other one says so, and nothing has happened.
+fn is_in_postgres(db: Address[Statements]) Result[Bool, String] do
+  version: Result[Option[String], String] = call First("select version()") on db
+  match version do
+    Ok(_) -> Ok(true)
+    Err(why) -> if strings.contains(why, "no such function") do Ok(false) else Err(why) end
+  end
+end
+
+# This moment in a statement. Where several machines share a database, its clock counts and not theirs.
+fn now(is_postgres: Bool) String do
+  if is_postgres do "(extract(epoch from statement_timestamp()) * 1000)::bigint" else ":now" end
+end
+
+# The values of a statement, with the one for \`now\`.
+fn given(values: Map[String, Json]) Map[String, Json], do: maps.put(values, "now", Whole(time.now()))
 
 ## The same queue as a part of a transaction: \`jobs.within(emails, tx)\`. A job that is added to
 ## it only exists if everything else in the transaction does.
-pub fn within[A](queue: Queue[A], tx: Address[Database]) Queue[A], do: Queue(db: tx, name: queue.name)
+pub fn within[A](queue: Queue[A], tx: Address[Statements]) Queue[A], do: queue with (db: tx)
 
 ## Adds a job to do as soon as possible.
-pub fn add[A](queue: Queue[A], job: A) Result[Void, String], do: add_at(queue, job, time.now())
+pub fn add[A](queue: Queue[A], job: A) Result[Void, String], do: add_in(queue, job, 0)
 
 ## Adds a job to do after so many milliseconds.
 pub fn add_in[A](queue: Queue[A], job: A, milliseconds: Int) Result[Void, String] do
-  add_at(queue, job, time.now() + milliseconds)
+  add_when(queue, job, "#{now(queue.is_postgres)} + :moment", milliseconds)
 end
 
 ## Adds a job to do at a moment, as \`time.now()\` and \`time.moment\` give it.
-pub fn add_at[A](queue: Queue[A], job: A, moment: Int) Result[Void, String] do
-  call Run("insert into _jobs (queue, job, planned, starts) values (?, ?, ?, ?)", (queue.name, json.write(job), moment, moment)) on queue.db?
+pub fn add_at[A](queue: Queue[A], job: A, moment: Int) Result[Void, String], do: add_when(queue, job, ":moment", moment)
+
+fn add_when[A](queue: Queue[A], job: A, starts: String, moment: Int) Result[Void, String] do
+  call Run("insert into _jobs (queue, job, planned, starts) values (:queue, :job, #{starts}, #{starts})", given({"queue": Text(queue.name), "job": Text(json.write(job)), "moment": Whole(moment)})) on queue.db?
   Ok()
 end
 
 ## Does a job again and again, with so many milliseconds between. It has a name, so it is there
-## only once however often the program starts. What was missed in the meantime is done once.
+## only once however often the program starts, and on however many machines. What was missed in the
+## meantime is done once.
 pub fn repeat[A](queue: Queue[A], name: String, every: Int, job: A) Result[Void, String] do
   if every < 1 do
     return Err("a job cannot repeat every #{every} ms")
   end
+  now = now(queue.is_postgres)
   call Run("""
-    insert into _jobs (queue, name, every, job, planned, starts) values (?1, ?2, ?3, ?4, ?5, ?5)
+    insert into _jobs (queue, name, every, job, planned, starts) values (:queue, :name, :every, :job, #{now}, #{now})
     on conflict (queue, name) do update set
-      planned = case when every = excluded.every then planned else excluded.planned end,
-      starts = case when every = excluded.every then starts else excluded.starts end,
+      planned = case when _jobs.every = excluded.every then _jobs.planned else excluded.planned end,
+      starts = case when _jobs.every = excluded.every then _jobs.starts else excluded.starts end,
       every = excluded.every, job = excluded.job
-    """, (queue.name, name, every, json.write(job), time.now())) on queue.db?
+    """, given({"queue": Text(queue.name), "name": Text(name), "every": Whole(every), "job": Text(json.write(job))})) on queue.db?
   Ok()
 end
 
 ## Takes away a job that \`repeat\` added.
 pub fn stop_repeating[A](queue: Queue[A], name: String) Result[Void, String] do
-  call Run("delete from _jobs where queue = ? and name = ?", (queue.name, name)) on queue.db?
+  call Run("delete from _jobs where queue = :queue and name = :name", {"queue": queue.name, "name": name}) on queue.db?
   Ok()
 end
 
 ## How many jobs wait or are being done.
 pub fn length[A](queue: Queue[A]) Result[Int, String] do
-  found: Option[Int] = call First("select count(*) from _jobs where queue = ? and has_failed = 0", queue.name) on queue.db?
+  found: Option[Int] = call First("select count(*) from _jobs where queue = :queue and has_failed = 0", {"queue": queue.name}) on queue.db?
   Ok(options.unwrap_or(found, 0))
 end
 
 ## The jobs that were tried too often, the latest first, and at most 1,000.
 pub fn failed[A](queue: Queue[A]) Result[List[Failed[A]], String] do
-  found: List[(Int, String, String)] = call Query("select id, job, error from _jobs where queue = ? and has_failed = 1 order by id desc limit 1000", queue.name) on queue.db?
+  found: List[(Int, String, String)] = call Query("select id, job, error from _jobs where queue = :queue and has_failed = 1 order by id desc limit 1000", {"queue": queue.name}) on queue.db?
   results.all(lists.map(found, row -> do
     job: A = json.read(row[1]) |> results.map_err(why -> "job #{row[0]} does not fit its type: #{why}")?
     Ok(Failed(id: row[0], job:, error: row[2]))
@@ -2161,43 +2753,47 @@ end
 
 ## Tries a job again that failed, as if it were new.
 pub fn retry[A](queue: Queue[A], id: Int) Result[Void, String] do
-  call Run("update _jobs set has_failed = 0, tries = 0, starts = ? where queue = ? and id = ? and has_failed = 1", (time.now(), queue.name, id)) on queue.db?
+  call Run("update _jobs set has_failed = 0, tries = 0, starts = #{now(queue.is_postgres)} where queue = :queue and id = :id and has_failed = 1", given({"queue": Text(queue.name), "id": Whole(id)})) on queue.db?
   Ok()
 end
 
 ## Forgets a job that failed.
 pub fn drop[A](queue: Queue[A], id: Int) Result[Void, String] do
-  call Run("delete from _jobs where queue = ? and id = ? and has_failed = 1", (queue.name, id)) on queue.db?
+  call Run("delete from _jobs where queue = :queue and id = :id and has_failed = 1", given({"queue": Text(queue.name), "id": Whole(id)})) on queue.db?
   Ok()
 end
 
 ## What a \`Worker\` needs: the queue, and a function that does a job.
 pub fn work[A](queue: Queue[A], run: fn(A) Result[Void, String]) Work do
-  Work(db: queue.db, name: queue.name, run: text -> do
+  Work(db: queue.db, name: queue.name, is_postgres: queue.is_postgres, run: text -> do
     job: A = json.read(text) |> results.map_err(why -> "the job does not fit its type: #{why}")?
     run(job)
   end)
 end
 
 ## Does the jobs of a queue, at most so many at once and each in an actor of its own. Several
-## workers, also in other programs, can share a queue. When the program is asked to end, it begins
+## workers, also in other programs, can share a queue, and each job goes to one of them. A worker
+## looks for jobs four times a second. When the program is asked to end, it begins
 ## no more jobs and finishes those it is at.
 pub server Worker(work: Work, at_once: Int) do
-  state running: List[Int] = begin(self)
+  state running: List[Taken] = []
   state is_closing: Bool = false
 
+  on Start, do: cast Look on self
+
   on Look() do
-    cast Look on self after LOOK
     hold(work, running)
-    more = if is_closing do [] else fill(self, work, at_once - lists.length(running)) end
-    next with (running: running + more)
+    more = if is_closing do Some([]) else fill(self, work, at_once - lists.length(running)) end
+    pause = if more == None do LOOK_LATER else LOOK end
+    cast Look on self after pause
+    next with (running: running + options.unwrap_or(more, []))
   end
 
   on Done(taken: Taken, found: Result[Void, String]) do
     report(work, taken, finish(work, taken, found))
-    left = lists.filter(running, id -> id != taken.id)
-    more = if is_closing do [] else fill(self, work, at_once - lists.length(left)) end
-    next with (running: left + more)
+    left = lists.filter(running, other -> other != taken)
+    more = if is_closing do None else fill(self, work, at_once - lists.length(left)) end
+    next with (running: left + options.unwrap_or(more, []))
   end
 
   ## How many jobs it is at.
@@ -2207,46 +2803,52 @@ pub server Worker(work: Work, at_once: Int) do
 end
 
 fn finished(worker: Address[Worker]) Bool do
-  if call Running on worker == 0 do
+  if call Running on worker within time.infinity == 0 do
     return true
   end
   time.sleep(20)
   finished(worker)
 end
 
-fn begin(me: Address[Worker]) List[Int] do
-  cast Look on me
-  []
-end
-
-# The jobs stay ours for as long as we work on them.
-fn hold(work: Work, running: List[Int]) do
-  for id in running do
-    held = call Run("update _jobs set starts = ? where id = ? and starts < ?", (time.now() + HOLD, id, time.now() + HOLD / 2)) on work.db
+# The jobs stay ours for as long as we work on them. One that somebody else took in the meantime has
+# another number of tries.
+fn hold(work: Work, running: List[Taken]) do
+  now = now(work.is_postgres)
+  for taken in running do
+    sql = "update _jobs set starts = #{now} + #{HOLD} where id = :id and tries = :tries and starts < #{now} + #{HOLD / 2}"
+    held = call Run(sql, given(named(taken))) on work.db within time.infinity
     report_problem(work, held)
   end
 end
 
-fn fill(worker: Address[Worker], work: Work, count: Int) List[Int] do
+fn named(taken: Taken) Map[String, Json], do: {"id": Whole(taken.id), "tries": Whole(taken.tries)}
+
+# \`None\` if the database does not answer.
+fn fill(worker: Address[Worker], work: Work, count: Int) Option[List[Taken]] do
   if count < 1 do
-    return []
+    return Some([])
   end
-  now = time.now()
-  found: Result[List[Taken], String] = call Query("""
-    update _jobs set starts = ?, tries = tries + 1
-    where id in (select id from _jobs where queue = ? and has_failed = 0 and starts <= ? order by starts, id limit ?)
-    returning id, job, tries, planned, every
-    """, (now + HOLD, work.name, now, count)) on work.db
+  now = now(work.is_postgres)
+  waiting = "select id from _jobs where queue = :queue and has_failed = 0 and starts <= #{now} order by starts, id limit :count"
+  changed = "update _jobs set starts = #{now} + #{HOLD}, tries = tries + 1"
+  gives = "returning _jobs.id, job, tries, planned, every"
+  # Workers that look at the same time each get other jobs, and nobody waits.
+  sql = if work.is_postgres do
+    "with waiting as materialized (#{waiting} for update skip locked) #{changed} from waiting where _jobs.id = waiting.id #{gives}"
+  else
+    "#{changed} where id in (#{waiting}) #{gives}"
+  end
+  found: Result[List[Taken], String] = call Query(sql, given({"queue": Text(work.name), "count": Whole(count)})) on work.db within time.infinity
   match found do
     Ok(all) -> do
       for taken in all do
         spawn attempt(worker, work, taken)
       end
-      lists.map(all, taken -> taken.id)
+      Some(all)
     end
     Err(reason) -> do
       log.error("cannot look for jobs", {"queue": work.name, "reason": reason})
-      []
+      None
     end
   end
 end
@@ -2267,27 +2869,37 @@ fn outcome(run: fn(String) Result[Void, String], job: String) Result[Void, Strin
 end
 
 fn finish(work: Work, taken: Taken, found: Result[Void, String]) Result[Int, String] do
-  now = time.now()
   match (found, taken.every) do
-    (Ok(), None) -> call Run("delete from _jobs where id = ?", taken.id) on work.db
+    # Done is done, also if somebody else has it by now.
+    (Ok(), None) -> call Run("delete from _jobs where id = :id and tries >= :tries", named(taken)) on work.db within time.infinity
     (Ok(), Some(every)) -> plan(work, taken, every, None)
     (Err(reason), Some(every)) when taken.tries >= MOST_TRIES -> plan(work, taken, every, Some(reason))
     (Err(reason), None) when taken.tries >= MOST_TRIES -> do
       log.error("job failed", {"queue": work.name, "job": strings.from(taken.id), "reason": reason})
-      call Run("update _jobs set has_failed = 1, error = ? where id = ?", (reason, taken.id)) on work.db
+      change(work, taken, "has_failed = 1", 0, Some(reason))
     end
     (Err(reason), _) -> do
       log.warn("job has to be tried again", {"queue": work.name, "job": strings.from(taken.id), "reason": reason})
-      call Run("update _jobs set starts = ?, error = ? where id = ?", (now + pause(taken.tries), reason, taken.id)) on work.db
+      change(work, taken, "starts = #{now(work.is_postgres)} + :wait", pause(taken.tries), Some(reason))
     end
   end
 end
 
 # The next time after now, counted from the first, so the hour of a daily job stays the same.
 fn plan(work: Work, taken: Taken, every: Int, error: Option[String]) Result[Int, String] do
-  late = time.now() - taken.planned
-  at = taken.planned + (late / every + 1) * every
-  call Run("update _jobs set planned = ?, starts = ?, tries = 0, error = ? where id = ?", (at, at, error, taken.id)) on work.db
+  at = "planned + ((#{now(work.is_postgres)} - planned) / :wait + 1) * :wait"
+  change(work, taken, "planned = #{at}, starts = #{at}, tries = 0", every, error)
+end
+
+# Only as long as the job is ours.
+fn change(work: Work, taken: Taken, sets: String, wait: Int, error: Option[String]) Result[Int, String] do
+  error = match error do
+    # Postgres has no place for this character in a text.
+    Some(why) -> Text(strings.replace(why, "\\0", ""))
+    None -> Null
+  end
+  values = named(taken) |> maps.put("wait", Whole(wait)) |> maps.put("error", error)
+  call Run("update _jobs set #{sets}, error = :error where id = :id and tries = :tries", given(values)) on work.db within time.infinity
 end
 
 fn pause(tries: Int) Int, do: if tries > 12 do 3_600_000 else math.min(3_600_000, 1000 * power(tries - 1)) end
@@ -2416,11 +3028,15 @@ pub fn as_map(_), do: None
 # field later, the old values can still be read, as long as that field has a default value or is
 # an Option.
 
+import actors
 import json
 import lists
+import log
+import math
 import options
 import results
 import sqlite
+import tasks
 import time
 
 ## All values of one kind, each as a \`V\` under a \`K\`.
@@ -2429,6 +3045,13 @@ pub struct Store[K, V] do
   name: String
 end
 
+## Something that \`watch\` tells: the value that a key has now, or \`None\` if there is none any more.
+pub struct Change[K, V] do
+  key: K
+  value: Option[V]
+end
+
+extern fn opener() Address
 extern fn write_key[K](key: K) Bytes
 extern fn read_key[K](key: Bytes) Result[K, String]
 
@@ -2529,6 +3152,202 @@ pub fn page[K, V](store: Store[K, V], after: Option[K], limit: Int) Result[List[
     # Nothing has a place between a key and the same with a 0 behind it.
     Some(key) -> rows(store, write_key(key) + b"\\0", b"\\xff", limit)
     None -> rows(store, b"", b"\\xff", limit)
+  end
+end
+
+# ---- watching
+
+# Those who watch, and which keys changed for whom. They belong to the open database and not to its file,
+# so other programs do not have them. Whatever a transaction does here is taken back along with it.
+WATCHING = """
+  create temp table if not exists _kv_watches (id integer primary key autoincrement, store text not null, start blob not null, stop blob not null);
+  create index if not exists temp._kv_watches_by on _kv_watches (store, start);
+  create temp table if not exists _kv_news (number integer primary key autoincrement, watch integer not null, key blob not null, unique (watch, key));
+  create temp trigger if not exists _kv_added after insert on main._kv begin
+    insert or replace into _kv_news (watch, key) select id, new.key from _kv_watches where store = new.store and start <= new.key and stop > new.key;
+  end;
+  create temp trigger if not exists _kv_changed after update on main._kv begin
+    insert or replace into _kv_news (watch, key) select id, new.key from _kv_watches where store = new.store and start <= new.key and stop > new.key;
+  end;
+  create temp trigger if not exists _kv_removed after delete on main._kv begin
+    insert or replace into _kv_news (watch, key) select id, old.key from _kv_watches where store = old.store and start <= old.key and stop > old.key;
+  end
+  """
+
+# So many changes are read at once, and so long it waits for one before it looks again.
+AT_ONCE = 100
+PATIENCE = 60_000
+
+## Tells every change in a store from now on, until the actor that called this ends, or somebody sends
+## \`Close\` to what this gives. \`tell\` mostly sends a message, which has the type that the actor likes:
+##
+## \`\`\`swarm
+## #| import io
+## #| import kv
+## #| struct Cart do
+## #|   items: List[String]
+## #| end
+## server Page(carts: Store[String, Cart]) do
+##   state watch: Result[Address[Watch], String] = follow(carts, self)
+##
+##   on Changed(cart: Change[String, Cart]) do
+##     io.print(cart.key, "is now", cart.value)
+##   end
+##
+##   on IsWatching Bool, do: results.is_ok(watch)
+## end
+##
+## fn follow(carts: Store[String, Cart], page: Address[Page]) Result[Address[Watch], String] do
+##   kv.watch(carts, cart -> page |> cast Changed(cart))
+## end
+## \`\`\`
+##
+## - It hears what this program does with the same open database, also with SQL of its own. What
+##   another program does with the file, nobody hears here.
+## - What happens in a transaction is told when that counts, and never if it is taken back.
+## - Each key is told with the value that it has by then. Whoever is slow gets a key that changed several times
+##   only once, with the last value, so nothing piles up. The order is that of the last changes.
+## - A value whose time is over is told as \`None\` right then.
+pub fn watch[K, V](store: Store[K, V], tell: fn(Change[K, V])) Result[Address[Watch], String] do
+  begin_watch(store, b"", tell)
+end
+
+## The same for one key, or for all that begin with these parts:
+## \`kv.watch(carts, "ada", tell)\` for keys like \`("ada", 1)\`.
+pub fn watch[K, V, P](store: Store[K, V], prefix: P, tell: fn(Change[K, V])) Result[Address[Watch], String] do
+  begin_watch(store, write_key(prefix), tell)
+end
+
+## What \`watch\` gives.
+pub server Watch(db: Address[Database], owner: Address, run: fn()) do
+  on Start do
+    monitor owner
+    monitor db
+    # It ends along with this server.
+    _ = tasks.async(() -> work(self, db, run))
+  end
+
+  ## Tells nothing any more.
+  on Close(), do: stop
+
+  on Broke(why: String), do: panic("whoever watches a store crashed: #{why}")
+  on Down(_, _), do: stop
+end
+
+struct Watched do
+  id: Int
+  name: String
+  start: Bytes
+  until: Bytes
+end
+
+fn begin_watch[K, V](store: Store[K, V], start: Bytes, tell: fn(Change[K, V])) Result[Address[Watch], String] do
+  # From here on the database looks for news, unless it is a transaction.
+  call NextNews(0, 0) on store.db?
+  call Run(WATCHING) on store.db?
+  end_of_it = start + b"\\xff"
+  id: Option[Int] = call First("insert into _kv_watches (store, start, stop) values (?, ?, ?) returning id", (store.name, start, end_of_it)) on store.db?
+  watched = Watched(id: options.unwrap(id), name: store.name, start:, until: end_of_it)
+  watch = spawn Watch(store.db, opener(), () -> follow(store, watched, tell, next_end(store.db, watched)))
+  spawn Cleaner(watch, store.db, watched.id)
+  Ok(watch)
+end
+
+fn work(watch: Address[Watch], db: Address[Database], run: fn()) do
+  match tasks.await(tasks.async(run), time.infinity) do
+    Ok(_) -> cast Close on watch
+    Err(why) -> if actors.alive(db) do cast Broke(why) on watch else cast Close on watch end
+  end
+end
+
+# However a watch ends, nobody collects changes for it any more.
+server Cleaner(watch: Address[Watch], db: Address[Database], id: Int) do
+  on Start, do: monitor watch
+
+  on Down(_, _) do
+    db |> cast Run("delete from _kv_watches where id = ?", id) |> cast Run("delete from _kv_news where watch = ?", id)
+    stop
+  end
+end
+
+# Tells what is new, and then waits for more. \`ends\` is when the next value may be over.
+fn follow[K, V](store: Store[K, V], watched: Watched, tell: fn(Change[K, V]), ends: Option[Int]) do
+  if options.unwrap_or(ends, time.now() + 1) <= time.now() do
+    # Taking it away is a change too, so there is one way for all of them.
+    call Run("delete from _kv where store = ? and key >= ? and key < ? and expires <= ?", (watched.name, watched.start, watched.until, time.now())) on store.db within time.infinity |> look_at(watched)
+    follow(store, watched, tell, next_end(store.db, watched))
+  else
+    news = next_changes(store.db, watched)
+    for row in news do
+      tell_one(store, row, tell)
+    end
+    ends = lists.reduce(news, ends, (ends, row) -> earlier(ends, row.expires))
+    if not lists.is_empty(news) do
+      follow(store, watched, tell, ends)
+    else
+      wait = math.min(math.max(options.unwrap_or(ends, time.now() + PATIENCE) - time.now(), 0), PATIENCE)
+      match call NextNews(watched.id, wait) on store.db within time.infinity do
+        Ok(_) -> follow(store, watched, tell, ends)
+        # The database is closed.
+        Err(_) -> None
+      end
+    end
+  end
+end
+
+struct News do
+  number: Int
+  key: Bytes
+  value: Option[String]
+  expires: Option[Int]
+end
+
+fn next_changes(db: Address[Database], watched: Watched) List[News] do
+  found: Result[List[News], String] = call Query("""
+    delete from _kv_news where number in (select number from _kv_news where watch = ? order by number limit #{AT_ONCE})
+    returning number, key,
+      (select value from _kv where store = ? and _kv.key = _kv_news.key and #{NOW}) as value,
+      (select expires from _kv where store = ? and _kv.key = _kv_news.key) as expires
+    """, (watched.id, watched.name, time.now(), watched.name)) on db within time.infinity
+  look_at(found, watched) |> options.unwrap_or([]) |> lists.sort_by(row -> row.number)
+end
+
+fn tell_one[K, V](store: Store[K, V], row: News, tell: fn(Change[K, V])) do
+  key: Result[K, String] = read_key(row.key)
+  value = value_in(store, row.value)
+  match (key, value) do
+    (Ok(key), Ok(value)) -> tell(Change(key:, value:))
+    (Err(why), _) -> log.error("cannot tell a change", {"store": store.name, "reason": why})
+    (_, Err(why)) -> log.error("cannot tell a change", {"store": store.name, "reason": why})
+  end
+end
+
+fn value_in[K, V](store: Store[K, V], text: Option[String]) Result[Option[V], String] do
+  match text do
+    Some(text) -> Ok(Some(value_of(store, text)?))
+    None -> Ok(None)
+  end
+end
+
+fn next_end(db: Address[Database], watched: Watched) Option[Int] do
+  found: Result[Option[Int], String] = call First("select expires from _kv where expires is not null and store = ? and key >= ? and key < ? order by expires limit 1", (watched.name, watched.start, watched.until)) on db within time.infinity
+  look_at(found, watched) |> options.unwrap_or(None)
+end
+
+fn earlier(a: Option[Int], b: Option[Int]) Option[Int]
+fn earlier(None, b), do: b
+fn earlier(a, None), do: a
+fn earlier(Some(a), Some(b)), do: Some(math.min(a, b))
+
+fn look_at[A](done: Result[A, String], watched: Watched) Option[A] do
+  match done do
+    Ok(found) -> Some(found)
+    Err(why) -> do
+      log.error("cannot look for changes", {"store": watched.name, "reason": why})
+      # Whatever is wrong, it is not over at once.
+      time.sleep(1000)
+      None
+    end
   end
 end
 
@@ -2675,6 +3494,87 @@ fn filter_from[A](list: List[A], f: fn(A) Bool, i: Int, done: List[A]) List[A] d
   end
 end
 
+## Applies a function to every item, and keeps what it gives in \`Some\`.
+##
+## \`\`\`swarm
+## ["1", "x", "3"] |> lists.filter_map(strings.parse_int)  # => [1, 3]
+## \`\`\`
+pub fn filter_map[A, B](list: List[A], f: fn(A) Option[B]) List[B], do: filter_map_from(list, f, 0, [])
+
+fn filter_map_from[A, B](list: List[A], f: fn(A) Option[B], i: Int, done: List[B]) List[B] do
+  if i == length(list) do
+    return done
+  end
+  match f(list[i]) do
+    Some(item) -> filter_map_from(list, f, i + 1, append(done, item))
+    None -> filter_map_from(list, f, i + 1, done)
+  end
+end
+
+## Applies a function that gives a list to every item, and puts all of them into one.
+##
+## \`\`\`swarm
+## ["a b", "c"] |> lists.flat_map(line -> strings.split(line, " "))  # => ["a", "b", "c"]
+## \`\`\`
+pub fn flat_map[A, B](list: List[A], f: fn(A) List[B]) List[B], do: flat_map_from(list, f, 0, [])
+
+fn flat_map_from[A, B](list: List[A], f: fn(A) List[B], i: Int, done: List[B]) List[B] do
+  if i == length(list) do
+    done
+  else
+    flat_map_from(list, f, i + 1, done + f(list[i]))
+  end
+end
+
+## One list from several.
+##
+## \`\`\`swarm
+## lists.flatten([[1, 2], [], [3]])  # => [1, 2, 3]
+## \`\`\`
+pub fn flatten[A](parts: List[List[A]]) List[A], do: flat_map(parts, part -> part)
+
+## Those for which the function is true, and the others.
+##
+## \`\`\`swarm
+## [1, 2, 3, 4] |> lists.partition(n -> n % 2 == 0)  # => ([2, 4], [1, 3])
+## \`\`\`
+pub fn partition[A](list: List[A], f: fn(A) Bool) (List[A], List[A]), do: partition_from(list, f, 0, [], [])
+
+fn partition_from[A](list: List[A], f: fn(A) Bool, i: Int, yes: List[A], no: List[A]) (List[A], List[A]) do
+  if i == length(list) do
+    return (yes, no)
+  end
+  item = list[i]
+  if f(item) do
+    partition_from(list, f, i + 1, append(yes, item), no)
+  else
+    partition_from(list, f, i + 1, yes, append(no, item))
+  end
+end
+
+## The items by what the function returns for each. Both the groups and what is in them keep
+## the order of the list.
+##
+## \`\`\`swarm
+## ["tea", "jam", "milk"] |> lists.group_by(strings.length)  # => {3: ["tea", "jam"], 4: ["milk"]}
+## \`\`\`
+pub fn group_by[A, B](list: List[A], f: fn(A) B) Map[B, List[A]], do: group_from(list, f, 0, {})
+
+fn group_from[A, B](list: List[A], f: fn(A) B, i: Int, done: Map[B, List[A]]) Map[B, List[A]] do
+  if i == length(list) do
+    return done
+  end
+  item = list[i]
+  group_from(list, f, i + 1, maps.update(done, f(item), [item], group -> append(group, item)))
+end
+
+## Every item once, in the order in which they come first.
+##
+## \`\`\`swarm
+## lists.unique([2, 1, 2, 3, 1])  # => [2, 1, 3]
+## \`\`\`
+pub fn unique[A](list: List[A]) List[A], do: maps.keys(maps.from(map(list, item -> (item, true))))
+
 ## The first item for which the function is true, if there is one.
 ##
 ## \`\`\`swarm
@@ -2717,27 +3617,100 @@ pub fn all[A](list: List[A], f: fn(A) Bool) Bool do
   true
 end
 
+## How many items there are for which the function is true.
+##
+## \`\`\`swarm
+## [1, 2, 3] |> lists.count(n -> n > 1)  # => 2
+## \`\`\`
+pub fn count[A](list: List[A], f: fn(A) Bool) Int, do: reduce(list, 0, (sum, item) -> if f(item) do sum + 1 else sum end)
+
+## The largest item, if there is one. Of equal ones it is the first.
+##
+## \`\`\`swarm
+## lists.max([3, 9, 4])  # => Some(9)
+## \`\`\`
+pub fn max[A: Ord](list: List[A]) Option[A], do: max_by(list, item -> item)
+
+## The smallest item, if there is one. Of equal ones it is the first.
+##
+## \`\`\`swarm
+## lists.min([3, 9, 4])  # => Some(3)
+## \`\`\`
+pub fn min[A: Ord](list: List[A]) Option[A], do: min_by(list, item -> item)
+
+## The item for which the function returns the most, if there is one. Of equal ones it is the first.
+##
+## \`\`\`swarm
+## ["jam", "sugar", "tea"] |> lists.max_by(strings.length)  # => Some("sugar")
+## \`\`\`
+pub fn max_by[A, B: Ord](list: List[A], f: fn(A) B) Option[A], do: best(list, f, (a, b) -> a > b)
+
+## The item for which the function returns the least, if there is one. Of equal ones it is the first.
+##
+## \`\`\`swarm
+## ["sugar", "jam", "tea"] |> lists.min_by(strings.length)  # => Some("jam")
+## \`\`\`
+pub fn min_by[A, B: Ord](list: List[A], f: fn(A) B) Option[A], do: best(list, f, (a, b) -> a < b)
+
+fn best[A, B](list: List[A], f: fn(A) B, is_better: fn(B, B) Bool) Option[A] do
+  if is_empty(list) do
+    return None
+  end
+  Some(best_from(list, f, is_better, 1, list[0], f(list[0])))
+end
+
+fn best_from[A, B](list: List[A], f: fn(A) B, is_better: fn(B, B) Bool, i: Int, item: A, value: B) A do
+  if i == length(list) do
+    return item
+  end
+  other = f(list[i])
+  if is_better(other, value) do
+    best_from(list, f, is_better, i + 1, list[i], other)
+  else
+    best_from(list, f, is_better, i + 1, item, value)
+  end
+end
+
+## The items from one position up to another, which is not part of it. Positions outside count as
+## the ends. Nothing is copied.
+##
+## \`\`\`swarm
+## lists.slice(["a", "b", "c", "d"], 1, 3)  # => ["b", "c"]
+## \`\`\`
+pub extern fn slice[A](list: List[A], from: Int, to: Int) List[A]
+
 ## The first items, at most so many.
 ##
 ## \`\`\`swarm
 ## lists.take([1, 2, 3], 2)  # => [1, 2]
 ## \`\`\`
-pub fn take[A](list: List[A], count: Int) List[A], do: between(list, 0, count, [])
+pub fn take[A](list: List[A], count: Int) List[A], do: slice(list, 0, count)
 
 ## What is left without the first items.
 ##
 ## \`\`\`swarm
 ## lists.drop([1, 2, 3], 2)  # => [3]
 ## \`\`\`
-pub fn drop[A](list: List[A], count: Int) List[A] do
-  between(list, if count < 0 do 0 else count end, length(list), [])
+pub fn drop[A](list: List[A], count: Int) List[A], do: slice(list, count, length(list))
+
+## Lists of so many items each. The last one can have fewer.
+##
+## \`\`\`swarm
+## lists.chunk([1, 2, 3, 4, 5], 2)  # => [[1, 2], [3, 4], [5]]
+## \`\`\`
+pub fn chunk[A](list: List[A], size: Int) List[List[A]] do
+  if size < 1 do
+    panic("lists.chunk makes lists of at least 1 item, and not of #{size}")
+  end
+  chunk_from(list, size, 0, [])
 end
 
-fn between[A](list: List[A], from: Int, to: Int, done: List[A]) List[A] do
-  if from >= to or from >= length(list) do
+fn chunk_from[A](list: List[A], size: Int, from: Int, done: List[List[A]]) List[List[A]] do
+  if from >= length(list) do
     done
   else
-    between(list, from + 1, to, append(done, list[from]))
+    to = math.min(size, length(list) - from) + from
+    chunk_from(list, size, to, append(done, slice(list, from, to)))
   end
 end
 
@@ -2775,6 +3748,23 @@ fn enumerate_from[A](list: List[A], i: Int, done: List[(Int, A)]) List[(Int, A)]
     done
   else
     enumerate_from(list, i + 1, append(done, (i, list[i])))
+  end
+end
+
+## Pairs of what stands at the same position in two lists. The shorter one says how many.
+##
+## \`\`\`swarm
+## lists.zip(["tea", "jam"], [3, 5])  # => [("tea", 3), ("jam", 5)]
+## \`\`\`
+pub fn zip[A, B](list: List[A], other: List[B]) List[(A, B)] do
+  zip_from(list, other, 0, math.min(length(list), length(other)), [])
+end
+
+fn zip_from[A, B](list: List[A], other: List[B], i: Int, count: Int, done: List[(A, B)]) List[(A, B)] do
+  if i == count do
+    done
+  else
+    zip_from(list, other, i + 1, count, append(done, (list[i], other[i])))
   end
 end
 `,
@@ -2818,6 +3808,394 @@ pub extern fn error(message: String)
 pub extern fn error[A](message: String, values: A)
 `,
 
+  mail: `# Sends mail through a mail server, as every provider has one.
+#
+# \`\`\`swarm
+# #| import html
+# #| import mail
+# #| import results
+# fn welcome(name: String, email: String) Mail do
+#   mail.Mail(
+#     from: "Tea shop <shop@example.com>",
+#     to: ["#{name} <#{email}>"],
+#     subject: "Welcome, #{name}",
+#     text: "Hello #{name}, good to have you here.",
+#     html: Some(html"<p>Hello <b>#{name}</b>, good to have you here.</p>"),
+#   )
+# end
+#
+# fn main() do
+#   through = results.unwrap(mail.from_url("smtp://shop:secret@mail.example.com"))
+# #|   if false do
+#   match mail.send(welcome("Ada", "ada@example.com"), through) do
+#     Ok(_) -> io.print("sent")
+#     Err(problem) -> io.print(problem)
+#   end
+# #|   end
+# end
+# \`\`\`
+#
+# - Nothing goes out without TLS, and the server has to prove who it is. Only a server on the same computer may
+#   go without.
+# - A line break in a name or a subject becomes a space, so nobody can add lines of their own to a mail.
+# - It takes a moment and can fail, so mails for people are a job for the module \`jobs\`.
+
+import bytes
+import crypto
+import http
+import lists
+import options
+import regex
+import results
+import strings
+import tcp
+import time
+
+## A mail. An address is \`ada@example.com\`, or \`Ada Lovelace <ada@example.com>\` with any name. Nobody sees who is
+## in \`bcc\`. With \`text\` and \`html\`, whoever reads it sees the one that their program can show.
+pub struct Mail do
+  from: String
+  to: List[String]
+  subject: String
+  text: String = ""
+  html: Option[Html] = None
+  attachments: List[Attachment] = []
+  cc: List[String] = []
+  bcc: List[String] = []
+  reply_to: List[String] = []
+  headers: List[(String, String)] = []
+end
+
+## A file in a mail. Without a \`kind\`, like \`application/pdf\`, its name says what it is.
+pub struct Attachment do
+  name: String
+  data: Bytes
+  kind: Option[String] = None
+end
+
+## Where mails go. \`mail.from_url\` makes one. It has \`timeout\` milliseconds for each answer, and
+## \`certificates\` is a file with those to trust instead of those that everybody trusts.
+pub struct MailServer do
+  host: String
+  port: Int = 587
+  user: String = ""
+  password: String = ""
+  security: Security = StartTls
+  certificates: Option[String] = None
+  timeout: Int = 60_000
+end
+
+## \`StartTls\` begins without TLS and goes on with it before anything is said, mostly at port 587. \`Tls\` has it from
+## the start, at port 465. With \`Unprotected\` everybody on the way can read the mails and the password.
+pub type Security = StartTls | Tls | Unprotected
+
+## Why a mail was not sent. After \`Refused\` it will not be better the next time, for example because there is no such
+## address. After \`NotNow\` it can work later.
+pub type Unsent = Refused(reason: String) | NotNow(reason: String)
+
+# What the server says: a number, and the lines behind it.
+struct Reply do
+  code: Int
+  lines: List[String]
+end
+
+## A mail server from an address: \`smtp://user:password@mail.example.com:587\`, or with \`smtps://\` for TLS from the
+## start. Special characters in the password are written like in every address, as \`http.encode\` does it. With
+## \`smtp://localhost\` there is no TLS, as for a server that only shows mails while you work on a program.
+pub fn from_url(url: String) Result[MailServer, String] do
+  shape = r"^(smtps?)://(?:([^:@/]*)(?::([^@/]*))?@)?(\\[[0-9a-fA-F:.]+\\]|[^:@/\\[\\]\\s]+)(?::(\\d{1,5}))?/?$"
+  # The reason has no password in it.
+  found = regex.find(url, shape) |> options.ok_or("the address of a mail server looks like \`smtp://user:password@mail.example.com:587\`")?
+  part = n -> lists.get(found.groups, n) |> options.unwrap_or(None) |> options.unwrap_or("")
+  host = part(3) |> strings.replace("[", "") |> strings.replace("]", "")
+  is_tls = part(0) == "smtps"
+  security = match lists.contains(["localhost", "127.0.0.1", "::1"], host) do
+    _ when is_tls -> Tls
+    true -> Unprotected
+    false -> StartTls
+  end
+  port = strings.parse_int(part(4)) |> options.unwrap_or(if is_tls do 465 else 587 end)
+  Ok(MailServer(host:, port:, user: http.decode(part(1)), password: http.decode(part(2)), security:))
+end
+
+## Sends a mail. When it is \`Ok\`, the server has it and takes care of the rest. If it refuses one of the addresses,
+## nobody gets the mail.
+pub fn send(mail: Mail, through: MailServer) Result[Void, Unsent] do
+  data = to_bytes(mail) |> refused?
+  from = email_of(mail.from) |> refused?
+  to = mail.to + mail.cc + mail.bcc |> lists.map(email_of) |> results.all |> refused?
+  if to == [] do
+    return Err(Refused("this mail is for nobody: \`to\`, \`cc\` and \`bcc\` are empty"))
+  end
+  connection = tcp.open(through.host, through.port) |> not_now?
+  defer cast Close on connection
+  offers = begin(connection, through)?
+  if size_limit(offers) > 0 and bytes.length(data) > size_limit(offers) do
+    return Err(Refused("this mail has #{bytes.length(data)} bytes, and #{through.host} takes #{size_limit(offers)}"))
+  end
+  log_in(connection, through, offers)?
+  ask(connection, through, "MAIL FROM:<#{from}>", 250)?
+  for one in to do
+    ask(connection, through, "RCPT TO:<#{one}>", 250)?
+  end
+  ask(connection, through, "DATA", 354)?
+  write(connection, through, data)?
+  ask(connection, through, "\\r\\n.", 250)?
+  # It has the mail, so whatever happens to the goodbye does not matter.
+  _ = write(connection, through, b"QUIT\\r\\n")
+  Ok()
+end
+
+fn refused[A](result: Result[A, String]) Result[A, Unsent], do: results.map_err(result, reason -> Refused(reason))
+fn not_now[A](result: Result[A, String]) Result[A, Unsent], do: results.map_err(result, reason -> NotNow(reason))
+
+# Up to where both sides know each other, with what the server can do.
+fn begin(connection: Address[OpenConnection], through: MailServer) Result[List[String], Unsent] do
+  if through.security == Tls do
+    secure(connection, through)?
+  end
+  hear(connection, through, "", 220)?
+  offers = greet(connection, through)?
+  if through.security != StartTls do
+    return Ok(offers)
+  end
+  if not lists.contains(offers, "STARTTLS") do
+    # Somebody in between could have taken it out, so there is no way around it.
+    return Err(NotNow("#{through.host} does not offer TLS, and without it nothing is sent"))
+  end
+  ask(connection, through, "STARTTLS", 220)?
+  secure(connection, through)?
+  # What it said before could be from anybody.
+  greet(connection, through)
+end
+
+fn secure(connection: Address[OpenConnection], through: MailServer) Result[Void, Unsent] do
+  match through.certificates do
+    Some(file) -> call Secure(through.host, file) on connection within through.timeout
+    None -> call Secure(through.host) on connection within through.timeout
+  end |> not_now
+end
+
+fn greet(connection: Address[OpenConnection], through: MailServer) Result[List[String], Unsent] do
+  answer = ask(connection, through, "EHLO localhost", 250)?
+  Ok(lists.map(answer.lines, line -> strings.upper(strings.trim(line))))
+end
+
+fn size_limit(offers: List[String]) Int do
+  lists.find(offers, line -> strings.starts_with(line, "SIZE ")) |> options.unwrap_or("") |> strings.replace("SIZE ", "") |> strings.parse_int |> options.unwrap_or(0)
+end
+
+fn log_in(connection: Address[OpenConnection], through: MailServer, offers: List[String]) Result[Void, Unsent] do
+  if through.user == "" do
+    return Ok()
+  end
+  ways = lists.find(offers, line -> strings.starts_with(line, "AUTH ")) |> options.unwrap_or("") |> strings.split(" ")
+  base64 = text -> bytes.to_base64(strings.bytes(text))
+  # Its answers say nothing about the password.
+  if lists.contains(ways, "PLAIN") do
+    ask(connection, through, "AUTH PLAIN #{base64("\\0#{through.user}\\0#{through.password}")}", 235)?
+  elsif lists.contains(ways, "LOGIN") do
+    ask(connection, through, "AUTH LOGIN", 334)?
+    ask(connection, through, base64(through.user), 334)?
+    ask(connection, through, base64(through.password), 235)?
+  else
+    return Err(NotNow("#{through.host} offers no way to log in that swarm knows: PLAIN or LOGIN"))
+  end
+  Ok()
+end
+
+fn ask(connection: Address[OpenConnection], through: MailServer, line: String, wanted: Int) Result[Reply, Unsent] do
+  write(connection, through, strings.bytes(line + "\\r\\n"))?
+  hear(connection, through, strings.trim(line), wanted)
+end
+
+fn write(connection: Address[OpenConnection], through: MailServer, data: Bytes) Result[Void, Unsent] do
+  # In pieces, so the time is for each of them.
+  if bytes.length(data) > PIECE do
+    call Write(bytes.slice(data, 0, PIECE)) on connection within through.timeout |> not_now?
+    write(connection, through, bytes.slice(data, PIECE, bytes.length(data)))
+  else
+    call Write(data) on connection within through.timeout |> not_now
+  end
+end
+
+PIECE = 65_536
+
+fn hear(connection: Address[OpenConnection], through: MailServer, line: String, wanted: Int) Result[Reply, Unsent] do
+  answer = read(connection, through, b"")?
+  if answer.code == wanted or wanted == 250 and answer.code == 251 do
+    return Ok(answer)
+  end
+  # Not all of the line, as it can be a secret.
+  about = strings.split(line, " ")[0]
+  what = match about do
+    "MAIL" -> "the sender"
+    "RCPT" -> regex.replace(line, r"^RCPT TO:<|>\\s*$", "")
+    "DATA" -> "the mail"
+    "." -> "the mail"
+    "" -> "the connection"
+    "EHLO" -> "the greeting"
+    "STARTTLS" -> "TLS"
+    _ -> "the log in"
+  end
+  reason = "#{through.host} refused #{what}: #{answer.code} #{lists.join(answer.lines, " ")}"
+  # Without a log in, or with a wrong one, the mail is not the reason.
+  is_about_mail = lists.contains(["MAIL", "RCPT", "DATA", "."], about) and answer.code != 530
+  Err(if is_about_mail and answer.code >= 500 do Refused(reason) else NotNow(reason) end)
+end
+
+# A reply is over with the first line that has no \`-\` behind its number.
+fn read(connection: Address[OpenConnection], through: MailServer, before: Bytes) Result[Reply, Unsent] do
+  if bytes.length(before) > PIECE do
+    return Err(NotNow("#{through.host} says too much"))
+  end
+  data = match call Read(through.timeout) on connection within time.infinity |> not_now? do
+    Some(more) -> before + more
+    None -> return Err(NotNow("#{through.host} closed the connection"))
+  end
+  text = strings.from_bytes(data) |> results.unwrap_or("")
+  lines = strings.split(text, "\\n") |> lists.map(strings.trim_end)
+  whole = lists.take(lines, lists.length(lines) - 1)
+  match lists.find(whole, line -> not regex.contains(line, r"^\\d{3}-")) do
+    None -> read(connection, through, data)
+    Some(last) when last == options.unwrap(lists.last(whole)) and lists.last(lines) == Some("") and regex.contains(last, r"^\\d{3}( |$)") -> do
+      code = regex.find(last, r"^\\d{3}") |> options.unwrap
+      said = lists.map(whole, line -> regex.replace(line, r"^\\d{3}[- ]?", ""))
+      Ok(Reply(code: options.unwrap(strings.parse_int(code.text)), lines: said))
+    end
+    # Whoever says more than it was asked could be somebody in between, before TLS begins.
+    Some(_) -> Err(NotNow("#{through.host} does not talk like a mail server"))
+  end
+end
+
+## A mail as it goes to the server, or into a file that ends with \`.eml\`. Whoever is in \`bcc\` is not in there.
+pub fn to_bytes(mail: Mail) Result[Bytes, String] do
+  from = email_of(mail.from)?
+  people = [("From", [mail.from]), ("To", mail.to), ("Cc", mail.cc), ("Reply-To", mail.reply_to)]
+    |> lists.filter((_, all) -> all != [])
+    |> lists.map((name, all) -> addressed(name, all))
+    |> results.all?
+  lists.map(mail.bcc, email_of) |> results.all?
+  more = lists.map(mail.headers, (name, value) -> header(name, value)) |> results.all?
+  files = lists.map(mail.attachments, attached) |> results.all?
+  domain = strings.split(from, "@") |> lists.last |> options.unwrap
+  head = people + [
+    "Subject: #{encoded(mail.subject)}",
+    "Date: #{written(time.now())}",
+    "Message-ID: <#{crypto.token()}@#{domain}>",
+    "MIME-Version: 1.0",
+  ] + more
+  body = match mail.html do
+    None -> text_part("plain", mail.text)
+    Some(page) when mail.text == "" -> text_part("html", page.value)
+    Some(page) -> several("alternative", [text_part("plain", mail.text), text_part("html", page.value)])
+  end
+  all = if files == [] do body else several("mixed", [body] + files) end
+  Ok(strings.bytes(lists.join(head + [all], "\\r\\n")))
+end
+
+fn text_part(kind: String, text: String) String do
+  # Everything is base64, so no line is too long, and none can be mistaken for the end of the mail.
+  "Content-Type: text/#{kind}; charset=utf-8\\r\\nContent-Transfer-Encoding: base64\\r\\n\\r\\n#{in_lines(strings.bytes(text))}"
+end
+
+fn several(kind: String, parts: List[String]) String do
+  # The \`=\` is in no base64 but at its end.
+  edge = "=_#{crypto.token()}"
+  inside = lists.map(parts, part -> "--#{edge}\\r\\n#{part}\\r\\n") |> lists.join("")
+  "Content-Type: multipart/#{kind}; boundary=\\"#{edge}\\"\\r\\n\\r\\n#{inside}--#{edge}--"
+end
+
+fn attached(file: Attachment) Result[String, String] do
+  kind = options.unwrap_or(file.kind, strings.split(http.kind_of(file.name), ";")[0])
+  if not regex.matches(kind, r"[\\w.+-]+/[\\w.+-]+") do
+    return Err("\`#{clean(kind)}\` is no kind of a file, like \`application/pdf\`")
+  end
+  name = clean(file.name)
+  # Old programs only know the first one.
+  plain = regex.replace(name, r"[^ !\\x23-\\x5b\\x5d-\\x7e]", "_")
+  names = "filename=\\"#{plain}\\"" + if plain == name do "" else ";\\r\\n filename*=UTF-8''#{http.encode(name)}" end
+  Ok("Content-Type: #{kind}\\r\\nContent-Transfer-Encoding: base64\\r\\nContent-Disposition: attachment;\\r\\n #{names}\\r\\n\\r\\n#{in_lines(file.data)}")
+end
+
+fn in_lines(data: Bytes) String do
+  lists.map(1..(bytes.length(data) + 56) / 57, i -> bytes.to_base64(bytes.slice(data, (i - 1) * 57, i * 57))) |> lists.join("\\r\\n")
+end
+
+OWN = ["from", "to", "cc", "bcc", "reply-to", "subject", "date", "message-id", "mime-version"]
+
+fn header(name: String, value: String) Result[String, String] do
+  if not regex.matches(name, "[A-Za-z][A-Za-z0-9-]{0,70}") do
+    return Err("\`#{clean(name)}\` is no name of a header")
+  end
+  if lists.contains(OWN, strings.lower(name)) or strings.starts_with(strings.lower(name), "content-") do
+    return Err("the header \`#{name}\` is made from the fields of a \`Mail\`")
+  end
+  value = clean(value)
+  if strings.length(value) > 900 do
+    return Err("the header \`#{name}\` is too long for a mail")
+  end
+  # Some of them have addresses in them, which nothing may cut.
+  Ok("#{name}: #{if is_plain(value) do value else encoded(value) end}")
+end
+
+fn addressed(name: String, all: List[String]) Result[String, String] do
+  Ok("#{name}: #{lists.map(all, address) |> results.all? |> lists.join(",\\r\\n ")}")
+end
+
+fn address(text: String) Result[String, String] do
+  email = email_of(text)?
+  name = regex.replace(text, r"<[^<>]*>\\s*$", "") |> clean |> strings.trim
+  if name == "" or name == email do
+    Ok("<#{email}>")
+  elsif is_plain(name) and strings.length(name) < 60 do
+    Ok("\\"#{name |> strings.replace("\\\\", "\\\\\\\\") |> strings.replace("\\"", "\\\\\\"")}\\" <#{email}>")
+  else
+    Ok("#{encoded(name)}\\r\\n <#{email}>")
+  end
+end
+
+# What stands in the last \`<...>\`, or all of it.
+fn email_of(text: String) Result[String, String] do
+  email = match regex.find(text, r"<([^<>]*)>\\s*$") do
+    Some(found) -> found.groups[0] |> options.unwrap_or("")
+    None -> strings.trim(text)
+  end
+  if regex.matches(email, r"[A-Za-z0-9!#$%&'*+/=?^_\`{|}~.-]{1,64}@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*") and strings.length(email) <= 254 do
+    Ok(email)
+  else
+    Err("\`#{clean(text)}\` is no address for a mail, like \`ada@example.com\` or \`Ada <ada@example.com>\`")
+  end
+end
+
+fn clean(text: String) String, do: regex.replace(text, r"[\\x00-\\x1f\\x7f]+", " ")
+fn is_plain(text: String) Bool, do: regex.matches(text, r"[ -~]*") and not strings.contains(text, "=?")
+
+# Text for a header, where only letters of English can stand. The others go in pieces that are short enough.
+fn encoded(text: String) String do
+  text = clean(text)
+  if is_plain(text) and strings.length(text) < 70 do
+    return text
+  end
+  # Eleven characters have at most 44 bytes, and a word may have 45.
+  strings.chars(text)
+    |> lists.chunk(11)
+    |> lists.map(some -> "=?UTF-8?B?#{bytes.to_base64(strings.bytes(lists.join(some, "")))}?=")
+    |> lists.join("\\r\\n ")
+end
+
+DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+fn two(n: Int) String, do: strings.pad_start("#{n}", 2, "0")
+
+fn written(moment: Int) String do
+  date = time.date(moment)
+  clock = lists.map([date.hour, date.minute, date.second], two) |> lists.join(":")
+  "#{DAYS[time.weekday(moment) - 1]}, #{two(date.day)} #{MONTHS[date.month - 1]} #{date.year} #{clock} +0000"
+end
+`,
+
   maps: `# Values that are found by a key. A map never changes: \`put\` gives a new one.
 
 ## A map made from a list of pairs.
@@ -2856,6 +4234,22 @@ pub extern fn get[K, V](map: Map[K, V], key: K) Option[V]
 ## \`\`\`
 pub extern fn put[K, V](map: Map[K, V], key: K, value: V) Map[K, V]
 
+## A new map in which one entry is worked out from what it was. If the key is not there, it gets the
+## first value.
+##
+## \`\`\`swarm
+## {"tea": 1} |> maps.update("tea", 1, n -> n + 1)  # => {"tea": 2}
+## {"tea": 1} |> maps.update("jam", 1, n -> n + 1)  # => {"tea": 1, "jam": 1}
+## \`\`\`
+pub fn update[K, V](map: Map[K, V], key: K, first: V, f: fn(V) V) Map[K, V] do
+  match get(map, key) do
+    # The first value stands there meanwhile. So nobody else holds the old one, and a list or map in there can change
+    # in place.
+    Some(value) -> put(put(map, key, first), key, f(value))
+    None -> put(map, key, first)
+  end
+end
+
 ## A new map without this key.
 ##
 ## \`\`\`swarm
@@ -2883,6 +4277,36 @@ pub extern fn keys[K, V](map: Map[K, V]) List[K]
 ## maps.values({"a": 1, "b": 2})  # => [1, 2]
 ## \`\`\`
 pub extern fn values[K, V](map: Map[K, V]) List[V]
+
+## All entries as pairs, in the same order. \`maps.from\` makes a map of them again.
+##
+## \`\`\`swarm
+## maps.entries({"a": 1, "b": 2})  # => [("a", 1), ("b", 2)]
+## \`\`\`
+pub fn entries[K, V](map: Map[K, V]) List[(K, V)], do: lists.zip(keys(map), values(map))
+
+## A new map with all entries of both. If both have a key, the value of the second one counts.
+##
+## \`\`\`swarm
+## maps.merge({"port": 80, "size": 1}, {"port": 8080})  # => {"port": 8080, "size": 1}
+## \`\`\`
+pub fn merge[K, V](map: Map[K, V], other: Map[K, V]) Map[K, V], do: add_from(entries(other), 0, map)
+
+## Applies a function to every value. The keys stay.
+##
+## \`\`\`swarm
+## maps.map_values({"tea": 3, "jam": 5}, n -> n * 2)  # => {"tea": 6, "jam": 10}
+## \`\`\`
+pub fn map_values[K, V, W](map: Map[K, V], f: fn(V) W) Map[K, W], do: from(lists.zip(keys(map), lists.map(values(map), f)))
+
+## Keeps the entries for which the function is true. It gets the key and the value.
+##
+## \`\`\`swarm
+## maps.filter({"tea": 3, "jam": 0}, (_, n) -> n > 0)  # => {"tea": 3}
+## \`\`\`
+pub fn filter[K, V](map: Map[K, V], f: fn(K, V) Bool) Map[K, V] do
+  from(lists.filter(entries(map), (key, value) -> f(key, value)))
+end
 `,
 
   math: `# Numbers: converting, rounding and comparing them.
@@ -2999,6 +4423,347 @@ extern fn clock() Float
 fn no_labels() Map[String, String], do: {}
 `,
 
+  openapi: `# Describes what a program answers, for people and for tools that make clients, as OpenAPI 3.1. Every operation has
+# examples, and these say the rest: which fields there are, their types, their rules from \`validations\`, and
+# the \`##\` texts above them.
+#
+# \`\`\`swarm
+# #| import http
+# #| import openapi
+# #| import strings
+# struct Tea do
+#   ## As it stands on the box.
+#   name: String
+#   @validations.Min(Fixed(1))
+#   grams: Int = 100
+# end
+#
+# ASSAM = Tea(name: "Assam")
+#
+# API = openapi.Api(name: "Tea shop", version: "1", operations: [
+#   openapi.Operation(method: "GET", path: "/teas", does: "All teas", answers: [openapi.gives_json(200, "the teas", [ASSAM])]),
+#   openapi.Operation(
+#     method: "GET",
+#     path: "/teas/{id}",
+#     does: "One tea",
+#     parameters: [openapi.in_path("id", 7, "its number")],
+#     answers: [openapi.gives_json(200, "the tea", ASSAM), openapi.gives_nothing(404, "there is no such tea")],
+#   ),
+# ])
+#
+# fn route(request: Request) Response
+# fn route(Request(method: "GET", path: ["teas"], ..)), do: http.json([ASSAM])
+# fn route(Request(method: "GET", path: ["teas", "7"], ..)), do: http.json(ASSAM)
+# fn route(Request(method: "GET", path: ["openapi.json"], ..)), do: http.json(openapi.document(API))
+# fn route(_), do: http.status(404)
+#
+# #| fn main() do
+# io.print(openapi.check(API, route))      # => []
+# #| end
+# \`\`\`
+#
+# \`openapi.check\` asks the route for every operation, with the examples, and says where it does something else. So
+# a test keeps the description true.
+
+import bytes
+import http
+import json
+import lists
+import maps
+import options
+import regex
+import results
+import strings
+
+## All that a program answers. \`servers\` are the addresses where it runs, and \`about\` is for people, in Markdown.
+pub struct Api do
+  name: String
+  version: String
+  operations: List[Operation]
+  about: String = ""
+  servers: List[String] = []
+  login: Option[Login] = None
+end
+
+## How whoever asks says who they are: with \`authorization: Bearer ...\`, or with a secret in a cookie or a header of
+## this name.
+pub type Login = Bearer | InCookie(name: String) | InHeader(name: String)
+
+## One thing that somebody can ask for. \`does\` says it in a few words, and \`about\` in many. In the path
+## \`{id}\` stands for a parameter. The first of the answers is what the examples get. Operations with the same
+## \`group\` stand together. Whoever \`is_open\` needs no login.
+pub struct Operation do
+  method: String
+  path: String
+  does: String
+  answers: List[Answer]
+  parameters: List[Parameter] = []
+  takes: Option[Body] = None
+  about: String = ""
+  group: String = ""
+  is_open: Bool = false
+end
+
+## A part of the path, of what stands behind the \`?\`, or a header. \`openapi.in_path\`, \`openapi.in_query\` and
+## \`openapi.in_header\` make one.
+pub struct Parameter do
+  place: String
+  name: String
+  means: String
+  example: Json
+  schema: Json
+end
+
+## What a request brings along, from \`openapi.takes_json\` or \`openapi.takes_form\`.
+pub struct Body do
+  kind: String
+  text: String
+  example: Json
+  schema: Json
+end
+
+## A status, what it means, and what comes with it.
+pub struct Answer do
+  status: Int
+  means: String
+  kind: String
+  example: Json = Null
+  schema: Json = Object({})
+  fits: fn(String) Bool = _ -> true
+end
+
+# What a type is in JSON, with the types that it needs.
+extern fn schema[A](example: A) String
+
+fn schema_of[A](example: A) Json, do: json.parse(schema(example)) |> results.unwrap
+
+## A part of the path: \`openapi.in_path("id", 7, "the number of the tea")\` for \`/teas/{id}\`.
+pub fn in_path[A](name: String, example: A, means: String) Parameter do
+  Parameter(place: "path", name:, means:, example: json.from(example), schema: schema_of(example))
+end
+
+## Something behind the \`?\` of an address, which can be left out.
+pub fn in_query[A](name: String, example: A, means: String) Parameter do
+  Parameter(place: "query", name:, means:, example: json.from(example), schema: schema_of(example))
+end
+
+## A header of a request, which can be left out.
+pub fn in_header[A](name: String, example: A, means: String) Parameter do
+  Parameter(place: "header", name:, means:, example: json.from(example), schema: schema_of(example))
+end
+
+## A body in JSON, like this one.
+pub fn takes_json[A](example: A) Option[Body] do
+  Some(Body(kind: "application/json", text: json.write(example), example: json.from(example), schema: schema_of(example)))
+end
+
+## The form of a page, with fields like these.
+pub fn takes_form[A](example: A) Option[Body] do
+  fields = match json.from(example) do
+    Object(fields) -> maps.entries(fields) |> lists.flat_map((name, value) -> match value do
+      Null -> []
+      Flag(false) -> []
+      Flag(true) -> [(name, "on")]
+      Array(items) -> lists.map(items, item -> (name, plain(item)))
+      other -> [(name, plain(other))]
+    end)
+    _ -> []
+  end
+  text = lists.map(fields, (name, value) -> "#{http.encode(name)}=#{http.encode(value)}") |> lists.join("&")
+  Some(Body(kind: "application/x-www-form-urlencoded", text:, example: json.from(example), schema: schema_of(example)))
+end
+
+## An answer in JSON, like this one: \`openapi.gives_json(200, "the user", ADA)\`.
+pub fn gives_json[A](status: Int, means: String, example: A) Answer do
+  Answer(
+    status:,
+    means:,
+    kind: "application/json",
+    example: json.from(example),
+    schema: schema_of(example),
+    fits: text -> is_like(example, text),
+  )
+end
+
+## An answer that is a text.
+pub fn gives_text(status: Int, means: String) Answer, do: gives_other(status, means, "text/plain")
+
+## An answer that is a page.
+pub fn gives_html(status: Int, means: String) Answer, do: gives_other(status, means, "text/html")
+
+## An answer of any other kind, like \`image/png\`.
+pub fn gives_other(status: Int, means: String, kind: String) Answer do
+  Answer(status:, means:, kind:, schema: Object({"type": Text("string")}))
+end
+
+## An answer whose body says nothing that is worth reading, like a 204, or a 404 from \`http.status\`.
+pub fn gives_nothing(status: Int, means: String) Answer, do: Answer(status:, means:, kind: "")
+
+# Whether a text can be read into the type of the example, and has nothing more or less than that.
+fn is_like[A](_: A, text: String) Bool do
+  value: Result[A, String] = json.read(text)
+  match value do
+    Ok(value) -> Ok(json.from(value)) == json.parse(text)
+    Err(_) -> false
+  end
+end
+
+fn plain(value: Json) String do
+  match value do
+    Text(text) -> text
+    other -> json.write(other)
+  end
+end
+
+## The description as JSON, for \`http.json\`.
+pub fn document(api: Api) Json do
+  paths = lists.reduce(api.operations, {}, (all, one) -> do
+    new = (strings.lower(one.method), described(one, api.login))
+    maps.update(all, one.path, [new], found -> lists.append(found, new))
+  end)
+  info = {"title": Text(api.name), "version": Text(api.version)} |> with_text("description", api.about)
+  schemas = lists.reduce(api.operations, {}, (all, one) -> maps.merge(all, parts_of(one)))
+  components = {"schemas": Object(schemas)}
+    |> maps.merge(options.map(api.login, login -> {"securitySchemes": Object({"login": scheme(login)})}) |> options.unwrap_or({}))
+  servers = lists.map(api.servers, url -> Object({"url": Text(url)}))
+  Object(
+    maps.from([("openapi", Text("3.1.0")), ("info", Object(info))]
+      + if servers == [] do [] else [("servers", Array(servers))] end
+      + [("paths", Object(maps.map_values(paths, of_path -> Object(maps.from(of_path))))), ("components", Object(components))]),
+  )
+end
+
+fn described(one: Operation, login: Option[Login]) Json do
+  name = regex.replace("#{strings.lower(one.method)}#{one.path}", "[^A-Za-z0-9]+", "_") |> regex.replace("_$", "")
+  first = {"operationId": Text(name), "summary": Text(one.does)} |> with_text("description", one.about)
+  parameters = lists.map(one.parameters, parameter)
+  answers = maps.from(lists.map(one.answers, answer -> ("#{answer.status}", answered(answer))))
+  Object(
+    maps.from(maps.entries(first)
+      + if one.group == "" do [] else [("tags", Array([Text(one.group)]))] end
+      + if parameters == [] do [] else [("parameters", Array(parameters))] end
+      + match one.takes do
+      Some(body) -> [("requestBody", Object({"required": Flag(true), "content": content(body.kind, body.schema, body.example)}))]
+      None -> []
+    end
+      + [("responses", Object(answers))]
+      + match login do
+      None -> []
+      Some(_) -> [("security", Array(if one.is_open do [] else [Object({"login": Array([])})] end))]
+    end),
+  )
+end
+
+fn parameter(one: Parameter) Json do
+  Object({
+    "name": Text(one.name),
+    "in": Text(one.place),
+    "description": Text(one.means),
+    "required": Flag(one.place == "path"),
+    "schema": only_schema(one.schema),
+    "example": one.example,
+  })
+end
+
+fn answered(one: Answer) Json do
+  body = if one.kind == "" do {} else {"content": content(one.kind, one.schema, one.example)} end
+  Object(maps.merge({"description": Text(one.means)}, body))
+end
+
+fn content(kind: String, schema: Json, example: Json) Json do
+  inside = {"schema": only_schema(schema)}
+  Object({kind: Object(if example == Null do inside else maps.put(inside, "example", example) end)})
+end
+
+fn scheme(login: Login) Json
+fn scheme(Bearer), do: Object({"type": Text("http"), "scheme": Text("bearer")})
+fn scheme(InCookie(name)), do: Object({"type": Text("apiKey"), "in": Text("cookie"), "name": Text(name)})
+fn scheme(InHeader(name)), do: Object({"type": Text("apiKey"), "in": Text("header"), "name": Text(name)})
+
+fn with_text(fields: Map[String, Json], name: String, text: String) Map[String, Json] do
+  if text == "" do fields else maps.put(fields, name, Text(text)) end
+end
+
+fn only_schema(all: Json) Json, do: json.get(all, "schema") |> options.unwrap_or(all)
+
+fn parts_of(one: Operation) Map[String, Json] do
+  all = lists.map(one.parameters, p -> p.schema) + lists.map(one.answers, a -> a.schema) + match one.takes do
+    Some(body) -> [body.schema]
+    None -> []
+  end
+  lists.reduce(all, {}, (found, schema) -> match json.get(schema, "parts") do
+    Some(Object(parts)) -> maps.merge(found, parts)
+    _ -> found
+  end)
+end
+
+## Asks a route for every operation, one after the other, with the examples of its parameters and its body. Each one
+## has to give the first of its answers: the status, the kind, and in JSON exactly the fields of the example. What is
+## not so comes as a text for people, so a test is \`assert.equal(openapi.check(API, route), [])\`. What the examples need
+## has to be there before, like a user with that number, or a function around the route that logs in.
+##
+## Whatever the route answers and the description leaves out is not found, because nobody but the route knows of it.
+pub fn check(api: Api, route: fn(Request) Response) List[String] do
+  lists.enumerate(api.operations) |> lists.flat_map((at, one) -> do
+    before = lists.take(api.operations, at)
+    is_twice = lists.any(before, other -> other.method == one.method and other.path == one.path)
+    wrong = if is_twice do ["it is there twice"] else problems(one, route) end
+    lists.map(wrong, problem -> "#{one.method} #{one.path}: #{problem}")
+  end)
+end
+
+fn problems(one: Operation, route: fn(Request) Response) List[String] do
+  given = lists.filter(one.parameters, p -> p.place == "path") |> lists.map(p -> "{#{p.name}}")
+  wanted = regex.find_all(one.path, r"\\{[^{}]*\\}") |> lists.map(found -> found.text)
+  if lists.sort(given) != lists.sort(wanted) do
+    return ["the parameters in the path are #{wanted}, and \`in_path\` has #{given}"]
+  end
+  match lists.first(one.answers) do
+    None -> ["it has no answer"]
+    Some(answer) -> differences(route(request_of(one)), answer)
+  end
+end
+
+fn request_of(one: Operation) Request do
+  pairs = place -> one.parameters |> lists.filter(p -> p.place == place) |> lists.map(p -> (p.name, plain(p.example)))
+  path = lists.reduce(pairs("path"), one.path, (path, (name, value)) -> strings.replace(path, "{#{name}}", http.encode(value)))
+  headers = maps.from([("host", "localhost")] + lists.map(pairs("header"), (name, value) -> (strings.lower(name), value)))
+  kind = one.takes |> options.map(body -> body.kind) |> options.unwrap_or("")
+  text = one.takes |> options.map(body -> body.text) |> options.unwrap_or("")
+  http.Request(
+    method: one.method,
+    path: strings.split(path, "/") |> lists.filter(part -> part != "") |> lists.map(http.decode),
+    query: maps.from(pairs("query")),
+    headers: if kind == "" do headers else maps.put(headers, "content-type", kind) end,
+    body: http.Here(strings.bytes(text)),
+    peer: "127.0.0.1:1",
+    target: path,
+  )
+end
+
+fn differences(got: Response, answer: Answer) List[String] do
+  if got.status != answer.status do
+    said = strings.from_bytes(bytes.slice(got.body, 0, 200)) |> results.unwrap_or("")
+    return ["the status is #{got.status} and not #{answer.status}, with \`#{said}\`"]
+  end
+  if answer.kind == "" do
+    return []
+  end
+  kind = lists.find(got.headers, (name, _) -> strings.lower(name) == "content-type")
+    |> options.map((_, value) -> strings.split(value, ";")[0])
+    # A server says this if nobody else says anything.
+    |> options.unwrap_or("text/plain")
+  if kind != answer.kind do
+    ["it is \`#{kind}\` and not \`#{answer.kind}\`"]
+  elsif not (answer.fits)(strings.from_bytes(got.body) |> results.unwrap_or("")) do
+    said = strings.from_bytes(got.body) |> results.unwrap_or("")
+    ["it does not have the fields of the example \`#{json.write(answer.example)}\`: \`#{said}\`"]
+  else
+    []
+  end
+end
+`,
+
   options: `# Values that may be missing: \`Some(value)\` or \`None\`. \`?\` leaves a function with \`None\`.
 
 ## Whether there is a value.
@@ -3037,6 +4802,38 @@ pub fn unwrap_or(None, other), do: other
 pub fn ok_or[A, B](option: Option[A], error: B) Result[A, B]
 pub fn ok_or(Some(value), _), do: Ok(value)
 pub fn ok_or(None, error), do: Err(error)
+
+## Applies a function to the value, if there is one.
+##
+## \`\`\`swarm
+## Some(3) |> options.map(n -> n * 2)  # => Some(6)
+## \`\`\`
+pub fn map[A, B](option: Option[A], f: fn(A) B) Option[B]
+pub fn map(Some(value), f), do: Some(f(value))
+pub fn map(None, _), do: None
+
+## The same with a function that may find nothing itself.
+##
+## \`\`\`swarm
+## Some("3") |> options.then(strings.parse_int)  # => Some(3)
+## \`\`\`
+pub fn then[A, B](option: Option[A], f: fn(A) Option[B]) Option[B]
+pub fn then(Some(value), f), do: f(value)
+pub fn then(None, _), do: None
+
+## All values if none is missing, or else \`None\`.
+##
+## \`\`\`swarm
+## ["1", "2"] |> lists.map(strings.parse_int) |> options.all  # => Some([1, 2])
+## \`\`\`
+pub fn all[A](list: List[Option[A]]) Option[List[A]], do: gather(list, 0, [])
+
+fn gather[A](list: List[Option[A]], at: Int, found: List[A]) Option[List[A]] do
+  match lists.get(list, at) do
+    Some(one) -> gather(list, at + 1, lists.append(found, one?))
+    None -> Some(found)
+  end
+end
 `,
 
   random: `# Chance. It all comes from the system and nobody can guess it, so it is good for passwords
@@ -3085,7 +4882,8 @@ end
 # end
 # \`\`\`
 #
-# A type goes in by its name. A function that passes one on takes a \`Type[A]\`.
+# A type goes in by its name. A function that passes one on takes a \`Type[A]\`. One field on its own is
+# written \`User.name\`, and is a \`FieldOf[User, String]\`.
 
 import json
 
@@ -3095,6 +4893,33 @@ newtype Place = Int
 ## A field of a type. \`kind\` is its type as it would be written, like \`Option[Int]\`. \`default\`
 ## is the value it has if nobody gives one, as a text, unless that is worked out each time.
 pub struct Field do
+  place: Place
+  name: String
+  kind: String
+  default: Option[String]
+  docs: String
+end
+
+## One field of the struct \`A\`, whose values are a \`B\`: \`User.age\`, or \`users.User.age\` with a module. A
+## field that is an \`Option[Int]\` is a \`FieldOf[User, Int]\` too, and \`kind\` says that it can be missing. So a
+## library can take a field and a value for it, and a mix-up is a mistake when the program is
+## compiled.
+##
+## \`\`\`swarm
+## #| struct User do
+## #|   name: String
+## #|   age: Option[Int]
+## #| end
+## fn pair[A, B](field: FieldOf[A, B], value: B) String, do: "#{field.name} = #{value}"
+##
+## fn main() do
+##   io.print(pair(User.age, 36), User.age.kind)      # => age = 36 Option[Int]
+##   io.print(pair(User.name, 36))      # error: \`value\` in \`pair\` expects String, got Int
+## end
+## \`\`\`
+##
+## \`reflection.note\` takes it like a \`Field\`.
+pub struct FieldOf[A, B] do
   place: Place
   name: String
   kind: String
@@ -3273,6 +5098,33 @@ pub fn unwrap_err[A, B](result: Result[A, B]) B
 pub fn unwrap_err(Err(error)), do: error
 pub fn unwrap_err(other), do: panic("called unwrap_err on #{other}")
 
+## Applies a function to the value, if it worked.
+##
+## \`\`\`swarm
+## strings.from_bytes(b"tea") |> results.map(strings.upper)  # => Ok("TEA")
+## \`\`\`
+pub fn map[A, B, V](result: Result[A, B], f: fn(A) V) Result[V, B]
+pub fn map(Ok(value), f), do: Ok(f(value))
+pub fn map(Err(error), _), do: Err(error)
+
+## The same with a function that can fail itself. The first error counts.
+##
+## \`\`\`swarm
+## strings.from_bytes(b"/home") |> results.then(files.read) |> results.is_ok  # => false
+## \`\`\`
+pub fn then[A, B, V](result: Result[A, B], f: fn(A) Result[V, B]) Result[V, B]
+pub fn then(Ok(value), f), do: f(value)
+pub fn then(Err(error), _), do: Err(error)
+
+## The value inside, if it worked. What went wrong is lost.
+##
+## \`\`\`swarm
+## files.read("not there") |> results.ok  # => None
+## \`\`\`
+pub fn ok[A, B](result: Result[A, B]) Option[A]
+pub fn ok(Ok(value)), do: Some(value)
+pub fn ok(Err(_)), do: None
+
 ## Turns the error into another kind of error.
 ##
 ## \`\`\`swarm
@@ -3291,6 +5143,122 @@ fn gather[A, B](list: List[Result[A, B]], at: Int, found: List[A]) Result[List[A
     None -> Ok(found)
   end
 end
+`,
+
+  sessions: `# Who is logged in. The browser keeps a token in a cookie, and a database what belongs to it: who it is, a
+# cart, anything that can be written as JSON.
+#
+# \`\`\`swarm
+# #| import http
+# #| import results
+# #| import sessions
+# #| import sqlite
+# fn log_in(request: Request, all: Sessions[Int], user: Int) Result[Response, String] do
+#   Ok(http.redirect("/") |> http.with_cookie(sessions.start(all, request, user)?))
+# end
+#
+# fn home(request: Request, all: Sessions[Int]) Result[Response, String] do
+#   match sessions.find(all, request)? do
+#     Some(user) -> Ok(http.text("Hello #{user}"))
+#     None -> Ok(http.redirect("/login"))
+#   end
+# end
+#
+# fn log_out(request: Request, all: Sessions[Int]) Result[Response, String] do
+#   Ok(http.redirect("/login") |> http.with_cookie(sessions.finish(all, request)?))
+# end
+# #| fn main() do
+# #|   all: Sessions[Int] = results.unwrap(sessions.open(results.unwrap(sqlite.open(":memory:")), "sessions"))
+# #|   request = http.Request(method: "GET", path: [], query: {}, headers: {}, peer: "")
+# #|   io.print(home(request, all) |> results.unwrap |> show, log_in(request, all, 7) |> results.unwrap |> show)
+# #| end
+# #| fn show(response: Response) Int, do: response.status
+# \`\`\`
+#
+# - Nobody can guess a token, and every log in gets a new one, so nobody can hand somebody a session that they
+#   know already.
+# - The database has only a hash of it: whoever reads the database cannot log in with what stands there.
+# - The cookie only goes over TLS, no script can read it, and other sites cannot send forms with it. For the rest
+#   there is \`http.same_origin\`.
+# - A session that is over is over, also if somebody kept the cookie.
+
+import bytes
+import crypto
+import http
+import kv
+import lists
+import maps
+import options
+import strings
+
+## All sessions of one kind, each with an \`A\`. \`lifetime\` is in milliseconds and counts from the log in, and
+## \`cookie\` is the name of the cookie. With \`__Host-\` in front of it, no other host of the same domain can set
+## it, but then some browsers do not take it from \`http://localhost\`.
+pub struct Sessions[A] do
+  store: Store[String, A]
+  lifetime: Int = 2_592_000_000
+  cookie: String = "session"
+end
+
+## The sessions with this name in a database. They last 30 days, and \`with\` changes that:
+## \`sessions.open(db, "sessions")? with (lifetime: 3_600_000)\`.
+pub fn open[A](db: Address[Database], name: String) Result[Sessions[A], String] do
+  Ok(Sessions(store: kv.store(db, name)?))
+end
+
+## What belongs to whoever asks, if they have a session.
+pub fn find[A](all: Sessions[A], request: Request) Result[Option[A], String] do
+  match maps.get(http.cookies(request), all.cookie) do
+    Some(token) -> kv.get(all.store, hashed(token))
+    None -> Ok(None)
+  end
+end
+
+## Begins a session, and gives the cookie for \`http.with_cookie\`. One that the browser had before is over.
+pub fn start[A](all: Sessions[A], request: Request, value: A) Result[Cookie, String] do
+  end_of(all, request)?
+  token = crypto.token()
+  kv.put_for(all.store, hashed(token), value, all.lifetime)?
+  Ok(http.Cookie(name: all.cookie, value: token, lifetime: Some(all.lifetime)))
+end
+
+## Changes what belongs to a session, if there is one, and gives the new value. How long it lasts stays the same.
+pub fn update[A](all: Sessions[A], request: Request, change: fn(A) A) Result[Option[A], String] do
+  match find(all, request)? do
+    Some(value) -> do
+      token = maps.get(http.cookies(request), all.cookie) |> options.unwrap_or("")
+      new = kv.update_for(all.store, hashed(token), 0, now -> change(options.unwrap_or(now, value)))?
+      Ok(Some(new))
+    end
+    None -> Ok(None)
+  end
+end
+
+## Ends the session of whoever asks, and gives the cookie that makes the browser forget it.
+pub fn finish[A](all: Sessions[A], request: Request) Result[Cookie, String] do
+  end_of(all, request)?
+  Ok(http.Cookie(name: all.cookie, value: "", lifetime: Some(0)))
+end
+
+## Ends all sessions that are meant, like those of somebody with a new password: \`sessions.finish_all(all, user -> user == 7)\`.
+## It looks at each one.
+pub fn finish_all[A](all: Sessions[A], is_meant: fn(A) Bool) Result[Void, String] do
+  for (key, value) in kv.list(all.store)? do
+    if is_meant(value) do
+      kv.remove(all.store, key)?
+    end
+  end
+  Ok()
+end
+
+fn end_of[A](all: Sessions[A], request: Request) Result[Void, String] do
+  match maps.get(http.cookies(request), all.cookie) do
+    Some(token) -> kv.remove(all.store, hashed(token))
+    None -> Ok()
+  end
+end
+
+fn hashed(token: String) String, do: strings.bytes(token) |> crypto.sha256 |> bytes.to_hex
 `,
 
   sqlite: `# Databases of SQLite: a whole database in one file, and nothing to install.
@@ -3312,6 +5280,8 @@ end
 #
 # A row becomes a struct by the names of its columns, a tuple by their order, and where there is
 # one column, that value. NULL is \`None\`, a Bool is 0 or 1, and a Decimal is kept as a text.
+# Columns called \`0.id\`, \`0.name\` and \`1.id\` are the fields of the structs in a tuple, and with
+# \`1?.id\` the second one is \`None\` if all of its columns are NULL.
 #
 # A database is an actor that does nothing itself. A process of its own does every statement,
 # with one of its connections: one writes, and a few read at the same time. What one actor sends
@@ -3339,6 +5309,7 @@ extern fn first[A](turn: Int, sql: String) Result[Option[A], String]
 extern fn first[A, B](turn: Int, sql: String, values: B) Result[Option[A], String]
 extern fn begin(turn: Int) Result[Int, String]
 extern fn finish(turn: Int, keeps: Bool) Result[Void, String]
+extern fn next_news(door: Int, watch: Int, limit: Int) Result[Bool, String]
 
 ## A database that is open, for every actor that has its address. It closes along with the actor
 ## that opened it.
@@ -3396,6 +5367,9 @@ pub server Database(door: Door, owner: Address) do
     delegate finish(turn, keeps)
   end
 
+  # What \`kv.watch\` waits for: whether something that it watches has changed.
+  on NextNews(watch: Int, limit: Int) Result[Bool, String], do: delegate next_news(number, watch, limit)
+
   on Leave(), do: stop
   on Down(_, _), do: stop
 end
@@ -3437,7 +5411,8 @@ fn leave(tx: Address[Database], keeps: Bool) Result[Void, String] do
 end
 `,
 
-  strings: `# Text. It never changes: every function gives a new one.
+  strings: `# Text. It never changes: every function gives a new one. A character is a code point of Unicode,
+# and positions count characters from 0.
 
 ## Any value as text.
 ##
@@ -3470,6 +5445,39 @@ pub extern fn contains(text: String, part: String) Bool
 ## \`\`\`
 pub extern fn starts_with(text: String, start: String) Bool
 
+## Whether a text ends with another.
+##
+## \`\`\`swarm
+## strings.ends_with("teapot", "pot")  # => true
+## \`\`\`
+pub extern fn ends_with(text: String, part: String) Bool
+
+## Where a part begins for the first time, if it is there.
+##
+## \`\`\`swarm
+## strings.find("teapot", "pot")  # => Some(3)
+## \`\`\`
+pub extern fn find(text: String, part: String) Option[Int]
+
+## The characters from one position up to another, which is not part of it. Positions outside
+## count as the ends. It counts from the beginning each time, so whoever goes through all
+## characters takes \`chars\`.
+##
+## \`\`\`swarm
+## strings.slice("teapot", 1, 4)  # => "eap"
+## \`\`\`
+pub extern fn slice(text: String, from: Int, to: Int) String
+
+## What stands before a separator and what stands after it, cut at the first one.
+##
+## \`\`\`swarm
+## strings.split_once("path=a=b", "=")  # => Some(("path", "a=b"))
+## \`\`\`
+pub fn split_once(text: String, separator: String) Option[(String, String)] do
+  at = find(text, separator)?
+  Some((slice(text, 0, at), slice(text, at + length(separator), length(text))))
+end
+
 ## Cuts a text at every separator.
 ##
 ## \`\`\`swarm
@@ -3477,12 +5485,55 @@ pub extern fn starts_with(text: String, start: String) Bool
 ## \`\`\`
 pub extern fn split(text: String, separator: String) List[String]
 
-## Without spaces at both ends.
+## The lines of a text, however they end. An end of the last one adds no empty line.
+##
+## \`\`\`swarm
+## strings.lines("tea\\r\\njam\\n")  # => ["tea", "jam"]
+## \`\`\`
+pub extern fn lines(text: String) List[String]
+
+## Without spaces and ends of lines at both ends.
 ##
 ## \`\`\`swarm
 ## strings.trim("  tea ")  # => "tea"
 ## \`\`\`
 pub extern fn trim(text: String) String
+
+## Without spaces and ends of lines at the start.
+##
+## \`\`\`swarm
+## strings.trim_start("  tea ")  # => "tea "
+## \`\`\`
+pub extern fn trim_start(text: String) String
+
+## Without spaces and ends of lines at the end.
+##
+## \`\`\`swarm
+## strings.trim_end("  tea ")  # => "  tea"
+## \`\`\`
+pub extern fn trim_end(text: String) String
+
+## As many characters as wanted, with more of them in front if there are too few. Nothing is cut
+## off.
+##
+## \`\`\`swarm
+## strings.pad_start("7", 3, "0")  # => "007"
+## \`\`\`
+pub extern fn pad_start(text: String, width: Int, by: String) String
+
+## The same with more of them at the end.
+##
+## \`\`\`swarm
+## strings.pad_end("tea", 6, ".") + "3"  # => "tea...3"
+## \`\`\`
+pub extern fn pad_end(text: String, width: Int, by: String) String
+
+## The same text so many times in a row. More than 4 GB of it is a crash.
+##
+## \`\`\`swarm
+## strings.repeat("ab", 3)  # => "ababab"
+## \`\`\`
+pub extern fn repeat(text: String, times: Int) String
 
 ## Replaces every occurrence.
 ##
@@ -3501,12 +5552,27 @@ pub extern fn upper(text: String) String
 ## In small letters.
 pub extern fn lower(text: String) String
 
-## The number a text spells, if it does.
+## The whole number a text spells, if it does and an \`Int\` can hold it.
 ##
 ## \`\`\`swarm
 ## strings.parse_int("42")  # => Some(42)
 ## \`\`\`
 pub extern fn parse_int(text: String) Option[Int]
+
+## The number a text spells, like \`3\`, \`-0.5\` or \`1e6\`, if it does and a \`Float\` can hold it.
+##
+## \`\`\`swarm
+## strings.parse_float("2.50")  # => Some(2.5)
+## \`\`\`
+pub extern fn parse_float(text: String) Option[Float]
+
+## The exact number a text spells, like \`3\` or \`-0.50\`, if it does. \`Decimal(text)\` is for texts of the
+## program itself, and crashes if they are none.
+##
+## \`\`\`swarm
+## strings.parse_decimal("0.10")  # => Some(0.10)
+## \`\`\`
+pub extern fn parse_decimal(text: String) Option[Decimal]
 
 ## The characters of a text as a list.
 ##

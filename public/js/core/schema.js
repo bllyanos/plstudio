@@ -11,8 +11,8 @@ export const DEFAULT_CONFIG = Object.freeze({
   varKeyword: 'let', mutability: 'immutable_default', rebinding: 'shadow', unusedName: 'warn', unusedMark: 'underscore', assignOp: '=', nullSafety: 'option',
   typing: 'static', inference: 'local', typeSyntax: 'colon_suffix', compatibility: 'nominal', generics: 'angle', bounds: 'named',
   intSizes: 'one', intOverflow: 'checked', division: 'float', intRounding: 'zero', numberMix: 'auto', floatZero: 'crash', decimals: 'none',
-  interpolation: 'none', concat: 'plus', textUnit: 'codepoint', charType: 'text', textAccess: 'direct', rawText: 'none', bytesType: 'list',
-  fnKeyword: 'fn', fnClauses: 'clauses', shortFn: 'block', lambda: 'fat', returnStyle: 'implicit', returnArrow: 'arrow', callStyle: 'positional', pipeOp: 'enabled',
+  interpolation: 'none', concat: 'plus', textUnit: 'codepoint', charType: 'text', textAccess: 'direct', rawText: 'none', bytesType: 'list', htmlText: 'none',
+  fnKeyword: 'fn', fnClauses: 'clauses', shortFn: 'block', lambda: 'fat', lambdaParts: 'none', returnStyle: 'implicit', returnArrow: 'arrow', callStyle: 'positional', pipeOp: 'enabled',
   matching: 'match', matchArrow: 'fat', armGuard: 'when', listPattern: 'bar', wholePattern: 'none', joinPattern: 'none', bytesPattern: 'none', elseIf: 'else_if', conditional: 'if_expr', guards: 'none',
   loops: 'for_in', rangeSyntax: 'inclusive', indexed: 'pair', loopParts: 'name', comprehension: 'none', forever: 'loop', loopExit: 'plain',
   dataModel: 'struct_trait', productForm: 'variant', traits: 'none', shapeForm: 'own', methodPlace: 'apart', inheritance: 'open', newWord: 'word', variants: 'enum',
@@ -22,13 +22,13 @@ export const DEFAULT_CONFIG = Object.freeze({
   moduleUnit: 'file', importStyle: 'qualified', resolution: 'relative', cycles: 'forbid', entryPoint: 'main',
   memory: 'gc', cleanup: 'defer', errors: 'result', unusedResult: 'error',
   concurrency: 'async_await', awaitStyle: 'prefix', channelOps: 'arrow',
-  actorForm: 'server', handlers: 'split', protocol: 'checked', protocols: 'none', messageSyntax: 'operator', messageTypes: 'fixed', delegation: 'none', laterReplies: 'none', messageWords: 'none', emptyMessage: 'parens', messageCalls: 'none', tasks: 'none', sharedTables: 'none', addressKind: 'none', actorAddress: 'ref', actorState: 'next', replyStyle: 'value', addressForm: 'call', mailbox: 'unbounded', onCrash: 'supervisor', superviseStyle: 'otp',
+  actorForm: 'server', handlers: 'split', protocol: 'checked', protocols: 'none', messageSyntax: 'operator', messageTypes: 'fixed', delegation: 'none', laterReplies: 'none', startHandler: 'none', messageWords: 'none', emptyMessage: 'parens', messageCalls: 'none', tasks: 'none', sharedTables: 'none', addressKind: 'none', actorAddress: 'ref', actorState: 'next', replyStyle: 'value', addressForm: 'call', mailbox: 'unbounded', onCrash: 'supervisor', superviseStyle: 'otp',
   monitoring: 'both', downStyle: 'message', askResult: 'crash', askTimeout: 'limit', lostMessage: 'drop', unknownMessage: 'crash',
   sharing: 'copy', scheduling: 'preempt', programEnd: 'wait',
   manifest: 'toml', registry: 'central', depStore: 'project', versioning: 'newest', lockfile: 'lock',
   toolchain: 'single', testing: 'blocks', testPlace: 'beside', formatter: 'canonical', editor: 'lsp',
   docComments: 'lines', docModule: 'top', docFormat: 'markdown', docParams: 'prose', docExamples: 'shown', docMissing: 'allow', docOutput: 'site',
-  decoding: 'tree', missingField: 'option', extraField: 'ignore', fieldSpelling: 'same', shapeTag: 'type', annotations: 'none', reflection: 'none',
+  decoding: 'tree', missingField: 'option', extraField: 'ignore', fieldSpelling: 'same', shapeTag: 'type', annotations: 'none', reflection: 'none', fieldValues: 'none',
   stdlib: 'large', stdlibNames: 'global', stdlibImport: 'always', services: 'none', libraryCalls: 'value', ffi: 'extern', metaprogramming: 'none', evolution: 'edition',
 });
 
@@ -58,6 +58,10 @@ export const hasNotes = (c) => canNote(c) && c.annotations === 'typed';
 const NEEDED = ['naming', 'mutability', 'nullSafety', 'typing', 'compatibility', 'generics', 'bounds', 'intSizes', 'intOverflow', 'division', 'intRounding', 'numberMix', 'floatZero', 'decimals', 'charType', 'textUnit', 'textAccess', 'bytesType', 'fnClauses', 'returnStyle', 'matching', 'dataModel', 'productForm', 'shapeForm', 'traits', 'fieldDefaults', 'fieldNames', 'fieldPrivacy', 'equality', 'ordering', 'indexing', 'errors', 'concurrency', 'actorForm', 'handlers', 'actorState', 'actorAddress', 'addressForm', 'protocol', 'protocols', 'addressKind', 'messageCalls', 'messageTypes', 'emptyMessage', 'askTimeout', 'askResult', 'unknownMessage', 'lostMessage', 'onCrash', 'monitoring', 'downStyle', 'tasks', 'delegation', 'laterReplies', 'sharedTables', 'openFiles', 'nothing', 'cleanup', 'decoding', 'missingField', 'extraField', 'fieldSpelling', 'shapeTag', 'annotations', 'reflection', 'stdlib', 'stdlibNames', 'libraryCalls'];
 const runsLibrary = (c) => NEEDED.every((key) => c[key] === LIBRARY_DESIGN[key]);
 export const hasServices = (c) => c.services === 'built' && runsLibrary(c);
+/** `User.age` is a value of its own, which says what kind of field it is. */
+export const hasFieldValues = (c) => hasServices(c) && c.fieldValues === 'typed';
+/** `html"<p>#{name}</p>"` is a piece of a page, in which a value is only ever text. */
+export const writesHtml = (c) => hasServices(c) && c.htmlText === 'prefix';
 export const importsLibrary = (c) => canImportLibrary(c) && c.stdlibImport === 'import';
 /** A message can take any type, when types have parameters and are checked where they are declared. */
 const canTakeAny = (c) => isServer(c) && checksMessages(c) && hasTypes(c) && c.inference !== 'full' && c.generics !== 'none' && c.bounds !== 'late' && c.blocks !== 'sexpr';
@@ -68,6 +72,9 @@ export const delegates = (c) => canDelegate(c) && c.delegation === 'delegate';
 const canReplyLater = (c) => canDelegate(c) && checksMessages(c) && c.stdlibNames === 'modules';
 /** `on Take() Item from caller`: the server keeps who waits, and `actors.reply` replies later. */
 export const repliesLater = (c) => canReplyLater(c) && c.laterReplies === 'from';
+const canStart = (c) => isServer(c) && c.handlers === 'shared' && c.blocks !== 'sexpr';
+/** `on Start` runs by itself before the first message, and nobody can send it. */
+export const runsStart = (c) => canStart(c) && c.startHandler === 'on';
 const canSayMessages = (c) => isServer(c) && c.messageSyntax === 'operator' && c.blocks !== 'sexpr';
 /** `call Total() on counter` and `cast Add(1) on counter`, in words. */
 export const saysMessages = (c) => canSayMessages(c) && c.messageWords === 'on';
@@ -107,7 +114,9 @@ const couldOpenActors = (c) => c.concurrency === 'actors' && c.stdlibNames === '
 export const opensActors = (c) => couldOpenActors(c) && c.openFiles === 'actor';
 /** `Void` instead of `Unit`. Inside, it is always called Unit. */
 export const saysVoid = (c) => hasTypes(c) && c.blocks !== 'sexpr' && c.nothing === 'void';
-/** The name of a loop variable whose parts have names, which no program can write. */
+/** `(name, (first, second)) => ...`: a function without a name takes tuples apart, and so does a loop, to any depth. */
+export const takesTuples = (c) => c.blocks !== 'sexpr' && c.lambdaParts === 'tuple';
+/** The name of a loop variable whose parts have names, which no program can write. Tuples in it add their place to that. */
 export const LOOP_ITEM = '(item)';
 export const hasPatterns = (c) => c.matching !== 'if_only' || c.fnClauses === 'clauses' || isActors(c);
 
@@ -402,6 +411,12 @@ export const STEPS = [
           opt('list', 'A list of numbers', 'No new type. Every number is from 0 to 255. Go, Rust.'),
         ],
       },
+      {
+        key: 'htmlText', group: 'Text', label: 'Pages for a browser', when: hasServices, options: [
+          opt('none', 'Written as text', 'Whoever puts a page together escapes every value by hand, and one that is forgotten lets others run scripts in it. PHP, ERB.'),
+          opt('prefix', 'html"..."', 'A type of its own, in which every value is only text, whatever somebody typed. A value where that is not enough, like in a script, does not compile. JSX, HEEx, html/template in Go.'),
+        ],
+      },
     ],
   },
   {
@@ -437,6 +452,12 @@ export const STEPS = [
           opt('thin', 'x -> …', 'A thin arrow. Java, Haskell, Julia.'),
           opt('bars', '|x| …', 'Parameters between bars. Rust, Ruby.'),
           opt('named', 'Like any function', 'The usual function, only without its name. Go, Erlang, Gleam.'),
+        ],
+      },
+      {
+        key: 'lambdaParts', label: 'A tuple for a function without a name', when: (c) => c.blocks !== 'sexpr', options: [
+          opt('none', 'Has one name', 'The first line takes it apart, or a match does.'),
+          opt('tuple', 'Every part has a name', 'Several names take one tuple apart, and next to other values it has parentheses of its own, to any depth. Loops that name the parts of a tuple go as deep. Kotlin, close to Rust and Elixir.'),
         ],
       },
       {
@@ -909,6 +930,12 @@ export const STEPS = [
         ],
       },
       {
+        key: 'startHandler', label: 'What a server does first', under: ['actorForm', 'server'], when: canStart, options: [
+          opt('none', 'It waits for a message', 'The state gets its first values, and nothing else happens. Whoever starts the server also has to send it what gets it going.'),
+          opt('on', 'on Start', 'A handler that runs once before the first message, and again after every restart. It can plan messages to itself, load what takes a while and set the state. Nobody can send `Start`. The `handle_continue` of GenServer.'),
+        ],
+      },
+      {
         key: 'actorAddress', group: 'Actors', label: 'How an actor is addressed', when: isActors, options: [
           opt('pid', 'Process id', 'A new id after every restart, so old ids go stale. Erlang.'),
           opt('ref', 'Reference', 'Leads to the actor, and survives restarts. Akka, Gleam.'),
@@ -1242,6 +1269,12 @@ export const STEPS = [
           opt('build', 'Reading them and making values', 'Libraries can fill any type themselves, like json does. Only data: nothing is called by its name, and no value changes. Go, Java, C#.'),
           opt('read', 'Only reading them', 'Libraries see fields, types and annotations, for tables and forms.'),
           opt('none', 'Not possible', 'Annotations are for the compiler and its own library. Rust, Haskell.'),
+        ],
+      },
+      {
+        key: 'fieldValues', label: 'A field on its own', under: ['annotations', 'typed'], when: hasServices, options: [
+          opt('none', 'Only by its name', 'A library that needs a field gets a text, and a wrong one shows when the program runs.'),
+          opt('typed', 'User.age', 'The field itself, as a value that knows its type: a `FieldOf` of the user and of a number. So a library can take a field and a value for it, and a wrong name or a mix-up does not compile. Close to key paths in Swift and to Kotlin\'s User::age.'),
         ],
       },
     ],

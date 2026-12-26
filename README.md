@@ -71,7 +71,7 @@ npm run library -- run ../swarmlang [names]    its programs in the simulator, ne
 ```
 
 Everything happens in memory. A program reaches the servers that it starts itself, over HTTP, WebSockets and TCP, but no
-other host, and nothing secure. The disk starts with two notes and a small folder `public`, which is also what `assets` can
+other host, and nothing secure. So mail is put together, but not sent. The disk starts with two notes and a small folder `public`, which is also what `assets` can
 take into the program. There is no SQL: a database only knows the statements of `kv` and `jobs`. A hash of
 a password looks like Argon2id, but only the run that made it can check it. Whoever needs any of that hears it as a clear error.
 
@@ -86,6 +86,7 @@ public/js/core/  The language engine. No DOM, runs in Node and the browser
   lexer.js, parser*.js, checker.js, interpreter.js
   c.js             Blocks for C libraries, and the few functions of C that the simulator has
   builtins.js      The standard library, with the signatures that the checker and the spec use
+  html.js          Pages: where a value may stand in them, and what makes it only text
   library/         The library for services: sources.js is its copy, natives.js what the simulator does for it
   macros.js        Expands macros before anything is checked
   names.js         Finds values that nobody uses

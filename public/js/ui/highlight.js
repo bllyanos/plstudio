@@ -1,5 +1,15 @@
 import { h } from './dom.js';
 
+/** A page: its tags, its values, and the text between them. */
+function pagePieces({ value, holes }) {
+  const out = [];
+  const add = (text) => { for (const [part, tag] of text.matchAll(/(<!--[^]*?-->|<[/!]?[A-Za-z][^\s>/]*|\/?>)|[^<>/]+|[^]/g)) out.push([part, tag ? 'tok-tag' : 'tok-string']); };
+  let from = 0;
+  for (const [start, end] of holes ?? []) { add(value.slice(from, start)); out.push([value.slice(start, end), 'tok-hole']); from = end; }
+  add(value.slice(from));
+  return out;
+}
+
 /** Splits a token stream into rendered lines, colored by the lexer's own classification. */
 export function highlightLines(tokens) {
   const lines = [h('span.line')];
@@ -12,7 +22,13 @@ export function highlightLines(tokens) {
       return;
     }
     const isCall = t.type === 'ident' && tokens[i + 1]?.value === '(';
-    lines.at(-1).append(h('span', { class: `tok-${t.type}${isCall ? ' tok-call' : ''}${t.error ? ' tok-error' : ''}` }, t.value));
+    const kind = `tok-${t.type}${isCall ? ' tok-call' : ''}${t.error ? ' tok-error' : ''}`;
+    for (const [text, color] of t.type === 'html' && !t.error ? pagePieces(t) : [[t.value, kind]]) {
+      text.split('\n').forEach((part, k) => {
+        if (k > 0) lines.push(h('span.line'));
+        if (part) lines.at(-1).append(h('span', { class: color }, part));
+      });
+    }
   });
   return lines;
 }

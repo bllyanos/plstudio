@@ -1,0 +1,40 @@
+import { PLError } from '../errors.js';
+import { Bytes, NONE, float, parseDecimal, variant } from '../values.js';
+import { pack, unpack } from './gzip.js';
+
+/** Texts, parts of lists, and bytes in less room. A character is a code point, and positions count those. */
+
+const some = (x) => (x === null ? NONE : variant('Some', x));
+const [START, END] = [/^[\s\x85]+/u, /[\s\x85]+$/u];
+const within = (list, from, to) => list.slice(Math.max(0, Number(from)), Math.max(0, Number(to)));
+
+function repeated(rt, text, times, loc) {
+  const count = Math.max(0, Number(times)), size = text.length * count;
+  if (size > 2 ** 32) throw new PLError('this text would be longer than 4 GB', loc);
+  rt.costs(size);
+  return text.repeat(count);
+}
+/** What a text lacks to be so many characters wide. */
+function padding(rt, text, width, by, loc) {
+  const lacks = Number(width) - [...text].length, each = [...by];
+  return lacks <= 0 || !each.length ? '' : repeated(rt, by, Math.floor(lacks / each.length), loc) + each.slice(0, lacks % each.length).join('');
+}
+
+export const TEXTS = {
+  'strings.ends_with': (rt, [text, part]) => text.endsWith(part),
+  'strings.find': (rt, [text, part]) => { const at = text.indexOf(part); return some(at === -1 ? null : [...text.slice(0, at)].length); },
+  'strings.slice': (rt, [text, from, to]) => within([...text], from, to).join(''),
+  'strings.lines': (rt, [text]) => { const all = text.split(/\r?\n/); if (all.at(-1) === '') all.pop(); return all; },
+  'strings.trim_start': (rt, [text]) => text.replace(START, ''),
+  'strings.trim_end': (rt, [text]) => text.replace(END, ''),
+  'strings.pad_start': (rt, [text, width, by], loc) => padding(rt, text, width, by, loc) + text,
+  'strings.pad_end': (rt, [text, width, by], loc) => text + padding(rt, text, width, by, loc),
+  'strings.repeat': (rt, [text, times], loc) => repeated(rt, text, times, loc),
+  // One that does not fit is none, and no crash.
+  'strings.parse_int': (rt, [text]) => { const s = text.trim(), n = /^[+-]?\d+$/.test(s) ? BigInt(s) : null; return some(n === null || n !== BigInt.asIntN(64, n) ? null : rt.fit(n)); },
+  'strings.parse_float': (rt, [text]) => { const s = text.trim(), n = /^[+-]?\d+(\.\d+)?([eE][+-]?\d+)?$/.test(s) ? Number(s) : NaN; return some(Number.isFinite(n) ? float(n) : null); },
+  'strings.parse_decimal': (rt, [text]) => some(parseDecimal(text)),
+  'lists.slice': (rt, [list, from, to]) => within(list, from, to),
+  'bytes.gzip': (rt, [data]) => { rt.costs(data.data.length * 8); return new Bytes(pack(data.data)); },
+  'bytes.gunzip': (rt, [data, most]) => { rt.costs(data.data.length * 8); const all = unpack(data.data, Math.max(0, Number(most))); return typeof all === 'string' ? variant('Err', all) : variant('Ok', new Bytes(all)); },
+};

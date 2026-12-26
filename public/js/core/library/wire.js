@@ -49,7 +49,7 @@ const isOwn = (name) => ['content-length', 'transfer-encoding', 'connection'].in
 
 /** What one connection sent so far, and what has to be known for the answer. */
 export class Requests {
-  constructor(peer) { Object.assign(this, { peer, came: [], seen: 0, stage: 'head', left: 0, head: null, body: [], isPulled: false, count: 0, greets: false, isHead: false, stays: true, isOld: false, key: null, hasNews: true, checks: 0, isOver: false, isLast: false }); }
+  constructor(peer) { Object.assign(this, { peer, came: [], seen: 0, stage: 'head', left: 0, head: null, body: [], isPulled: false, count: 0, greets: false, isHead: false, stays: true, isOld: false, key: null, hasNews: true, checks: 0, isOver: false, isLast: false, hasChunks: false }); }
 
   add(data) { this.hasNews = true; if (!this.isOver) extend(this.came, data); }
 
@@ -212,16 +212,17 @@ export class Requests {
   }
 
   /** The beginning of an answer whose body is made piece by piece, and whether there will be one. */
-  beginPieces(status, headers) {
-    this.stays &&= !this.isOld; // only the end of the connection says where that body ends
+  beginPieces(status, headers, size = null) {
+    this.stays &&= !this.isOld || size !== null; // otherwise only the end of the connection says where that body ends
+    this.hasChunks = !this.isOld && size === null;
     const hasBody = canHaveBody(status) && status !== 205 && !this.isHead;
-    return [this.start(status, headers, 'application/octet-stream', this.isOld ? '' : 'transfer-encoding: chunked\r\n'), hasBody];
+    return [this.start(status, headers, 'application/octet-stream', size !== null ? `content-length: ${size}\r\n` : this.isOld ? '' : 'transfer-encoding: chunked\r\n'), hasBody];
   }
 
   /** One without anything in it would be the end. */
-  piece(data) { return this.isOld || !data.length ? data : chunk(data); }
+  piece(data) { return !this.hasChunks || !data.length ? data : chunk(data); }
 
-  endPieces() { this.isOver ||= this.isLast; this.hasNews = true; return this.isOld ? [] : utf8('0\r\n\r\n'); }
+  endPieces() { this.isOver ||= this.isLast; this.hasNews = true; return this.hasChunks ? utf8('0\r\n\r\n') : []; }
 
   start(status, headers, kind, length) {
     this.hasNews = true;
@@ -273,6 +274,41 @@ const PHRASES = {
   400: 'Bad Request', 401: 'Unauthorized', 402: 'Payment Required', 403: 'Forbidden', 404: 'Not Found', 405: 'Method Not Allowed', 406: 'Not Acceptable', 407: 'Proxy Authentication Required', 408: 'Request Timeout', 409: 'Conflict', 410: 'Gone', 411: 'Length Required', 412: 'Precondition Failed', 413: 'Content Too Large', 414: 'URI Too Long', 415: 'Unsupported Media Type', 416: 'Range Not Satisfiable', 417: 'Expectation Failed', 418: "I'm a teapot", 421: 'Misdirected Request', 422: 'Unprocessable Content', 423: 'Locked', 424: 'Failed Dependency', 425: 'Too Early', 426: 'Upgrade Required', 428: 'Precondition Required', 429: 'Too Many Requests', 431: 'Request Header Fields Too Large', 451: 'Unavailable For Legal Reasons',
   500: 'Internal Server Error', 501: 'Not Implemented', 502: 'Bad Gateway', 503: 'Service Unavailable', 504: 'Gateway Timeout', 505: 'HTTP Version Not Supported', 506: 'Variant Also Negotiates', 507: 'Insufficient Storage', 508: 'Loop Detected', 511: 'Network Authentication Required',
 };
+
+/** What is shorter goes out as it is: it fits into one packet anyway. */
+const WORTH_PACKING = 1024;
+const SMALLER = /^text\/|\+(json|xml)$|^font\/ttf$|^image\/x-icon$|^application\/(javascript|json|ndjson|x-ndjson|xml|yaml|wasm|x-www-form-urlencoded|rtf)$/;
+/** Whether an answer gets smaller if it is packed, and nobody says that it should stay as it is. `body` is null for one that is made piece by piece. */
+export function canBePacked(status, headers, body, size) {
+  if ((size !== null && size < WORTH_PACKING) || !canHaveBody(status) || status === 205 || status === 206) return false;
+  const all = headers.map(([name, value]) => [name.toLowerCase(), value.toLowerCase()]);
+  if (all.some(([name, value]) => name === 'content-encoding' || name === 'content-range' || (name === 'cache-control' && value.includes('no-transform')))) return false;
+  const kind = all.find(([name]) => name === 'content-type')?.[1];
+  return kind === undefined ? body !== null && textOf(body) !== null : SMALLER.test(kind.split(';')[0].trim());
+}
+/** Whether the header `accept-encoding` has gzip in it. `gzip;q=0` says that it is not wanted. */
+export function acceptsGzip(all) {
+  const quality = (name) => {
+    const [, ...more] = all.split(',').map((one) => one.split(';').map((s) => s.trim())).find(([own]) => own.toLowerCase() === name) ?? [];
+    return all.split(',').some((one) => one.split(';')[0].trim().toLowerCase() === name) ? Number(more.find((p) => /^q=/i.test(p))?.slice(2) ?? 1) > 0 : null;
+  };
+  return (quality('gzip') ?? quality('*')) === true;
+}
+/** Who is on the other side, without a port. Of an IPv6 address only what belongs to one place. */
+export function visitorOf(peer) {
+  const isOld = (s) => /^\d{1,3}(\.\d{1,3}){3}$/.test(s) && s.split('.').every((n) => Number(n) < 256);
+  const old = peer.replace(/:\d+$/, '');
+  if (isOld(old)) return old;
+  let whole;
+  // The address of a page is written in the shortest way, here as in every browser.
+  const shortest = (ip) => new URL(`http://[${ip}]/`).hostname.slice(1, -1);
+  try { whole = shortest(/^\[(.*)\]:\d+$/.exec(peer)?.[1] ?? peer.replace(/^\[|\]$/g, '')); } catch { return peer; }
+  const [, high, low] = /^::ffff:([\da-f]+):([\da-f]+)$/.exec(whole) ?? [];
+  if (low) return [high, low].flatMap((h) => { const n = parseInt(h, 16); return [n >> 8, n & 255]; }).join('.');
+  const [front, back] = whole.split('::'), groups = front ? front.split(':') : [], end = back ? back.split(':') : [];
+  while (back !== undefined && groups.length + end.length < 8) groups.push('0');
+  return shortest(`${[...groups, ...end].slice(0, 4).join(':')}::`);
+}
 export const phrase = (status) => PHRASES[status] ?? '';
 
 // ---- WebSocket, RFC 6455

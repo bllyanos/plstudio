@@ -84,7 +84,7 @@ export function unusedNames(program, cfg, tokens = []) {
       case 'Construct': { const entry = block.find(node.name); if (entry) entry.used = true; walk(node.args, block); return; }
       case 'Fn': case 'Handler': given(block, node.type === 'Fn' && block.parent ? [node.name] : []); method(node, block); return;
       case 'ActorDecl': method({ ...node, params: [] }, block); return;
-      case 'Lambda': within(block, (inner) => { given(inner, node.params); if (node.body.type === 'Block') all(node.body.body, inner); else walk(node.body, inner); }); return;
+      case 'Lambda': within(block, (inner) => { if (node.isSplit) for (const p of node.params) declare(inner, p, node.loc); else given(inner, node.params); all(node.parts ?? [], inner); if (node.body.type === 'Block') all(node.body.body, inner); else walk(node.body, inner); }); return;
       case 'Versions': case 'Match': case 'Receive':
         walk(node.subject, block);
         for (const a of node.arms) arm(a, block);

@@ -14,7 +14,7 @@ import { commands, formatFile, lockFile, manifestFile } from '../core/packages.j
 import { VIEWS, codeOf, buildOf, editCode, getState, isEdited, resetCode, setSample, setTab, subscribe } from '../store.js';
 
 const TAB_LABELS = { code: 'Code', project: 'Project', lexer: 'Tokens & tree', grammar: 'Grammar', score: 'Scorecard' };
-const TOKEN_TYPES = ['keyword', 'type', 'string', 'bytes', 'number', 'comment', 'operator', 'ident', 'punct'];
+const TOKEN_TYPES = ['keyword', 'type', 'string', 'bytes', 'html', 'number', 'comment', 'operator', 'ident', 'punct'];
 const TOKENS_SHOWN = 45;
 
 // ---- Code -----------------------------------------------------------------
@@ -103,7 +103,7 @@ function lexerPanel() {
     const build = buildOf();
     fill(stages, pipelineStages(config).map((s) => h('li', null, h('strong', null, s.name), h('span', null, s.detail))));
     fill(total, `${build.significant.length} tokens`);
-    fill(legend, TOKEN_TYPES.filter((t) => t !== 'bytes' || build.significant.some((x) => x.type === t)).map((t) => h('li', null, h('span', { class: `tok-${t}` }, t), ' ', build.significant.filter((x) => x.type === t).length)));
+    fill(legend, TOKEN_TYPES.filter((t) => !['bytes', 'html'].includes(t) || build.significant.some((x) => x.type === t)).map((t) => h('li', null, h('span', { class: `tok-${t}` }, t), ' ', build.significant.filter((x) => x.type === t).length)));
     const shown = build.significant.slice(0, TOKENS_SHOWN);
     const rest = build.significant.length - shown.length;
     fill(stream, shown.map((t) => h('li.token', { class: `tok-${t.type}`, title: `${t.type}, line ${t.line}, column ${t.col}` }, t.value)), rest > 0 && h('li.token-rest', null, `+${rest} more`));

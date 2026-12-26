@@ -49,10 +49,12 @@ export function describedIn(tokens, cfg) {
   return out;
 }
 
+/** The sources can use everything that comes with the library. */
+const SOURCE_DESIGN = { ...LIBRARY_DESIGN, services: 'built' };
 /** What a module of the library says: its declarations, each with the text above it. */
 export function readModule(name, text) {
-  const tokens = tokenize(text, LIBRARY_DESIGN);
-  const { body } = parse(text, LIBRARY_DESIGN, tokens);
+  const tokens = tokenize(text, SOURCE_DESIGN);
+  const { body } = parse(text, SOURCE_DESIGN, tokens);
   const docs = describedIn(tokens, LIBRARY_DESIGN);
   for (const node of body) if (node.loc) node.docs = docs.find((d) => d.line === node.loc.line)?.text ?? '';
   return { name, body, docs };
@@ -74,6 +76,12 @@ export function isCovered(module, name) {
   return all.length > 0 && arities(all).every(([least, most]) => b.constant || (least >= b.min && most <= (b.max ?? Infinity)));
 }
 
+/** What `##` says above a type, its shapes and their fields. The type itself has no name there. */
+function textsOf({ body, docs }, node) {
+  const next = Math.min(...body.map((n) => n.loc?.line).filter((l) => l > node.loc.line));
+  return [{ name: null, text: node.docs }, ...docs.filter((d) => d.line > node.loc.line && d.line < next)];
+}
+
 const linked = new Map();
 /** The declarations of a module that go along with a program. They have no lines there, so a mistake is shown where the program calls them. */
 function partOf(name) {
@@ -83,21 +91,23 @@ function partOf(name) {
       && !(n.type === 'TypeDecl' && KNOWN.has(n.name))
       && !((n.type === 'Fn' || n.type === 'ExternDecl') && (isCovered(name, n.name) || IN_SIMULATOR.has(name)))
       && !(IN_SIMULATOR.has(name)));
-    linked.set(name, body.map((n) => ({ ...strip(n), loc: null, inLibrary: true })));
+    linked.set(name, body.map((n) => ({ ...strip(n), loc: null, inLibrary: true, ...(n.type === 'TypeDecl' && { texts: textsOf(sourceModule(name), n) }) })));
   }
   return linked.get(name);
 }
 
 /** The modules and the names of types that are mentioned in there. */
-function mentioned(value, mods = new Set(), names = new Set()) {
-  if (Array.isArray(value)) value.forEach((v) => mentioned(v, mods, names));
+function mentioned(value, mods = new Set(), names = new Set(), found = { fields: false, pages: false }) {
+  if (Array.isArray(value)) value.forEach((v) => mentioned(v, mods, names, found));
   else if (value && typeof value === 'object' && !value.k) {
     if (isUpper(value.name)) names.add(value.name);
     if (value.type === 'Ident' && Object.hasOwn(SOURCES, value.name)) mods.add(value.name);
     if (typeof value.module === 'string' && Object.hasOwn(SOURCES, value.module)) mods.add(value.module);
-    for (const [key, v] of Object.entries(value)) if (key !== 'loc') mentioned(v, mods, names);
+    if (value.type === 'Field' && isUpper(value.object.name)) found.fields = true;
+    if (value.type === 'Html') found.pages = true;
+    for (const [key, v] of Object.entries(value)) if (key !== 'loc') mentioned(v, mods, names, found);
   }
-  return { mods, names };
+  return { mods, names, ...found };
 }
 
 let homes = null;
@@ -110,11 +120,11 @@ function homesOfType(name) {
   return homes.get(name) ?? [];
 }
 
-/** The modules that these files need, each like one that `link` has read from a file. */
-export function libraryFor(files, imported) {
+/** The modules that these files need, each like one that `link` has read from a file. `User.age` needs the type of a field, and a page the one of pages. */
+export function libraryFor(files, imported, hasFields = false) {
   const own = new Set(files.flatMap((f) => f.body).filter((n) => n.name).map((n) => n.name));
-  const { names, mods } = mentioned(files.map((f) => f.body));
-  const wanted = [...imported(mods), ...[...names].filter((n) => !own.has(n)).flatMap(homesOfType)];
+  const { names, mods, fields, pages } = mentioned(files.map((f) => f.body));
+  const wanted = [...(fields && hasFields ? ['reflection'] : []), ...(pages ? ['html'] : []), ...imported(mods), ...[...names].filter((n) => !own.has(n)).flatMap(homesOfType)];
   const found = new Map();
   while (wanted.length) {
     const name = wanted.pop();
@@ -122,7 +132,7 @@ export function libraryFor(files, imported) {
     const body = partOf(name);
     found.set(name, { base: `library/${name}`, name, library: true, files: [{ path: `library/${name}.swr`, body }], decls: new Map(), imports: [] });
     const more = mentioned(body);
-    wanted.push(...more.mods, ...[...more.names].flatMap(homesOfType));
+    wanted.push(...(more.pages ? ['html'] : []), ...more.mods, ...[...more.names].flatMap(homesOfType));
   }
   return [...found.values()].filter((m) => m.files[0].body.length);
 }

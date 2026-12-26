@@ -1,4 +1,4 @@
-import { applies, checksMessages, hasNotes, hasProtocols, hasTraits, hasTypes, hasPatterns, joinsInPatterns, packsBytes, delegates, repliesLater, genericMessages, saysMessages, loopsOverParts, wholeSign, hasCLibraries, hasExtern } from './schema.js';
+import { applies, checksMessages, hasNotes, hasProtocols, hasTraits, hasTypes, hasPatterns, joinsInPatterns, packsBytes, delegates, repliesLater, genericMessages, saysMessages, loopsOverParts, takesTuples, writesHtml, wholeSign, hasCLibraries, hasExtern } from './schema.js';
 import {
   endsWithState, repliesAnytime,
   armSeparator, canLink, canMonitor, canUpdate, commentPrefix, docBlock, docPrefix, elseIfWord, errorWords, hasDownHandler, hasMacros, hasRegistries, hasSupervisors, isServerLanguage, joinAddress,
@@ -51,7 +51,7 @@ const q = (s) => `"${s}"`;
 /** One kind of loop or message per line, so shared rules can be built from whichever exist. */
 /** A function without a name: its parameters, and then one value or a block. */
 function lambdaRule(cfg) {
-  const names = '[ identifier , { "," , identifier } ]';
+  const names = takesTuples(cfg) ? '[ names , { "," , names } ]' : '[ identifier , { "," , identifier } ]';
   const list = `"(" , ${names} , ")"`;
   const head = { fat: `( identifier | ${list} ) , "=>"`, thin: `( identifier | ${list} ) , "->"`, bars: `"|" , ${names} , "|"`, named: `${q(cfg.fnKeyword)} , ${list}` }[cfg.lambda];
   if (cfg.lambda !== 'named') return `${head} , ( expression | ${cfg.blocks === 'indent' ? 'NEWLINE , INDENT , { statement } , DEDENT' : 'block'} )`;
@@ -80,6 +80,7 @@ function lexical(cfg) {
     ...(cfg.rawText === 'prefix' ? [['raw_string', `'r"' , { any , except '"' } , '"' | 'r"""' , { any | newline } , '"""'   (* a backslash stands for itself *)`]] : []),
     ...(mark ? [['hole', `${q(mark)} , ${lisp ? 'form' : 'expression'} , "}"`]] : []),
     ...(hasChars(cfg) ? [['char', `"'" , character , "'"   (* one character *)`]] : []),
+    ...(writesHtml(cfg) ? [['html', '"html" , string   (* without a space between them. A value in it is only text *)']] : []),
     ...(cfg.bytesType === 'own' ? [['bytes', `'b"' , { character | "\\x" , hex , hex } , '"'`]] : []),
     ['character', `any , except quotes and "\\" | "\\" , ( "n" | "t" | "r" | "0" | "u{" , hex , { hex } , "}" | ${cfg.rawText === 'prefix' ? 'any , except letter and digit' : 'any'} )`],
     ['boolean', '"true" | "false"'],
@@ -123,7 +124,7 @@ function genericRules(cfg) {
   return [['type_params', `${open} , type_param , { "," , type_param } , ${close}`], ['type_param', one]];
 }
 
-const literals = (cfg) => ['number', 'string', cfg.rawText === 'prefix' && 'raw_string', hasChars(cfg) && 'char', cfg.bytesType === 'own' && 'bytes', 'boolean', q(nullLiteral(cfg))].filter(Boolean).join(' | ');
+const literals = (cfg) => ['number', 'string', cfg.rawText === 'prefix' && 'raw_string', hasChars(cfg) && 'char', cfg.bytesType === 'own' && 'bytes', writesHtml(cfg) && 'html', 'boolean', q(nullLiteral(cfg))].filter(Boolean).join(' | ');
 
 /** The words for declaring types, the names of their rules, and what may stand before them. */
 function typeWords(cfg) {
@@ -281,7 +282,7 @@ function surfaceGrammar(cfg) {
   if (cfg.loops !== 'functional') {
     const labeled = cfg.loopExit === 'labeled';
     statements.push(['loop', `${labeled ? '[ identifier , ":" ] , ' : ''}( for | while${cfg.forever === 'loop' ? ' | "loop" , block' : ''} )`]);
-    if (loopsOverParts(cfg)) statements.push(['loop_variable', 'identifier | "(" , identifier , "," , identifier , { "," , identifier } , ")"']);
+    if (loopsOverParts(cfg)) statements.push(['loop_variable', takesTuples(cfg) ? 'names' : 'identifier | "(" , identifier , "," , identifier , { "," , identifier } , ")"']);
     statements.push(['for', cfg.loops === 'for_in' ? `"for" , ${loopsOverParts(cfg) ? 'loop_variable' : 'identifier'} , [ "," , ${loopsOverParts(cfg) ? 'loop_variable' : 'identifier'} ] , "in" , expression , block` : '"for" , "(" , simple , ";" , expression , ";" , simple , ")" , block']);
     statements.push(['while', '"while" , expression , block']);
     statements.push(['leave', `( "break" | "continue" )${labeled ? ' , [ identifier ]' : ''}`]);
@@ -345,6 +346,7 @@ function surfaceGrammar(cfg) {
     ...(asks ? [['request', `${cfg.conditional === 'if_expr' ? top : 'choice'} , [ "!?" , ${top}${cfg.askTimeout === 'limit' ? ' , [ "within" , sum ]' : ''} ]`]] : []),
     ...(cfg.conditional === 'if_expr' ? [] : [['choice', chosen]]),
     ['lambda', lambdaRule(cfg)],
+    ...(takesTuples(cfg) ? [['names', 'identifier | "(" , names , "," , names , { "," , names } , ")"']] : []),
     ...(nullable ? [['coalesce', 'or , { "??" , or }']] : []),
     ['or', 'and , { ( "||" | "or" ) , and }'],
     ['and', 'equality , { ( "&&" | "and" ) , equality }'],

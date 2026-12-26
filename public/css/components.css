@@ -150,7 +150,9 @@
 /* ---- code ---- */
 .tok-keyword { color: var(--blue); }
 .tok-type { color: var(--teal); }
-.tok-string, .tok-bytes { color: var(--green); }
+.tok-string, .tok-bytes, .tok-html { color: var(--green); }
+.tok-tag { color: var(--blue); }
+.tok-hole { color: var(--text); }
 .tok-number { color: var(--orange); }
 .tok-comment { color: var(--muted); font-style: italic; }
 .tok-operator, .tok-punct { color: var(--muted); }

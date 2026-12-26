@@ -37,9 +37,9 @@ export function printText(value, cfg) {
   const mark = templateMark(cfg);
   // Text with quotes in it is easier to read between three of them.
   if (/^[^"\\\n][^\\\n]*"[^\\\n]*"[^\\\n]*[^"\\\n]$/.test(value) && !value.includes('"""') && !(mark && value.includes(mark))) return `"""${value}"""`;
-  const quoted = JSON.stringify(value);
-  return mark ? quoted.replaceAll(mark, `\\${mark}`) : quoted;
+  return printQuoted(value, mark);
 }
+const printQuoted = (value, mark) => { const quoted = JSON.stringify(value); return mark ? quoted.replaceAll(mark, `\\${mark}`) : quoted; };
 
 /** What a pattern compares with, in source form. */
 export const printLiteral = (value) => (typeof value === 'string' ? JSON.stringify(value) : value?.k === 'char' ? printChar(value.v) : value?.k === 'bytes' ? printBytes(value.data) : printNumber(value));
@@ -47,7 +47,7 @@ export const printLiteral = (value) => (typeof value === 'string' ? JSON.stringi
 /** Text with values in it, or null where the language joins them piece by piece. */
 export function printTemplate(parts, cfg, expr) {
   const mark = templateMark(cfg);
-  return mark && `"${parts.map((p) => (p.type === 'Str' ? printText(p.value, cfg).slice(1, -1) : `${mark}${expr(p)}}`)).join('')}"`;
+  return mark && `"${parts.map((p) => (p.type === 'Str' && !p.inserted ? printQuoted(p.value, mark).slice(1, -1) : `${mark}${expr(p)}}`)).join('')}"`;
 }
 
 /** What follows the word `import` or `from`: a bare path where the language allows it, or a string. */
@@ -64,6 +64,8 @@ export const printPattern = (p, cfg) => (cfg.blocks === 'sexpr' ? printSexprPatt
 
 /** Functions of one value stay on one line up to this length. */
 const WIDTH = 78;
+/** Lines that the parser puts in front of a loop, to name the parts of a tuple. */
+const takesApart = (n) => n.type === 'Let' && n.value.type === 'Ident' && n.value.name.startsWith(LOOP_ITEM);
 const NO_VALUE = new Set([...BLOCK_STATEMENTS, 'Let', 'Assign', 'Throw', 'Break', 'Continue', 'Tell', 'ChanSend', 'Next', 'Reply', 'Finish', 'Monitor', 'Link', 'Stop', 'Defer', 'Fn', 'Block']);
 const isValue = (node) => (node.type === 'Return' ? Boolean(node.value) && !NO_VALUE.has(node.value.type) : !NO_VALUE.has(node.type));
 /** Whether a function says anything about types or defaults, which its versions do not repeat. */
@@ -216,9 +218,9 @@ export class Printer {
       case 'Break': return node.label ? `break ${this.local(node.label)}` : 'break';
       case 'Loop': return this.block(`${this.labelOf(node)}${this.cfg.forever === 'loop' ? 'loop' : 'while true'}`, this.statements(node.body, false));
       case 'ForIn': {
-        const apart = node.name === LOOP_ITEM;
-        const item = apart ? `(${node.body[0].names.map((n) => this.local(n)).join(', ')})` : this.local(node.name);
-        return this.block(`${this.labelOf(node)}for ${node.index ? `${this.local(node.index)}, ` : ''}${item} in ${this.expr(node.iter)}`, this.statements(apart ? node.body.slice(1) : node.body, false));
+        const first = node.body.findIndex((n) => !takesApart(n));
+        const lines = first < 0 ? node.body : node.body.slice(0, first);
+        return this.block(`${this.labelOf(node)}for ${node.index ? `${this.local(node.index)}, ` : ''}${this.parts(node.name, lines)} in ${this.expr(node.iter)}`, this.statements(node.body.slice(lines.length), false));
       }
       case 'CFor': return this.block(`${this.labelOf(node)}for (${this.bare(node.init)}; ${this.expr(node.cond)}; ${this.bare(node.step)})`, this.statements(node.body, false));
       case 'Try': return this.try(node);
@@ -230,6 +232,12 @@ export class Printer {
           : `${this.expr(node.channel)}.send(${this.expr(node.value)})`;
       default: return this.expr(node);
     }
+  }
+
+  /** A name, or in parentheses those of its parts, if one of these lines takes it apart. */
+  parts(name, lines = []) {
+    const line = lines.find((n) => n.value.name === name);
+    return line ? `(${line.names.map((n) => this.parts(n, lines)).join(', ')})` : this.local(name);
   }
 
   labelOf(node) { return node.label ? `${this.local(node.label)}: ` : ''; }
@@ -486,6 +494,7 @@ export class Printer {
       case 'Char': return printChar(node.value.v);
       case 'Bytes': return printBytes(node.value.data);
       case 'Template': return printTemplate(node.parts, this.cfg, (n) => this.expr(n)) ?? this.expr(joined(node.parts, this.cfg), min);
+      case 'Html': return `html${this.expr({ type: 'Template', parts: node.parts })}`;
       case 'Map': {
         const pairs = node.entries.map((e) => [this.expr(e.key), this.expr(e.value)]);
         if (this.cfg.maps === 'call') return `${this.known({ name: 'dict' })}(${pairs.length ? `[${pairs.map(([k, v]) => `(${k}, ${v})`).join(', ')}]` : ''})`;
@@ -557,11 +566,12 @@ export class Printer {
   /** Where only indentation ends a block, the parenthesis after it goes on a line of its own. */
   argument(node) { return this.expr(node) + (node.type === 'Lambda' && node.body.type === 'Block' && this.cfg.blocks === 'indent' ? '\n' : ''); }
 
-  lambda({ params, body }) {
+  lambda({ params, parts, body }) {
     const { lambda, blocks, shortFn, assignOp, fnKeyword, returnStyle } = this.cfg;
-    const names = params.map((p) => this.local(p));
+    const names = params.map((p) => this.parts(p, parts));
+    const bare = names.length === 1 && !parts;
     const list = `(${names.join(', ')})`;
-    const head = { fat: `${names.length === 1 ? names[0] : list} =>`, thin: `${names.length === 1 ? names[0] : list} ->`, bars: `|${names.join(', ')}|`, named: `${fnKeyword}${list}` }[lambda];
+    const head = { fat: `${bare ? names[0] : list} =>`, thin: `${bare ? names[0] : list} ->`, bars: `|${names.join(', ')}|`, named: `${fnKeyword}${list}` }[lambda];
     const named = lambda === 'named';
     if (body.type === 'Block') return this.block(head, this.statements(body.body, true), true, named ? ':' : '');
     const sign = { equals: assignOp, arrow: '=>' }[shortFn];

@@ -1,5 +1,5 @@
 import { endsWithState, repliesAnytime, callsRegistries, concatSign, hasChars, joinAddress, marksFields, mutableKeyword, nullLiteral, setsNextState, sizedTypes, splitAddress } from './lexer.js';
-import { applies, checksMessages, hasServices, hasTraits, saysVoid } from './schema.js';
+import { LOOP_ITEM, applies, checksMessages, hasServices, hasTraits, runsStart, saysVoid } from './schema.js';
 import { canonicalName, convertName } from './naming.js';
 import { PLError, foreignWordHint } from './errors.js';
 import { BUILTINS, ProgramEnd, asFunction, builtin, inModules, onlyFunctions } from './builtins.js';
@@ -11,6 +11,8 @@ import { versionsOf } from './patterns.js';
 import { hiddenField } from './shapes.js';
 import { readJson } from './formats.js';
 import { nativeFor } from './library/index.js';
+import { layoutOf, pageOf } from './html.js';
+import { fieldAlone } from './library/data.js';
 
 const MAX_STEPS = 3_000_000;
 const MAX_SIZE = 20_000_000; // items or letters in one value
@@ -617,6 +619,22 @@ class Interpreter {
   }
 
   // ---- the library that is written in the language
+  /** A page is put together from its parts. What stands in it is text, unless it is a piece of a page itself. */
+  *html({ parts, loc }, env) {
+    const own = this.ofLibrary('html', 'Html'), layout = layoutOf(parts), values = [];
+    const isHtml = (v) => v?.k === 'struct' && v.type === own.name;
+    const inner = (v) => [...v.fields.values()][0];
+    for (const [i, part] of parts.entries()) {
+      const { text, at, isIn } = layout.places[i];
+      const v = text === undefined ? yield* this.ev(part, env) : null;
+      const some = v?.k === 'variant' && v.name === 'Some' ? v.args[0] : null, isNone = v?.k === 'variant' && v.name === 'None';
+      if (at === 'text' && (isHtml(v) || isHtml(some) || isNone || Array.isArray(v))) values.push({ html: [some ?? v].flat().map((x) => (isHtml(x) ? inner(x) : '')).join('') });
+      else if (isIn && (some !== null || isNone)) values.push({ is: !isNone, text: isNone ? null : format(some, this.nil) });
+      else values.push(isIn && typeof v === 'boolean' ? { is: v } : { text: format(v, this.nil) });
+    }
+    return this.construct(own, [{ value: pageOf(layout, values) }], loc);
+  }
+
   /** Something of the library, by the name it has there. A program can have the same name for something else. */
   ofLibrary(module, name, what) {
     const own = `${module}.${name}`;
@@ -625,6 +643,7 @@ class Interpreter {
   }
   /** What `##` says above a declaration, or above one of its fields or shapes. */
   docsOf(decl, name = null) {
+    if (decl?.texts) return decl.texts.find((d) => d.name === (name && shortName(name)))?.text ?? '';
     const docs = this.program?.docs ?? [], line = decl?.loc?.line;
     if (!line) return '';
     if (name === null) return docs.find((d) => d.line === line)?.text ?? '';
@@ -719,7 +738,7 @@ class Interpreter {
     const params = node.params.map((p) => p.name ?? p).filter((p) => p !== 'self');
     if (this.endless && node.body) lastCalls(node.body, this.last);
     const native = node.inLibrary ? nativeFor(node.name, params.length, Boolean(node.body)) : null;
-    return { k: 'fn', ...(native && { native }), ...(node.inLibrary && !native && !node.body && { native: () => { throw new LimitError(`the simulator cannot do what \`${node.name}\` does`, this.lastLoc); } }), slots: versionsOf(node) ? params.map(slot) : params, name: node.name ?? 'lambda', params, ret: node.ret, anns: node.params.filter((p) => p.name !== 'self').map((p) => p.ann ?? null), defaults: node.params.filter((p) => p.name !== 'self').map((p) => p.default ?? null), body: node.body, async: Boolean(node.async), env, lambda: node.type === 'Lambda' };
+    return { k: 'fn', ...(native && { native }), ...(node.inLibrary && !native && !node.body && { native: () => { throw new LimitError(`the simulator cannot do what \`${node.name}\` does`, this.lastLoc); } }), slots: versionsOf(node) ? params.map(slot) : params, name: node.name ?? 'lambda', params, ret: node.ret, anns: node.params.filter((p) => p.name !== 'self').map((p) => p.ann ?? null), defaults: node.params.filter((p) => p.name !== 'self').map((p) => p.default ?? null), body: node.body, async: Boolean(node.async), env, lambda: node.type === 'Lambda', ...(node.parts && { parts: node.parts }), ...(node.splits && { splits: true }) };
   }
 
   // ---- calls
@@ -728,17 +747,20 @@ class Interpreter {
     if (f?.k === 'type') return this.construct(f, args.map((value) => ({ value })), loc);
     if (f?.k === 'struct' && f.ctor && !f.fields.size && !args.length) return f;
     if (f?.k !== 'fn') throw new PLError(`${typeName(f)} is not callable`, loc);
+    // Several names where one tuple comes take it apart.
+    if (f.splits && args.length === 1 && args[0]?.k === 'tuple') args = args[0].items;
     const { reads, binds } = f;
     f = this.versionFor(f, args.length, [], loc);
     if (args.length < f.params.length && f.defaults[args.length]) args = yield* this.withDefaults(f, args);
     if (args.length !== f.params.length) throw new PLError(`${f.name} takes ${f.params.length} argument${f.params.length === 1 ? '' : 's'}, got ${args.length}`, loc);
     if (f.native) {
-      const result = f.native(this, args, loc, reads);
+      const result = f.native(this, args, loc, reads, binds);
       return this.asWritten(f.ret, typeof result?.next === 'function' ? yield* result : result, loc);
     }
     if (f.trait) return yield* this.call(this.implFor(f, args[f.decides], loc), args, loc);
     const env = new Env(f.env, !f.lambda);
     f.slots.forEach((p, i) => env.declare(p, this.asWritten(f.anns[i], this.own(args[i]), loc), this.cfg.mutability === 'mutable_default'));
+    for (const line of f.parts ?? []) yield* this.let(line, env);
     if (binds) env.declare('#types', binds, false);
     if (self !== undefined) { env.declare('self', self, false); env.declare('this', self, false); }
     if (types && !f.async) {
@@ -929,6 +951,7 @@ class Interpreter {
       case 'Num': return node.isWide ? node.value : this.fit(node.value, loc);
       case 'Str': case 'Bool': case 'Char': case 'Bytes': return node.value;
       case 'Default': return yield* this.ev(node.value, this.globals);
+      case 'Html': return yield* this.html(node, env);
       case 'Template': { let text = ''; for (const p of node.parts) text += format(yield* this.ev(p, env), this.nil); return text; }
       case 'Map': {
         const entries = [];
@@ -1078,6 +1101,7 @@ class Interpreter {
         const object = yield* this.ev(node.object, env);
         return node.safe && object === null ? null : this.field(object, node.name, loc, node.from);
       }
+      case 'FieldAlone': return yield* fieldAlone(this, node, loc);
       case 'Index': {
         const object = yield* this.ev(node.object, env);
         const i = yield* this.ev(node.index, env);
@@ -1491,9 +1515,11 @@ class Interpreter {
     const state = new Env(this.startEnv(node, args, loc), true);
     for (const v of node.state) state.declare(v.name, this.asWritten(v.ann, yield* this.ev(v.value, state), v.loc), assigns);
     task.state = state.vars;
+    let first = node.inLibrary || runsStart(this.cfg) ? node.handlers.find((m) => m.name === 'Start') : null;
     for (;;) {
-      yield* this.wait(() => task.mailbox.length > 0, loc);
-      const item = task.mailbox.shift();
+      if (!first) yield* this.wait(() => task.mailbox.length > 0, loc);
+      const item = first ? { value: variant('Start'), asked: null, loc: first.loc } : task.mailbox.shift();
+      first = null;
       if (item.stops) throw new Signal('stop', undefined, loc);
       Object.assign(task, { item, pending: new Map() });
       const result = yield* this.handle(node, item, state);
@@ -1603,7 +1629,7 @@ class Interpreter {
   }
 
   introduce(name, value, mutable, env, loc) {
-    if (this.reuse !== 'shadow' && name !== '_' && env.findLocal(name) && !(this.reuse === 'block' && env.vars.has(name))) throw new PLError(rebindMessage(name, this.cfg), loc);
+    if (this.reuse !== 'shadow' && name !== '_' && !name.startsWith(LOOP_ITEM) && env.findLocal(name) && !(this.reuse === 'block' && env.vars.has(name))) throw new PLError(rebindMessage(name, this.cfg), loc);
     env.declare(name, value, mutable);
   }
 

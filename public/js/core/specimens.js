@@ -3,7 +3,7 @@ import { helpers } from './programs.js';
 import { printProgram } from './printer.js';
 import { convertName } from './naming.js';
 import { applies, hasCLibraries, repliesLater, fieldOf, hasPatterns, LOOP_ITEM } from './schema.js';
-import { endsWithState, hasSupervisors, marksFields, newWord, nullLiteral, repliesAnytime, setsNextState } from './lexer.js';
+import { endsWithState, hasSupervisors, marksFields, newWord, nullLiteral, repliesAnytime, setsNextState, templateMark } from './lexer.js';
 import { Bytes, Char, float } from './values.js';
 import { localRef } from './project.js';
 import { EDITION, LANGUAGE_VERSION, PROJECT, commands, formatFile, lockFile, packageRef, solve } from './packages.js';
@@ -77,6 +77,7 @@ const SPECIMENS = {
   charType: (c) => [letb('initial', c.charType === 'char' ? N('Char', { value: new Char('A') }) : str('A'))],
   textAccess: (c) => [letb('initial', N('Index', { object: c.textAccess === 'direct' ? id('name') : call('chars', id('name')), index: num(0) }))],
   rawText: (c) => plain(c.rawText === 'prefix' ? 'path = r"C:\\new"' : 'path = "C:\\\\new"'),
+  htmlText: (c) => { const m = templateMark(c), name = m ? `${m}name}` : 'Ada'; return plain(c.htmlText === 'prefix' ? `page = html"<p>${name}</p>"` : `page = "<p>${m ? `${m}escape(name)}` : name}</p>"`); },
   stdlibNames: () => [print(str('Hello'))],
   libraryCalls: () => [letb('count', method(id('scores'), 'length'))],
   bytesType: (c) => [letb('start', c.bytesType === 'own' ? N('Bytes', { value: new Bytes([80, 78, 71]) }) : list(num(80), num(78), num(71)))],
@@ -93,6 +94,11 @@ const SPECIMENS = {
     letb('inc', lambda(['n'], bin('+', id('n'), num(1)))),
     letb('grow', lambda(['n'], [letb('more', bin('+', id('n'), num(1))), bin('*', id('more'), num(2))])),
   ],
+  lambdaParts: (c, h) => {
+    const cost = (name) => (c.lambdaParts === 'tuple' ? N('Lambda', { params: ['sum', LOOP_ITEM], parts: [N('Let', { names: [name, 'price'], value: id(LOOP_ITEM) })], body: bin('+', id('sum'), id('price')) })
+      : lambda(['sum', 'item'], [letMany([name, 'price'], id('item')), bin('+', id('sum'), id('price'))]));
+    return [letb('total', h.send(id('stock'), 'reduce', num(0), cost('_')))];
+  },
   armGuard: (c) => {
     const positive = bin('>', id('n'), num(0));
     return cases(c, 'n', Int, c.armGuard === 'none' ? [[pBind('n'), iff(positive, [str('up')], [str('down')])]] : [[pBind('n'), str('up'), positive], [pWild(), str('down')]]);
@@ -192,6 +198,14 @@ const SPECIMENS = {
       ]), ...(later && { from: 'caller' }) },
     ] })];
   },
+  startHandler: (c) => {
+    const on = c.startHandler === 'on';
+    const later = (ms) => N('Tell', { ...tell(id('self'), call('Tick')), delay: num(ms) });
+    return [N('ServerDecl', { name: 'Clock', vis: 'plain', params: [], state: [{ name: 'ticks', ann: Int, value: num(0) }], handlers: [
+      on && handler('on', 'Start', [], null, [later(10)]),
+      handler('on', 'Tick', [], null, [later(10), changeState(c, 'ticks', bin('+', id('ticks'), num(1)))]),
+    ].filter(Boolean) })];
+  },
   actorForm: (c) => (c.actorForm === 'server' ? [counter([add(c), total(c)])]
     : [N('ActorDecl', { name: 'Counter', vis: 'plain', messages: [{ name: 'Add', params: [param('n', Int)] }], body: [N('Receive', { arms: [{ pattern: { type: 'PCtor', name: 'Add', args: [{ type: 'PBind', name: 'n' }] }, body: [print(id('n'))] }] })] })]),
   protocol: (c) => [
@@ -283,6 +297,7 @@ const SPECIMENS = {
     c.annotations === 'typed' && N('AnnotationDecl', { name: 'Column', vis: 'plain', params: [param('name', Str)] }),
     h.record('User', [{ ...param('name', Str), ...(c.annotations === 'typed' && { notes: [note('Column', str('user_name'))] }) }], { vis: 'plain' }),
   ],
+  fieldValues: (c) => plain(c.fieldValues === 'typed' ? 'equals(User.age, 36)' : 'equals("age", 36)'),
   reflection: (c) => plain({ build: 'reflection.fields(User)\nreflection.build(User, values)', read: 'reflection.fields(User)', none: '' }[c.reflection]),
 
   stdlib: (c, h) => { const { imports, use } = h.library('http', 'httpGet'); return [...imports, letb('page', use('httpGet', str('/news')))]; },

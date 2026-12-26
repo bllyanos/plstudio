@@ -7,7 +7,7 @@ import { builtin, homesOf, libraryModules, packageOf } from './builtins.js';
 import { PACKAGES } from './library.js';
 import { commentPrefix, listsTypes, tokenize } from './lexer.js';
 import { holdsType } from './ast.js';
-import { checksMessages, hasServices, hasTraits, importsLibrary } from './schema.js';
+import { checksMessages, hasFieldValues, hasServices, hasTraits, importsLibrary } from './schema.js';
 import { libraryFor, libraryHas, sourceModule } from './library/index.js';
 import { LIBRARY_DESIGN } from './library/design.js';
 import { LIBRARY_NOTES } from './formats.js';
@@ -175,7 +175,7 @@ export function link(sources, cfg) {
   for (const f of files) if (isTestFile(f.path, cfg)) load(baseOf(f));
 
   // The parts of the library that stand in the language itself come before everything that uses them.
-  const provided = hasServices(cfg) ? libraryFor([...modules.values()].flatMap((m) => m.files), (mentioned) => (importsLibrary(cfg) ? [...modules.values()].flatMap((m) => m.imports.flatMap((i) => i.library ?? [])) : [...mentioned])) : [];
+  const provided = hasServices(cfg) ? libraryFor([...modules.values()].flatMap((m) => m.files), (mentioned) => (importsLibrary(cfg) ? [...modules.values()].flatMap((m) => m.imports.flatMap((i) => i.library ?? [])) : [...mentioned]), hasFieldValues(cfg)) : [];
   for (const mod of provided) for (const file of mod.files) declareAll(mod, file, LIBRARY_DESIGN);
   order.unshift(...provided);
 
@@ -330,7 +330,7 @@ function rewriter(mod, file, order, cfg) {
    */
   const typeOf = (name, loc) => {
     if (mod.types.has(name)) return mod.types.get(name);
-    const all = order.filter((m) => m.types.has(name) && (m.library ? mod.library || libraryHas(m.name, name) || isShapeOf(m, name) : !mod.library));
+    const all = order.filter((m) => m.types.has(name) && (m.library ? libraryHas(m.name, name) || isShapeOf(m, name) : !mod.library));
     if (!all.length) return name;
     const seen = all.filter((m) => mod.imports.some((i) => i.file === file && (i.target === m || (m.library && i.library === m.name)) && (!i.node.names || i.node.names.includes(name))));
     // A program can have a type with the name of one in the library.
@@ -413,6 +413,15 @@ function rewriter(mod, file, order, cfg) {
     return isUpper(name) ? typeOf(name, loc) : name;
   };
 
+  /** The type in `User.age` or `users.User.age`. A constant or a trait of that name is meant first. */
+  const typeAlone = (x, scope) => {
+    if (!hasFieldValues(cfg) || !isUpper(x.name) || isLocal(scope, x.name)) return null;
+    const isType = (name) => (order.some((m) => [...m.unique].some(([own, unique]) => unique === name && /^(Type|Alias)Decl$/.test(m.decls.get(own).type))) ? name : null);
+    if (x.type === 'Ident') return isType(names.get(x.name) ?? typeOf(x.name, x.loc));
+    const space = x.type === 'Field' ? spaceOf(x.object, scope) : null;
+    return space?.decls || space?.source ? isType(reach(space, x.name, x.loc)) : null;
+  };
+
   const block = (list, scope, own) => { const inner = child(scope, own); return list.map((n) => walk(n, inner)); };
   const arms = (list, scope, take = marked) => list.map((a) => { const s = child(scope, (a.patterns ?? [a.pattern]).flatMap(patternNames)); return { ...a, ...(a.pattern && { pattern: take(a.pattern) }), ...(a.patterns && { patterns: a.patterns.map(marked) }), ...(a.when && { when: walk(a.when, s) }), body: block(a.body, s) }; });
   const method = (m, scope) => (asks(m), { ...m, params: m.params.map((p) => (p.default ? { ...p, default: walk(p.default, scope) } : p)), body: m.body && block(m.body, scope, versionsOf(m) ? ['self'] : m.params.map((p) => p.name)) });
@@ -425,7 +434,9 @@ function rewriter(mod, file, order, cfg) {
       case 'Ident': return isLocal(scope, node.name) ? node : { ...node, ...here, name: lookup(node.name, node.loc) };
       case 'Field': {
         const space = spaceOf(node.object, scope);
-        return space ? { type: 'Ident', name: reach(space, node.name, node.loc), loc: node.loc } : { ...node, ...here, object: walk(node.object, scope) };
+        if (space) return { type: 'Ident', name: reach(space, node.name, node.loc), loc: node.loc };
+        const of = typeAlone(node.object, scope);
+        return of ? { type: 'FieldAlone', ...here, of, name: node.name, loc: node.loc } : { ...node, ...here, object: walk(node.object, scope) };
       }
       case 'MethodCall': {
         const space = spaceOf(node.object, scope);
@@ -477,7 +488,7 @@ function rewriter(mod, file, order, cfg) {
         const own = (n) => (scope ? n : names.get(n));
         return { ...node, value, names: node.names.map(own), ...(node.pattern && { pattern: mapPattern(marked(node.pattern), (p) => (p.type === 'PBind' || p.type === 'PWhole' ? { ...p, name: own(p.name) } : p)) }) };
       }
-      case 'Lambda': return { ...node, body: walk(node.body, child(scope, node.params)) };
+      case 'Lambda': { const s = child(scope, node.params); return { ...node, ...(node.parts && { parts: node.parts.map((p) => walk(p, s)) }), body: walk(node.body, s) }; }
       case 'ForIn': return { ...node, iter: walk(node.iter, scope), body: block(node.body, scope, [node.name, node.index]) };
       case 'Collect': { const s = child(scope, [node.name]); return { ...node, iter: walk(node.iter, scope), ...(node.cond && { cond: walk(node.cond, s) }), body: walk(node.body, s) }; }
       case 'CFor': { const s = child(scope); return { ...node, init: walk(node.init, s), cond: walk(node.cond, s), step: walk(node.step, s), body: block(node.body, s) }; }
