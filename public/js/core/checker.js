@@ -98,6 +98,7 @@ class Checker {
     this.actors = new Set();
     this.servers = new Map();
     this.supervisors = new Map();
+    this.across = []; // registries with the names of all nodes
     this.registries = new Map(); // which actor each one holds, if that is known
     this.protocols = new Map(); // the messages each actor accepts
     this.promises = new Set(); // the names of protocols: what they accept stands in `protocols`
@@ -145,6 +146,7 @@ class Checker {
     for (const { c, ...node } of own) if (c) for (const [message, loc] of problemsOf({ ...node, c }, this.types, this.cfg, (t) => this.say(t))) this.report(message, loc);
     if (this.cfg.entryPoint === 'main' && !this.functions.has('main') && !this.functions.has('Main') && !tests.length) this.report('there is no `main` function to start with', null);
     if (this.calls) for (const n of all) if (n.type === 'RegistryDecl' && (this.functions.has(n.name) || this.ctors.has(n.name))) this.report(`\`${n.name}\` is a registry and something else as well`, n.loc);
+    for (const node of this.across) this.leavesNode(node);
     this.findNames([own, tests]);
     const top = new Scope(null, true);
     this.top = top;
@@ -163,6 +165,25 @@ class Checker {
     return this.errors.sort((a, b) => (a.line ?? 0) - (b.line ?? 0) || (a.col ?? 0) - (b.col ?? 0));
   }
 
+  /** Actors that all nodes know only take and give what means something elsewhere. */
+  leavesNode({ name, ann, loc }) {
+    const seen = new Set();
+    const stays = (t) => {
+      if (!t || t.name === 'Address') return null;
+      if (['Function', 'Caller', 'Table', 'View', 'Task'].includes(t.name)) return t;
+      const inside = (t.args ?? []).map(stays).find(Boolean);
+      if (inside || seen.has(t.name)) return inside;
+      seen.add(t.name);
+      const own = this.types.get(t.name);
+      return [...(own?.fields ?? []), ...(own?.variants ?? []).flatMap((v) => v.fields)].map((f) => stays(f.ann)).find(Boolean) ?? null;
+    };
+    for (const m of this.protocols.get(ann?.name) ?? []) {
+      seen.clear();
+      const found = [...m.params.map((p) => p.ann), m.ret].map(stays).find(Boolean);
+      if (found) return this.report(`${ann.name} is in \`${name}\`, which is \`across nodes\`, and ${this.say(found)} cannot leave its node`, m.loc ?? loc);
+    }
+  }
+
   collect(node) {
     if (node.type === 'Fn' || (node.type === 'ExternDecl' && (node.inLibrary || node.c))) {
       const others = this.counted.get(node.name) ?? [];
@@ -179,6 +200,7 @@ class Checker {
     } else if (node.type === 'RegistryDecl') {
       if (this.registries.has(node.name)) this.report(`the registry \`${node.name}\` is declared twice`, node.loc);
       this.registries.set(node.name, node.ann ?? null);
+      if (node.across) this.across.push(node);
       if (this.checked && !node.ann && this.writesTypes) this.report(`the registry \`${node.name}\` needs a type: the actor it holds`, node.loc);
     } else if (/^(Actor|Server|Supervisor)Decl$/.test(node.type)) {
       this.actors.add(node.name);

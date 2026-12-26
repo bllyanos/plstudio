@@ -1,4 +1,4 @@
-import { applies, checksMessages, hasNotes, hasProtocols, hasTraits, hasTypes, hasPatterns, joinsInPatterns, packsBytes, delegates, repliesLater, genericMessages, saysMessages, loopsOverParts, takesTuples, writesHtml, wholeSign, hasCLibraries, hasExtern } from './schema.js';
+import { applies, asksWhetherTaken, namesNodes, checksMessages, hasNotes, hasProtocols, hasTraits, hasTypes, hasPatterns, joinsInPatterns, packsBytes, delegates, repliesLater, genericMessages, saysMessages, loopsOverParts, takesTuples, writesHtml, wholeSign, hasCLibraries, hasExtern } from './schema.js';
 import {
   endsWithState, repliesAnytime,
   armSeparator, canLink, canMonitor, canUpdate, commentPrefix, docBlock, docPrefix, elseIfWord, errorWords, hasDownHandler, hasMacros, hasRegistries, hasSupervisors, isServerLanguage, joinAddress,
@@ -105,7 +105,7 @@ function spelled(cfg) {
 function spawnClauses(cfg, operand) {
   if (cfg.concurrency !== 'actors') return '';
   const named = hasRegistries(cfg) ? 'address' : cfg.actorAddress === 'name' ? 'identifier' : null;
-  return `${named ? ` , [ "as" , ${named} ]` : ''}${hasSupervisors(cfg) ? ` , [ "under" , ${operand} ]` : ''}`;
+  return `${named ? ` , [ "as" , ${named}${asksWhetherTaken(cfg) ? ' , [ "unless" , "taken" ]' : ''} ]` : ''}${hasSupervisors(cfg) ? ` , [ "under" , ${operand} ]` : ''}`;
 }
 
 function typeRules(cfg) {
@@ -253,7 +253,7 @@ function surfaceGrammar(cfg) {
     decls.push(['child', `"child" , postfix , [ "as" , ${hasRegistries(cfg) ? 'address' : 'identifier'} ] , [ ${restarts} ]`]);
   }
   if (hasRegistries(cfg)) {
-    decls.push(['registry', `"registry" , ${checksMessages(cfg) ? 'typed_name' : 'identifier'} , terminator`]);
+    decls.push(['registry', `"registry" , ${checksMessages(cfg) ? 'typed_name' : 'identifier'}${namesNodes(cfg) ? ' , [ "across" , "nodes" ]' : ''} , terminator`]);
     decls.push(['address', callsRegistries(cfg) ? 'or   (* registry(name), or anything else that gives an address *)' : `or   (* a string like ${joinAddress('name', 'registry', cfg)} *)`]);
   }
 

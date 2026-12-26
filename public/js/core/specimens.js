@@ -206,6 +206,8 @@ const SPECIMENS = {
       handler('on', 'Tick', [], null, [later(10), changeState(c, 'ticks', bin('+', id('ticks'), num(1)))]),
     ].filter(Boolean) })];
   },
+  takenNames: (c) => [{ ...spawn(call('User', num(1)), addressIn(c, 'users', 'user:1')), ...(c.takenNames === 'unless' && { unlessTaken: true }) }],
+  nodeNames: (c) => [N('RegistryDecl', { name: 'users', ann: T('User'), ...(c.nodeNames === 'across' && { across: true }) })],
   actorForm: (c) => (c.actorForm === 'server' ? [counter([add(c), total(c)])]
     : [N('ActorDecl', { name: 'Counter', vis: 'plain', messages: [{ name: 'Add', params: [param('n', Int)] }], body: [N('Receive', { arms: [{ pattern: { type: 'PCtor', name: 'Add', args: [{ type: 'PBind', name: 'n' }] }, body: [print(id('n'))] }] })] })]),
   protocol: (c) => [

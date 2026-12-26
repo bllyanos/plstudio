@@ -295,7 +295,7 @@ export const BUILTINS = {
     group: 'Tasks', name: 'registered', about: 'The addresses in a registry', shown: (cfg) => [[callsRegistries(cfg) ? T('registry') : STRING], List(leadsTo(cfg, 'a'))], min: 1, max: 1, only: ['actorAddress', 'registry'], t: [[STRING], List(STRING)], fn: (rt, [which], loc) => {
       const registry = callsRegistries(rt.cfg) ? which?.registry : which;
       need(rt.registries.has(registry), callsRegistries(rt.cfg) ? `registered needs a registry, not ${format(which)}` : `there is no registry called \`${format(which)}\``, loc);
-      return [...rt.names.values()].filter((ref) => !ref.task.done && rt.registryOf(ref.address, loc) === registry).map((ref) => ref.address);
+      return [...rt.names.values()].filter((ref) => !ref.task.done && rt.registryOf(ref.address, loc) === registry && (rt.across.has(registry) || ref.task.node === rt.current.node)).map((ref) => ref.address);
     },
   },
 

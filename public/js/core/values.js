@@ -201,7 +201,7 @@ export function equal(a, b, how = {}) {
   if (a.k !== b.k) return false;
   if (a.k === 'variant') return a.name === b.name && equal(a.args, b.args, how);
   if (a.k === 'tuple') return equal(a.items, b.items, how);
-  if (a.k === 'address') return a.registry === b.registry && a.name === b.name;
+  if (a.k === 'address') return a.registry === b.registry && a.name === b.name && a.node?.id === b.node?.id;
   if (a.k === 'map') return a.entries.size === b.entries.size && [...a.entries].every(([key, [, x]]) => b.entries.has(key) && equal(x, b.entries.get(key)[1], how));
   if (a.k === 'set') return a.entries.size === b.entries.size && [...a.entries.keys()].every((key) => b.entries.has(key));
   if (a.k === 'table') return a.entries === b.entries;

@@ -167,6 +167,8 @@ export const LIBRARY_DESIGN = Object.freeze({
   rawText: 'prefix',
   laterReplies: 'from',
   startHandler: 'on',
+  takenNames: 'unless',
+  nodeNames: 'across',
   lambdaParts: 'tuple',
   fieldValues: 'typed',
   htmlText: 'prefix'

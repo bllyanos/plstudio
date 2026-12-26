@@ -2,6 +2,7 @@ import { PLError } from '../errors.js';
 import { NONE, float } from '../values.js';
 import { dataOf } from '../formats.js';
 import { ASSETS } from './assets.js';
+import { CLUSTER } from './cluster.js';
 import { CRYPTO } from './crypto.js';
 import { DATA, made } from './data.js';
 import { FILES } from './files.js';
@@ -46,6 +47,7 @@ export const NATIVES = {
   ...timeNatives(made),
   ...metrics,
   ...CRYPTO,
+  ...CLUSTER,
   ...FILES,
   ...TCP,
   ...HTTP,

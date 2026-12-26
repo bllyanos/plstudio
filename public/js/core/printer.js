@@ -202,7 +202,7 @@ export class Printer {
       case 'ServerDecl': return this.server(node);
       case 'SupervisorDecl': return this.supervisor(node);
       case 'ProtocolDecl': return this.block(this.modified(node.vis, `protocol ${node.name}`), node.messages.map((m) => `${m.kind} ${m.name}${this.typeParams(m.typeParams)}${this.inputs(m)}${this.returns(m.ret)}${this.semi ? ';' : ''}`).join('\n'));
-      case 'RegistryDecl': return `registry ${this.annotated(callsRegistries(this.cfg) ? this.local(node.name) : node.name, node.ann)}`;
+      case 'RegistryDecl': return `registry ${this.annotated(callsRegistries(this.cfg) ? this.local(node.name) : node.name, node.ann)}${node.across ? ' across nodes' : ''}`;
       case 'Monitor': case 'Link': return `${node.type.toLowerCase()} ${this.expr(node.value)}`;
       case 'Stop': return 'stop';
       case 'Next': return `next ${this.local(node.name)} ${this.cfg.assignOp} ${this.expr(node.value)}`;
@@ -525,7 +525,7 @@ export class Printer {
       case 'Borrow': return `&${this.expr(node.value, 9)}`;
       case 'Await': return this.cfg.awaitStyle === 'postfix' ? `${this.expr(node.value, 9)}.await` : `await ${this.expr(node.value, 8)}`;
       case 'Spawn': {
-        const text = `spawn ${this.expr(node.value, 8)}${this.filed(node)}${node.under ? ` under ${this.expr(node.under, 8)}` : ''}`;
+        const text = `spawn ${this.expr(node.value, 8)}${this.filed(node)}${node.unlessTaken ? ' unless taken' : ''}${node.under ? ` under ${this.expr(node.under, 8)}` : ''}`;
         return min > 0 && (node.address || node.as || node.under) ? `(${text})` : text;
       }
       case 'Ask': return this.message(node, '!?', 'call', min);

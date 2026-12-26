@@ -546,6 +546,204 @@ fn leave(text: String, code: Int) Option[Void] do
 end
 `,
 
+  cluster: `# Several programs on several machines that work as one, like in Erlang: actors send messages to each
+# other wherever they run, and share names. Nodes find each other on their own, so one more is only one
+# more that starts.
+#
+# \`\`\`swarm
+# registry rooms: Room across nodes
+#
+# fn main() do
+#   cluster.join(cluster.Settings(
+#     find: cluster.dns("chat:7000"),
+#     secret: options.unwrap(system.env("CLUSTER_SECRET")),
+#   ))
+#   spawn Room("lobby") as rooms("lobby") unless taken
+#   cast Say("hi") on rooms("lobby")
+#   time.sleep(time.infinity)
+# end
+# #| server Room(name: String) do
+# #|   on Say(text: String), do: io.print("#{name}: #{text}")
+# #| end
+# \`\`\`
+
+import actors
+import lists
+import log
+import options
+import results
+import tasks
+import time
+
+## How nodes find each other. A node is a program that belongs to a cluster, and all of them run the
+## same program, or versions of it.
+pub struct Settings do
+  ## Where other nodes are, as \`host:port\`. It is asked again every 5 seconds, so nodes can come and
+  ## go. The own address may be among them. See \`dns\` and \`fixed\`.
+  find: fn() List[String]
+  ## Only nodes with the same secret meet. At least 16 letters, as \`openssl rand -hex 32\` makes them.
+  secret: String
+  ## Where this node waits for others.
+  port: Int = 7000
+  ## What people see in logs. Without one it is the name of the machine.
+  name: String = ""
+  ## Turns nodes away whose messages differ from those of this one. Without this only the messages
+  ## that differ cannot be sent there.
+  strict: Bool = false
+end
+
+## One of the programs of a cluster. Its \`id\` is a new one each time that it starts, so two nodes can
+## have the same name.
+pub struct Node do
+  name: String
+  id: String
+end
+
+## Who wants to hear when nodes come and go. \`cluster.watch(self)\` asks for it.
+pub protocol Watcher do
+  on NodeUp(node: Node)
+  on NodeDown(node: Node)
+end
+
+extern fn begin(settings: Settings) Result[Void, String]
+extern fn become_hub()
+extern fn hub() Option[Address]
+extern fn seek(addresses: List[String])
+extern fn addresses(host: String) Result[List[String], String]
+extern fn all_nodes() List[Node]
+extern fn home(address: Address) Option[Node]
+
+## Makes this program a node of a cluster. It does not wait for others: alone it works like any
+## program, and goes on looking for them. From here on registries \`across nodes\` are the same on all
+## nodes, and addresses lead to actors wherever they are.
+pub fn join(settings: Settings) do
+  match begin(settings) do
+    Err(why) -> panic("cannot join a cluster: #{why}")
+    Ok(_) -> do
+      hub = spawn Hub()
+      call Begin on hub
+      spawn Seeker(settings.find)
+    end
+  end
+end
+
+## Finds nodes by a name that leads to all of them, as services have it in Docker Compose, and
+## headless services in Kubernetes: \`cluster.dns("chat:7000")\`.
+pub fn dns(address: String) fn() List[String], do: () -> look_up(address)
+
+fn look_up(address: String) List[String] do
+  match addresses(address) do
+    Ok(all) -> all
+    Err(why) -> panic("cannot look up #{address}: #{why}")
+  end
+end
+
+## Nodes that are always at the same addresses: \`cluster.fixed(["10.0.0.1:7000", "10.0.0.2:7000"])\`.
+pub fn fixed(addresses: List[String]) fn() List[String], do: () -> addresses
+
+## This node.
+pub fn node() Node do
+  match lists.first(all_nodes()) do
+    Some(node) -> node
+    None -> panic("this program belongs to no cluster. \`cluster.join\` makes it a node")
+  end
+end
+
+## All nodes that this one is connected with, and itself as the first.
+pub fn nodes() List[Node], do: all_nodes()
+
+## The node on which an actor runs. \`None\` if nobody is there, or without a cluster.
+pub fn node_of(address: Address) Option[Node], do: home(address)
+
+## Waits until there are so many nodes, with this one, and gives up after a time in milliseconds. For
+## programs that should not begin alone.
+pub fn wait_for(count: Int, limit: Int) Result[Void, String], do: wait_until(count, limit, time.ticks())
+
+fn wait_until(count: Int, limit: Int, since: Int) Result[Void, String] do
+  found = lists.length(all_nodes())
+  if found >= count do
+    return Ok()
+  end
+  if time.ticks() - since >= limit do
+    return Err("there are #{found} of #{count} nodes after #{limit} ms")
+  end
+  time.sleep(20)
+  wait_until(count, limit, since)
+end
+
+## Sends \`NodeUp\` and \`NodeDown\` to a server from now on. It gets \`NodeUp\` at once for each node that
+## is there already, but not for its own.
+pub fn watch(watcher: Address[Watcher]) do
+  hub = options.then(hub(), hub -> actors.as(hub, Hub))
+  match hub do
+    Some(hub) -> cast Watch(watcher) on hub
+    None -> panic("this program belongs to no cluster. \`cluster.join\` makes it a node")
+  end
+end
+
+# Tells everybody who wants to know about nodes. The runtime sends \`Changed\`.
+server Hub do
+  state watchers: List[Address[Watcher]] = []
+  state known: List[Node] = []
+
+  on Begin Bool do
+    become_hub()
+    true
+  end
+
+  on Changed() do
+    now = lists.drop(all_nodes(), 1)
+    for who in watchers do
+      for node in gone(known, now) do
+        cast NodeDown(node) on who
+      end
+      for node in gone(now, known) do
+        cast NodeUp(node) on who
+      end
+    end
+    next with (known: now)
+  end
+
+  on Watch(who: Address[Watcher]) do
+    monitor who
+    for node in known do
+      cast NodeUp(node) on who
+    end
+    next with (watchers: lists.append(watchers, who))
+  end
+
+  on Down(who, _) do
+    next with (watchers: lists.filter(watchers, w -> w != who))
+  end
+end
+
+fn gone(before: List[Node], now: List[Node]) List[Node], do: lists.filter(before, node -> not lists.contains(now, node))
+
+# Looks for nodes again and again. What the program gave for that runs in a task, so nothing ends if
+# it crashes.
+server Seeker(find: fn() List[String]) do
+  state problem: String = ""
+
+  on Start, do: cast Look on self
+
+  on Look() do
+    found = tasks.await(tasks.async(find), 30_000)
+    now = match found do
+      Ok(all) -> do
+        seek(all)
+        ""
+      end
+      Err(why) -> why
+    end
+    if now != "" and now != problem do
+      log.warn("cannot find out where other nodes are", {"reason": now})
+    end
+    cast Look on self after 5_000
+    next with (problem: now)
+  end
+end
+`,
+
   crypto: `# Hashes, passwords, tokens and secrets. What goes in and comes out are \`Bytes\`, and
 # \`bytes.to_hex\` or \`bytes.to_base64\` make a text of them.
 #
