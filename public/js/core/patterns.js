@@ -46,6 +46,7 @@ function join(group, fail, empty) {
   for (const v of versions) {
     if (!v.body) fail(`the line with the types of \`${name}\` goes above its first version`, v.loc);
     if (v.ret || v.typeParams || v.params.some((p) => p.ann || p.default)) fail(`${head ? `\`${name}\` has its types in the line above, so its versions only have patterns` : `\`${name}\` ${versions.length > 1 ? 'has several versions' : 'has a pattern'}, so its types go in a line of their own above`}`, v.loc);
+    if (v.from && (head || v !== first)) fail(`\`from\` stands once, in the line with the types of \`${name}\` above its versions`, v.loc);
     if (head ? (v.vis && v.vis !== head.vis) || (v.async && !head.async) : v.vis !== first.vis || v.async !== first.async) fail(`every version of \`${name}\` has to start the same way`, v.loc);
   }
   const params = first.params.map((p, i) => {

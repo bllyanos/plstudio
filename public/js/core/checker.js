@@ -1,5 +1,5 @@
 import { leadsTo } from './nodes.js';
-import { givesTasks, sharesTables, applies, checksMessages, hasNotes, hasTraits, hasTypes, readsTypes, saysVoid } from './schema.js';
+import { repliesLater, givesTasks, sharesTables, applies, checksMessages, hasNotes, hasTraits, hasTypes, readsTypes, saysVoid } from './schema.js';
 import { canonicalName, convertName } from './naming.js';
 import { PLError, foreignWordHint } from './errors.js';
 import { asFunction, builtin, byteType, characterType, onlyFunctions } from './builtins.js';
@@ -112,7 +112,7 @@ class Checker {
     this.moves = movesData(cfg);
     this.byField = marksFields(cfg);
     this.numbers = new Set(['Int', 'Float', ...sizedTypes(cfg), ...(cfg.decimals === 'builtin' ? ['Decimal'] : [])]);
-    this.builtIn = { ...BUILT_IN_TYPES, ...Object.fromEntries([...this.numbers].map((n) => [n, 0])), ...(hasChars(cfg) && { Char: 0 }), ...(cfg.bytesType === 'own' && { Bytes: 0 }), ...(cfg.sets === 'builtin' && { Set: 1 }), ...(givesTasks(cfg) && { Task: 1 }), ...(sharesTables(cfg) && { Table: 2, View: 2 }) };
+    this.builtIn = { ...BUILT_IN_TYPES, ...Object.fromEntries([...this.numbers].map((n) => [n, 0])), ...(hasChars(cfg) && { Char: 0 }), ...(cfg.bytesType === 'own' && { Bytes: 0 }), ...(cfg.sets === 'builtin' && { Set: 1 }), ...(givesTasks(cfg) && { Task: 1 }), ...(sharesTables(cfg) && { Table: 2, View: 2 }), ...(repliesLater(cfg) && { Caller: 1 }) };
     this.clashes = new WeakMap(); // branches that give different types
     this.annotations = new Map(hasNotes(cfg) ? Object.entries(LIBRARY_NOTES) : []);
     this.reads = readsTypes(cfg);
@@ -285,7 +285,7 @@ class Checker {
     if (!want.args?.length || !got.args?.length) return true;
     if (LEADS.has(want.name)) return !want.args[0] || !got.args[0] || (want.args[0].name === got.args[0].name || (this.promises.has(want.args[0].name) && !(inside && this.cfg.mutability !== 'pure_immutable') && !this.lacks(got.args[0].name, want.args[0].name)));
     // Others look at the same table, so whoever writes to it has to know exactly what is in there.
-    if (want.name === 'Table' && this.builtIn.Table && !this.types.has('Table') && !got.args.every((a, i) => this.compatible(a, want.args[i], true))) return false;
+    if (['Table', 'Caller'].includes(want.name) && this.builtIn[want.name] && !this.types.has(want.name) && !got.args.every((a, i) => this.compatible(a, want.args[i], true))) return false;
     if (want.name === 'Function' && this.promises.size && want.args.length === got.args.length) return want.args.every((a, i, all) => (i < all.length - 1 ? this.compatible(got.args[i], a) : this.compatible(a, got.args[i])));
     return want.args.length === got.args.length && want.args.every((a, i) => this.compatible(a, got.args[i], true));
   }
@@ -1089,7 +1089,9 @@ class Checker {
     else if (delegated && !handler.ret && this.writesReturns) this.expect(T('Unit'), got, loc, `\`${handler.name}\``);
     else if (value && !handler.ret && this.writesReturns) this.report(`${handler.name} says no type for its reply. Write one after its name, or \`next with\``, loc);
     else if (value) this.expect(handler.ret, got, loc, `the reply to ${handler.name}`);
+    else if (handler.from) { /* the reply comes later */ } else if (!changes.length) this.report('`next` also says how the state changes. Only a handler with `from` can leave that out', loc);
     else if (handler.ret) this.report(`${handler.name} has to reply with ${this.say(handler.ret)}: write \`reply ... with\``, loc);
+    if (delegated && handler?.from) this.report(`\`delegate\` hands over whoever waits, so nothing is left for \`${handler.from}\``, loc);
     if (this.fn) this.fn.returns = true;
     const seen = new Set();
     for (const c of changes) {
@@ -1356,9 +1358,16 @@ class Checker {
       };
       if (m.name !== 'Down') this.needsTypes(m);
       const types = m.params.map((p, i) => p.ann ?? news[i] ?? null);
-      if (versionsOf(m)) this.versions(m, types, () => new Scope(state), finish);
-      else {
+      const scopeOf = () => {
         const inner = new Scope(state);
+        if (m.from) inner.add(m.from, T('Caller', m.ret ?? UNIT), false);
+        return inner;
+      };
+      if (m.from && m.typeParams?.length) this.report(`${m.name} leaves types open, so its server cannot keep who waits: a state has one type`, m.loc);
+      if (m.from && m.params.some((p) => p.name === m.from)) this.report(`\`${m.from}\` is a value of the message already`, m.loc);
+      if (versionsOf(m)) this.versions(m, types, scopeOf, finish);
+      else {
+        const inner = scopeOf();
         m.params.forEach((p, i) => inner.add(p.name, types[i], this.cfg.mutability === 'mutable_default'));
         finish(m.body, inner);
       }
@@ -1663,6 +1672,15 @@ class Checker {
       const known = from?.args?.[0]?.name;
       const why = known && !this.promises.has(known) && known !== to ? (this.promises.has(to) ? this.lacks(known, to) : `It always leads to ${known}`) : null;
       return why ? this.report(`this ${this.say(from)} is never one of ${to}. ${why}`, loc) : this.optional(leadsTo(this.cfg, to));
+    }
+    if (key === 'replycaller') {
+      const to = this.infer(args[0], scope);
+      if (to && to.name !== 'Caller') return this.report(`\`${name}\` works on a Caller, got ${this.say(to)}`, loc);
+      const wants = to?.args?.[0];
+      if (wants?.name === 'Unit' && args.length > 1) return this.report(`nobody waits for a value here: write \`${name}(caller)\``, loc);
+      if (wants && wants.name !== 'Unit' && args.length < 2) return this.report(`\`${name}\` also needs the reply, which is ${this.say(wants)}`, loc);
+      if (args.length > 1) this.expect(wants, this.inferAs(args[1], wants, scope), args[1].loc ?? loc, `the reply in \`${name}\``);
+      return BOOL;
     }
     if (key === 'alive' && this.checked && args.length) { this.address(args[0], scope, `\`${name}\` works on`); return BOOL; }
     if (spec.t && !spec.many) return this.standard(name, key, spec, given, args, scope, loc);

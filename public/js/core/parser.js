@@ -1,5 +1,5 @@
 import { joinVersions, namedOnce, patternNames } from './patterns.js';
-import { applies, callsMessages, saysMessages, checksMessages, genericMessages, hasNotes, hasPatterns, hasTraits, hasTypes, joinsInPatterns, packsBytes, wholeSign, loopsOverParts, saysVoid, LOOP_ITEM } from './schema.js';
+import { applies, callsMessages, saysMessages, checksMessages, repliesLater, genericMessages, hasNotes, hasPatterns, hasTraits, hasTypes, joinsInPatterns, packsBytes, wholeSign, loopsOverParts, saysVoid, LOOP_ITEM } from './schema.js';
 import { endsWithState, armSeparator, bytesValue, canUpdate, concatSign, constructStyle, elseIfWord, errorWords, hasDownHandler, hasMacros, hasRegistries, hasSupervisors, isChar, isTrivia, lambdaExample, marksFields, methodsInside, mutableKeyword, newWord, nullLiteral, numberValue, recordWord, setsNextState, stringValue, supervisorWords, templateParts, tokenize, traitWord, usesArrows, variantWord } from './lexer.js';
 import { PLError, foreignWordHint } from './errors.js';
 import { canonicalName, convertName } from './naming.js';
@@ -404,7 +404,9 @@ class Parser {
           this.next();
           if (endsWithState(cfg)) {
             if (this.isName(this.tok) && this.is(this.peek(), cfg.assignOp)) this.fail(`the next state is said at the end of a handler: write \`next ${this.withExample(this.tok.value)}\`, or \`reply ... ${this.withExample(this.tok.value)}\` in a call`);
-            return this.node('Finish', t, { value: null, changes: this.stateChanges('next') });
+            // Without changes it only says that the reply comes later.
+            const isAll = repliesLater(cfg) && (['NEWLINE', 'DEDENT', 'EOF'].includes(this.tok.type) || this.at(';') || this.atBlockEnd());
+            return this.node('Finish', t, { value: null, changes: isAll ? [] : this.stateChanges('next') });
           }
           const { value: name } = this.nameToken('a state name');
           this.expect(cfg.assignOp, 'after the state name');
@@ -1172,12 +1174,21 @@ class Parser {
         const message = this.nameToken('a message name');
         if (!this.isUpper(message)) this.fail('message names start with a capital letter', message);
         if (message.value === 'Down' && hasDownHandler(cfg)) this.fail(`${cfg.name} takes this news in its own handler: \`down(who, reason)\``, message);
-        const handler = { kind: at.value, name: message.value, ...this.openTypes(), params: this.at('(') ? this.params(false, true) : [], ret: at.value === 'cast' ? null : this.returnType() };
+        const handler = { kind: at.value, name: message.value, ...this.openTypes(), params: this.at('(') ? this.params(false, true) : [], ret: at.value === 'cast' ? null : this.returnType(), ...(at.value !== 'cast' && this.from()) };
         handlers.push(this.handler(at, handler));
       }
     }
     this.close(opener);
     return this.node('ServerDecl', t, { name, vis, params, state, handlers: this.joined(handlers) });
+  }
+
+  /** `from caller`, after the reply of a message. The word means this only here. */
+  from() {
+    if (!repliesLater(this.cfg) || this.tok.value !== 'from' || !['ident', 'keyword'].includes(this.tok.type) || this.peek().type === 'NEWLINE') return {};
+    this.next();
+    const name = this.nameToken('a name for whoever waits for the reply, as in `from caller`');
+    if (this.isUpper(name)) this.fail('this is a name for whoever waits, as in `from caller`', name);
+    return { from: name.value };
   }
 
   /** The types that whoever sends a message settles. */

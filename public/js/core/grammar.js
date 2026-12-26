@@ -1,4 +1,4 @@
-import { applies, checksMessages, hasNotes, hasProtocols, hasTraits, hasTypes, hasPatterns, joinsInPatterns, packsBytes, delegates, genericMessages, saysMessages, loopsOverParts, wholeSign } from './schema.js';
+import { applies, checksMessages, hasNotes, hasProtocols, hasTraits, hasTypes, hasPatterns, joinsInPatterns, packsBytes, delegates, repliesLater, genericMessages, saysMessages, loopsOverParts, wholeSign } from './schema.js';
 import {
   endsWithState, repliesAnytime,
   armSeparator, canLink, canMonitor, canUpdate, commentPrefix, docBlock, docPrefix, elseIfWord, errorWords, hasDownHandler, hasMacros, hasRegistries, hasSupervisors, isServerLanguage, joinAddress,
@@ -230,7 +230,7 @@ function surfaceGrammar(cfg) {
     decls.push(['state', `"state" , typed_name , ${q(cfg.assignOp)} , expression , terminator`]);
     const kinds = cfg.handlers === 'split' ? ['"call"', '"cast"'] : ['"on"'];
     const open = genericMessages(cfg) ? generic : '';
-    const heads = lines(...kinds.map((word) => `${word} , type_name${open} , [ "(" , [ params ] , ")" ]${word === '"cast"' ? '' : ret}`), hasDownHandler(cfg) && '"down" , "(" , [ params ] , ")"');
+    const heads = lines(...kinds.map((word) => `${word} , type_name${open} , [ "(" , [ params ] , ")" ]${word === '"cast"' ? '' : ret}${word !== '"cast"' && repliesLater(cfg) ? ' , [ "from" , identifier ]' : ''}`), hasDownHandler(cfg) && '"down" , "(" , [ params ] , ")"');
     decls.push(['handler', versioned ? 'accepts , body\n| [ accepts , terminator ] , answer , { answer }   (* one message *)' : 'accepts , body']);
     decls.push(['accepts', heads]);
     if (versioned) decls.push(['answer', lines(`${kinds.length > 1 ? `( ${kinds.join(' | ')} )` : kinds[0]} , type_name , [ "(" , [ patterns ] , ")" ]${condition} , body`, hasDownHandler(cfg) && `"down" , "(" , [ patterns ] , ")"${condition} , body`)]);
@@ -292,7 +292,7 @@ function surfaceGrammar(cfg) {
     statements.push(['send', { operator: `expression , "!" , expression , [ "after" , sum ]${saysMessages(cfg) ? '\n| "cast" , postfix , "on" , postfix , [ "after" , sum ]' : ''}`, method: 'postfix , "." , "cast" , "(" , expression , [ "," , expression ] , ")"', function: '"cast" , "(" , expression , "," , expression , [ "," , expression ] , ")"' }[cfg.messageSyntax]]);
     if (servers && endsWithState(cfg)) {
       const [open, close] = cfg.blocks === 'braces' ? '{}' : '()';
-      statements.push(['next', '"next" , state_changes'], ['reply', '"reply" , expression , state_changes'],
+      statements.push(['next', `"next" , ${repliesLater(cfg) ? '[ state_changes ]' : 'state_changes'}`], ['reply', '"reply" , expression , state_changes'],
         ...(delegates(cfg) ? [['delegate', '"delegate" , expression , [ state_changes ]']] : []),
         ['state_changes', `"with" , "${open}" , identifier , ":" , expression , { "," , identifier , ":" , expression } , "${close}"`]);
     } else if (servers && setsNextState(cfg)) statements.push(['next', `"next" , identifier , ${op} , expression`]);

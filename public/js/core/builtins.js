@@ -287,6 +287,8 @@ export const BUILTINS = {
     group: 'Tasks', name: 'addressAs', about: 'The same address with its kind, if it leads to this kind of server, or to one that keeps this protocol', only: ['addressKind', 'as'], min: 2, max: 2, shown: (cfg) => [[leadsTo(cfg, 'a'), T('kind')], Maybe(leadsTo(cfg, 'b'))],
     fn: (rt, [who, kind], loc) => { need(kind?.k === 'actor' || kind?.k === 'protocol', '`actors.as` needs the name of a server or a protocol', loc); return rt.optional(rt.leadsToKind(who, kind, loc), who); },
   },
+  replycaller: { group: 'Tasks', name: 'replyCaller', about: 'Gives a reply to somebody who waits, and says whether anybody still did', only: ['laterReplies', 'from'], shown: () => [[T('Caller', A), A], BOOL], min: 1, max: 2, fn: (rt, [to, value], loc) => { need(to?.k === 'caller', `this works on a Caller, not ${typeName(to)}`, loc); return rt.replyTo(to, value); } },
+  addressofcaller: { group: 'Tasks', name: 'addressOfCaller', about: 'The address of whoever waits, to monitor it', only: ['laterReplies', 'from'], shown: (cfg) => [[T('Caller', A)], leadsTo(cfg, 'a')], t: [[T('Caller', A)], T('Address')], min: 1, max: 1, fn: (rt, [to], loc) => { need(to?.k === 'caller', `this works on a Caller, not ${typeName(to)}`, loc); return to.item.from.ref ?? to.item.from; } },
   // Programs here are small and end soon, so nobody goes beyond these.
   limitmemory: { group: 'Tasks', name: 'limitMemory', about: 'How much memory the running actor may have, in bytes. With more it crashes', only: ['concurrency', 'actors'], min: 1, max: 1, t: [[INT], UNIT], fn: (rt, [n], loc) => { need(numArg(n, 'actors.limit_memory', loc) >= 1, `an actor cannot do with ${format(n)} bytes of memory`, loc); return null; } },
   limittime: { group: 'Tasks', name: 'limitTime', about: 'How long the running actor may take from now on, in milliseconds. After that it crashes. For a server it counts for the message it is at', only: ['concurrency', 'actors'], min: 1, max: 1, t: [[INT], UNIT], from: () => ['Infinity'], fn: (rt, [ms], loc) => { if (ms !== INFINITY) numArg(ms, 'actors.limit_time', loc); return null; } },
@@ -463,7 +465,7 @@ const MODULES = {
   random: { int: 'randomint', float: 'randomfloat', bytes: 'randombytes', pick: 'randompick', shuffle: 'randomshuffle' },
   system: { args: 'arguments', env: 'environment', exit: 'exitprogram' },
   log: { debug: 'logdebug', info: 'loginfo', warn: 'logwarn', error: 'logerror' },
-  actors: { cast: 'cast', call: 'call', alive: 'alive', as: 'addressas', registered: 'registered', limitMemory: 'limitmemory', limitTime: 'limittime' },
+  actors: { cast: 'cast', call: 'call', alive: 'alive', as: 'addressas', registered: 'registered', limitMemory: 'limitmemory', limitTime: 'limittime', reply: 'replycaller', address: 'addressofcaller' },
   tasks: { async: 'taskasync', await: 'taskawait', map: 'taskmap' },
   tables: { new: 'tablenew', view: 'tableview', get: 'tableget', hasKey: 'tablehaskey', length: 'tablelength', put: 'tableput', remove: 'tableremove', add: 'tableadd' },
   assert: { isTrue: 'assert', equal: 'assertequal' },

@@ -1077,6 +1077,7 @@ class Interpreter {
           changes.push([c.name, yield* this.ev(c.value, env)]);
         }
         for (const [name, to] of changes) pending.set(name, to);
+        if (!node.value && task.item.hasFrom) task.item.later = true;
         if (old) this.delegate(node.value, old, loc);
         throw new Signal('return', value, loc);
       }
@@ -1144,11 +1145,12 @@ class Interpreter {
     if (target === this.current) throw new PLError('an actor that waits for its own reply would wait forever', loc);
     if (target.done) throw new NoAnswer(address.k === 'task' ? `this process id is stale: ${target.name} has ${target.reason === 'normal' ? 'stopped' : 'crashed'} since` : `${target.name} has stopped`, loc);
     if (target.ref?.actor.node.type !== 'ServerDecl') throw new PLError(`${target.name} is not a server, so it cannot answer. Send it \`self\` and wait with receive`, loc);
-    const item = { value, asked: { done: false, value: undefined, problem: null }, loc };
+    const item = { value, asked: { done: false, value: undefined, problem: null }, from: this.current, loc };
     const due = limit === null ? null : this.timer(limit);
     yield* this.deliver(address, item, due);
     // A message moves along when its actor restarts, so what counts is who holds it now.
     yield* this.wait(() => item.asked.done || item.holder.done || due?.done, loc);
+    if (!item.asked.done) item.asked.over = true; // a reply that still comes is for nobody
     if (!item.asked.done && !item.holder.done) throw new NoAnswer(`${item.holder.name} did not answer within ${limit} ms`, loc);
     this.cancel(due);
     if (item.asked.problem) throw new NoAnswer(item.asked.problem, loc);
@@ -1351,6 +1353,14 @@ class Interpreter {
     item.holder = task;
   }
 
+  /** Gives a reply to somebody who waits, and says whether anybody still did. */
+  replyTo({ item }, value) {
+    const { asked, from } = item;
+    if (!asked || asked.done || asked.over || from.done) return false;
+    Object.assign(asked, { done: true, value: this.copies ? deepCopy(value) : value });
+    return true;
+  }
+
   /** What the running handler is working on. */
   serving(loc, word) {
     const task = this.current;
@@ -1378,7 +1388,7 @@ class Interpreter {
       Object.assign(task, { item, pending: new Map() });
       const result = yield* this.handle(node, item, state);
       for (const [name, value] of task.pending) state.vars.get(name).value = value;
-      if (item.asked && !item.asked.done && item.holder === task) {
+      if (item.asked && !item.asked.done && !item.later && item.holder === task) {
         if (repliesAnytime(this.cfg)) throw new PLError(`the handler for ${item.value.name} finished without a reply`, item.loc);
         Object.assign(item.asked, { done: true, value: this.copies ? deepCopy(result) : result });
       }
@@ -1405,6 +1415,11 @@ class Interpreter {
     if (args.length !== handler.params.length) throw new PLError(`${handler.name} carries ${handler.params.length} value${handler.params.length === 1 ? '' : 's'}, got ${args.length}`, loc);
     const env = new Env(state);
     handler.params.forEach((p, i) => env.declare(versionsOf(handler) ? slot(p, i) : p.name, this.asWritten(p.ann, args[i], loc), this.cfg.mutability === 'mutable_default'));
+    if (handler.from) {
+      env.declare(handler.from, { k: 'caller', item }, false);
+      // Without a type for its reply, a handler has no way to say that it replies now.
+      Object.assign(item, { hasFrom: true, later: !handler.ret });
+    }
     const rt = this;
     try {
       return yield* this.framed(env, function* () {

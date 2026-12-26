@@ -89,7 +89,7 @@ export function keyOf(v, how = {}) {
   if (v.k === 'set') return `set{${[...v.entries.keys()].sort().join(',')}}`;
   if (v.k === 'struct' && !(how.identity && v.own)) return `${v.type}.${v.ctor ?? ''}(${all([...v.fields.values()])})`;
   if (v.k === 'bytes' || v.k === 'char' || v.k === 'address') return format(v, 'null', true);
-  return `#${idOf(v.k === 'table' ? v.entries : v)}`;
+  return `#${idOf(v.k === 'table' ? v.entries : v.k === 'caller' ? v.item : v)}`;
 }
 export const dict = (entries, how) => ({ k: 'map', entries: new Map(entries.map(([key, value]) => [keyOf(key, how), [key, value]])) });
 export const setOf = (items, how) => { const entries = new Map(); for (const x of items) { const key = keyOf(x, how); if (!entries.has(key)) entries.set(key, x); } return { k: 'set', entries }; };
@@ -107,7 +107,7 @@ export function typeName(v) {
   if (Array.isArray(v)) return 'List';
   if (v.k === 'variant') return v.name === 'Ok' || v.name === 'Err' ? 'Result' : v.name === 'Some' || v.name === 'None' ? 'Option' : v.name;
   if (v.k === 'struct' || v.k === 'sized') return v.type;
-  return { decimal: 'Decimal', char: 'Char', bytes: 'Bytes', set: 'Set', fn: 'Function', native: 'Function', type: 'Type', tuple: 'Tuple', future: 'Future', channel: 'Channel', task: 'Pid', ref: 'Ref', actor: 'Actor', float: 'Float', map: 'Map', file: 'File', address: 'Address', infinity: 'Infinity', work: 'Task', table: v.looks ? 'View' : 'Table' }[v.k] ?? 'Value';
+  return { decimal: 'Decimal', char: 'Char', bytes: 'Bytes', set: 'Set', fn: 'Function', native: 'Function', type: 'Type', tuple: 'Tuple', future: 'Future', channel: 'Channel', task: 'Pid', ref: 'Ref', actor: 'Actor', float: 'Float', map: 'Map', file: 'File', address: 'Address', infinity: 'Infinity', work: 'Task', caller: 'Caller', table: v.looks ? 'View' : 'Table' }[v.k] ?? 'Value';
 }
 
 export function format(v, nil = 'null', nested = false, depth = 0) {
@@ -120,6 +120,7 @@ export function format(v, nil = 'null', nested = false, depth = 0) {
   if (v.k === 'infinity') return 'infinity';
   if (v.k === 'work') return '<Task>';
   if (v.k === 'table') return '<Table>';
+  if (v.k === 'caller') return '<Caller>';
   if (v.k === 'float') return formatFloat(v.v);
   if (v.k === 'sized') return String(v.v);
   if (v.k === 'decimal') return formatDecimal(v);
@@ -201,6 +202,7 @@ export function equal(a, b, how = {}) {
   if (a.k === 'map') return a.entries.size === b.entries.size && [...a.entries].every(([key, [, x]]) => b.entries.has(key) && equal(x, b.entries.get(key)[1], how));
   if (a.k === 'set') return a.entries.size === b.entries.size && [...a.entries.keys()].every((key) => b.entries.has(key));
   if (a.k === 'table') return a.entries === b.entries;
+  if (a.k === 'caller') return a.item === b.item;
   if (a.k === 'char') return a.v === b.v;
   if (a.k === 'bytes') return a.data.length === b.data.length && a.data.every((x, i) => x === b.data[i]);
   if (how.identity && a.own) return false;

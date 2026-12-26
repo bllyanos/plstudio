@@ -260,7 +260,7 @@ class Printer {
     const handlers = node.handlers.map((m) => {
       const start = m.kind === 'down' ? 'down' : `${m.kind} ${m.name}`;
       const open = this.typeParams(m.typeParams);
-      const signature = `${start}${open}${!m.params.length && m.kind !== 'down' && bareMessages(this.cfg) ? '' : `(${m.params.map((p) => this.param(p)).join(', ')})`}${this.returns(m.ret)}`;
+      const signature = `${start}${open}${!m.params.length && m.kind !== 'down' && bareMessages(this.cfg) ? '' : `(${m.params.map((p) => this.param(p)).join(', ')})`}${this.returns(m.ret)}${m.from ? ` from ${this.local(m.from)}` : ''}`;
       const arms = versionsOf(m);
       return arms ? this.versions(m, arms, signature, start) : this.whole(signature, m);
     });
@@ -567,6 +567,7 @@ class Printer {
     const [open, close] = this.cfg.blocks === 'braces' ? ['{ ', ' }'] : ['(', ')'];
     const value = node.value && this.expr(node.value);
     if (node.delegated && !node.changes.length) return `delegate ${value}`;
+    if (!value && !node.changes.length) return 'next';
     const head = value ? `${node.delegated ? 'delegate' : 'reply'} ${/\bwith [({]/.test(value) ? `(${value})` : value}` : 'next';
     return `${head} with ${open}${node.changes.map((c) => `${this.local(c.name)}: ${this.expr(c.value)}`).join(', ')}${close}`;
   }

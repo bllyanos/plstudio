@@ -2,7 +2,7 @@ import { changeState, build, finishProgram, importing } from './nodes.js';
 import { helpers } from './programs.js';
 import { printProgram } from './printer.js';
 import { convertName } from './naming.js';
-import { applies, fieldOf, hasPatterns, LOOP_ITEM } from './schema.js';
+import { applies, repliesLater, fieldOf, hasPatterns, LOOP_ITEM } from './schema.js';
 import { endsWithState, hasSupervisors, marksFields, newWord, nullLiteral, repliesAnytime, setsNextState } from './lexer.js';
 import { Bytes, Char } from './values.js';
 import { localRef } from './project.js';
@@ -184,6 +184,14 @@ const SPECIMENS = {
       N('Finish', { value: call('buildReport', id('id')), delegated: c.delegation === 'delegate', changes: [{ name: 'started', value: bin('+', id('started'), num(1)) }] }),
     ]),
   ] })],
+  laterReplies: (c) => {
+    const later = repliesLater(c);
+    return [N('ServerDecl', { name: 'Door', vis: 'plain', params: [], state: later ? [{ name: 'waiting', ann: T('List', T('Caller', Str)), value: N('List', { items: [] }) }] : [{ name: 'word', ann: T('Option', Str), value: id('None') }], handlers: [
+      { ...handler(c.handlers === 'split' ? 'call' : 'on', 'Enter', [], later ? Str : T('Option', Str), [
+        later ? N('Finish', { value: null, changes: [{ name: 'waiting', value: bin('+', id('waiting'), N('List', { items: [id('caller')] })) }] }) : id('word'),
+      ]), ...(later && { from: 'caller' }) },
+    ] })];
+  },
   actorForm: (c) => (c.actorForm === 'server' ? [counter([add(c), total(c)])]
     : [N('ActorDecl', { name: 'Counter', vis: 'plain', messages: [{ name: 'Add', params: [param('n', Int)] }], body: [N('Receive', { arms: [{ pattern: { type: 'PCtor', name: 'Add', args: [{ type: 'PBind', name: 'n' }] }, body: [print(id('n'))] }] })] })]),
   protocol: (c) => [
