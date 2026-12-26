@@ -5,6 +5,7 @@ import { PLError, foreignWordHint } from './errors.js';
 import { BUILTINS, ProgramEnd, asFunction, builtin, inModules, onlyFunctions } from './builtins.js';
 import { failingStep } from './ast.js';
 import { Bytes, Char, Decimal, Float, INFINITY, NONE, Sized, characters, compareDecimals, decimalMath, deepCopy, dict, equal, errorValue, float, format, isInt, isNumeric, isWhole, keyOf, nothingWrong, plainNumber, shortName, sizeLimits, smallest, struct, toDecimal, tuple, typeName, variant } from './values.js';
+import { callC } from './c.js';
 import { C_LIBRARY, FILES } from './library.js';
 import { versionsOf } from './patterns.js';
 import { hiddenField } from './shapes.js';
@@ -642,6 +643,7 @@ class Interpreter {
       else if (node.type === 'ActorDecl' || node.type === 'ServerDecl' || node.type === 'SupervisorDecl') this.globals.declare(node.name, { k: 'actor', name: node.name, node }, false);
       else if (node.type === 'ProtocolDecl') this.globals.declare(node.name, { k: 'protocol', name: node.name, node }, false);
       else if (node.type === 'RegistryDecl') this.declareRegistry(node);
+      else if (node.c) this.globals.declare(node.name, { k: 'native', name: node.name, spec: { min: node.params.length, max: node.params.length, fn: (rt, args, loc) => callC(rt, node, args, loc) } }, false);
       else if (node.type === 'ExternDecl') {
         const c = C_LIBRARY[node.symbol ?? node.name];
         if (!c) throw new PLError(externMessage(node.symbol ?? node.name), node.loc);

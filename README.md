@@ -84,6 +84,7 @@ public/js/core/  The language engine. No DOM, runs in Node and the browser
   programs.js      Sample programs as syntax trees; project.js has the one with several files
   printer*.js      Tree to source, for any configuration
   lexer.js, parser*.js, checker.js, interpreter.js
+  c.js             Blocks for C libraries, and the few functions of C that the simulator has
   builtins.js      The standard library, with the signatures that the checker and the spec use
   library/         The library for services: sources.js is its copy, natives.js what the simulator does for it
   macros.js        Expands macros before anything is checked

@@ -1,5 +1,5 @@
 import { ignoreMark, ignoresByComment } from './names.js';
-import { applies, hasServices, asksKind, opensActors, bareMessages, callsMessages, givesTasks, sharesTables, checksMessages, hasPatterns, hasProtocols, hasTraits, hasTypes, delegates, repliesLater, genericMessages, importsLibrary, describes, hasNotes, joinsInPatterns, packsBytes, readsTypes, saysMessages, saysVoid, wholeSign } from './schema.js';
+import { applies, hasCLibraries, hasServices, asksKind, opensActors, bareMessages, callsMessages, givesTasks, sharesTables, checksMessages, hasPatterns, hasProtocols, hasTraits, hasTypes, delegates, repliesLater, genericMessages, importsLibrary, describes, hasNotes, joinsInPatterns, packsBytes, readsTypes, saysMessages, saysVoid, wholeSign } from './schema.js';
 import { commentPrefix, endsWithState, callsRegistries, concatSign, constructStyle, declaresMessages, hasChars, hasRegistries, hasSupervisors, isServerLanguage, lambdaExample, listsTypes, recordWord, setsNextState, templateMark, traitWord, variantWord } from './lexer.js';
 import { BUILTINS, builtin, homesOf, inModules, libraryModules, onlyFunctions, packageOf } from './builtins.js';
 import { convertName } from './naming.js';
@@ -199,6 +199,17 @@ const RULES = [
     [(c) => describes(c) && c.docMissing !== 'allow', 'Only what other modules can see needs a description. Tests and `main` never do.'],
     [(c) => describes(c) && c.docOutput !== 'editor', 'The manual has only what is public, module by module, in the order of the file.'],
   ]],
+  ['Calling C', [
+    [hasCLibraries, 'A block names a C library, as the system finds it (`"libz.so.1"`) or as a whole path that begins with `/`. It stands at the top level of a file, any number of times, and has at least one function. What the program can reach has to be there when it starts, or it ends before anything runs.'],
+    [hasCLibraries, (c) => `Its functions belong to their file and are never public. There they work like any other, also as values${c.pipeOp === 'enabled' ? ' and after `|>`' : ''}. They have no type parameters, defaults or bodies. \`as "name"\` says what a function is called in C, if that is something else.`],
+    [hasCLibraries, 'A `type` in a block is a pointer that only C can make. It can be compared with `==`, be a key, be sent and be stored. It has no order, and is no data that can be written. A public one can be named by other modules.'],
+    [hasCLibraries, (c) => `These go over: I8 to I64 and U8 to U64, \`Int\` as 64 bits, \`Float\` as double, \`F32\` as float, \`Bool\` as bool, \`String\` as text with a 0 at its end${c.bytesType === 'own' ? ', `Bytes` as a pointer to them' : ''}, a \`type\` of a block, and new types around any of these. Nothing else does. \`F32\`${c.intSizes === 'sized' ? ' only has this name in a block, and is a Float everywhere else' : ' and the sizes only have these names in a block. Everywhere else they are Float and Int, and a number that does not fit is a crash'}.`],
+    [hasCLibraries, (c) => `A pointer that can be NULL is written \`${printType(missing(T('Stream'), c), c)}\`. ${c.nullSafety === 'classic_null' ? '' : 'NULL from a function that does not say so is a crash. '}So is a text with a \`\\0\` in it, or one from C that is no UTF-8. A text that comes back is a copy, and what C has stays as it was.`],
+    [hasCLibraries, (c) => { const out = (t) => printType(T('Out', t), c); return `\`${out(T('I32'))}\` is a parameter that C writes to. Nothing is given for it, and what is there afterwards comes back. \`${printType(T('InOut', T('I32')), c)}\` is also given.${c.bytesType === 'own' ? ` For \`${out(T('Bytes'))}\` a call says how many bytes there is room for, and all of them come back.` : ''} The result comes first and these follow in their order, as a tuple if it is more than one value. A pointer in there says that it can be NULL, and a text cannot stand in there, because nobody could say who frees it.`; }],
+    [hasCLibraries, 'A call runs at once and is not interrupted. With `on other threads` one of up to 256 other threads does it, and with `on one thread` always the same one for this library, one call after the other. Only the task that calls waits then.'],
+    [hasCLibraries, 'Functions that take any number of values at their end, like `printf`, are refused. Nobody can check whether the rest of a declaration is true, and a wrong one can take the whole program along.'],
+    [(c) => hasCLibraries(c) && c.manifest !== 'none', 'A package can only have such blocks if the project lists its name in `calls_c`.'],
+  ]],
   ['The library for services', [
     [hasServices, 'The modules are written in the language itself, as anybody could write them, on top of a few `extern` functions that ask the system. So their servers and types follow every rule here, and what they give away is in their signatures.'],
     [hasServices, 'A call that is the last thing a function does takes no more room, so a function can go on for ever by calling itself or another one like this. That does not hold while the function has something put off with `defer`.'],
@@ -212,6 +223,7 @@ const RULES = [
 /** Values of a struct or class are only equal to themselves. */
 function byIdentity(c) { return applies('equality', c) && c.equality === 'identity'; }
 const T = (name, ...args) => ({ name, args });
+const missing = (t, c) => (c.nullSafety === 'option' ? T('Option', t) : { ...t, nullable: c.nullSafety === 'nullable' });
 const LIST_INT = T('List', T('Int')), LIST_FLOAT = T('List', T('Float'));
 
 /** Function names follow the naming style of the language. */
@@ -233,7 +245,7 @@ const named = (t) => (/^[a-z]$/.test(t.name) ? { ...t, name: t.name.toUpperCase(
 export function standardLibrary(cfg) {
   const own = hasServices(cfg) ? referenceOf(cfg) : [];
   const typed = hasTypes(cfg);
-  const maybe = (t) => (cfg.nullSafety === 'option' ? T('Option', t) : cfg.nullSafety === 'nullable' ? { ...t, nullable: true } : t);
+  const maybe = (t) => missing(t, cfg);
   const fallible = (t) => ({ result: T('Result', t, T('String')), exceptions: t, multi_return: T('Tuple', maybe(t), maybe(T('Error'))) }[cfg.errors]);
   const exists = (b) => !b.wants || (b.wants !== 'Result' && cfg.nullSafety === 'option') || (b.wants !== 'Option' && cfg.errors === 'result');
   const groups = new Map();

@@ -189,7 +189,7 @@ export function keywordsFor(cfg) {
   if (cfg.cleanup === 'defer') add('defer');
   if (cfg.cleanup === 'block') add('using');
   if (cfg.update === 'with' && cfg.mutability !== 'mutable_default' && !lisp) add('with');
-  if (cfg.ffi === 'extern') add('extern');
+  if (cfg.ffi !== 'none') add('extern');
   if (hasMacros(cfg)) add(lisp ? 'defmacro' : 'macro');
   if (cfg.metaprogramming === 'comptime') add('comptime');
   if (lisp) {

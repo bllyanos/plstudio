@@ -7,7 +7,7 @@ import { Bytes } from '../public/js/core/values.js';
 
 /** Without `STEPS=…` a program may take as many as in the page. */
 const STEPS = Number(process.env.STEPS) || undefined;
-const cfg = { ...LIBRARY_DESIGN, services: 'built' };
+const cfg = { ...LIBRARY_DESIGN, services: 'built', ffi: 'library' };
 const sources = (dir) => fs.readdirSync(dir, { recursive: true }).filter((f) => f.endsWith('.swr')).sort();
 /** A text, or bytes that are none. */
 const contentOf = (data) => { try { return new TextDecoder('utf-8', { fatal: true }).decode(data); } catch { return new Bytes([...data]); } };

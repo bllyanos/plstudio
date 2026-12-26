@@ -1,5 +1,5 @@
 import { joinVersions, namedOnce, patternNames } from './patterns.js';
-import { applies, callsMessages, saysMessages, checksMessages, repliesLater, genericMessages, hasNotes, hasPatterns, hasTraits, hasTypes, joinsInPatterns, packsBytes, wholeSign, loopsOverParts, saysVoid, LOOP_ITEM } from './schema.js';
+import { applies, callsMessages, saysMessages, checksMessages, repliesLater, genericMessages, hasNotes, hasPatterns, hasTraits, hasTypes, joinsInPatterns, packsBytes, wholeSign, loopsOverParts, saysVoid, LOOP_ITEM, hasCLibraries } from './schema.js';
 import { endsWithState, armSeparator, bytesValue, canUpdate, concatSign, constructStyle, elseIfWord, errorWords, hasDownHandler, hasMacros, hasRegistries, hasSupervisors, isChar, isTrivia, lambdaExample, marksFields, methodsInside, mutableKeyword, newWord, nullLiteral, numberValue, recordWord, setsNextState, stringValue, supervisorWords, templateParts, tokenize, traitWord, usesArrows, variantWord } from './lexer.js';
 import { PLError, foreignWordHint } from './errors.js';
 import { canonicalName, convertName } from './naming.js';
@@ -32,7 +32,7 @@ const SUM = BINARY.findIndex((level) => level.includes('+'));
 const ALIASES = { or: '||', and: '&&' };
 const OPEN_ENDED = new Set(['=', ':=', '<-', '|>', '->', '<>', '++', '+', '-', '*', '/', '%', '==', '!=', '<=', '>=', '??', '&&', '||', '|', '&', 'and', 'or', 'not', '..', '..<', '!?', '!']);
 const CONTINUES = new Set(['|>', '.', '?.', '|', '??', '&&', '||']);
-const BLOCKY = new Set(['MacroDecl', 'Using', 'Fn', 'Handler', 'TypeDecl', 'TraitDecl', 'ImplDecl', 'ActorDecl', 'ServerDecl', 'SupervisorDecl', 'ProtocolDecl', 'If', 'Guard', 'Match', 'ForIn', 'CFor', 'While', 'Try', 'Receive', 'Test']);
+const BLOCKY = new Set(['MacroDecl', 'Using', 'Fn', 'Handler', 'TypeDecl', 'TraitDecl', 'ImplDecl', 'ActorDecl', 'ServerDecl', 'SupervisorDecl', 'ProtocolDecl', 'If', 'Guard', 'Match', 'ForIn', 'CFor', 'While', 'Try', 'Receive', 'Test', 'CLibraryDecl']);
 const NON_VALUE = new Set(['ExternDecl', 'Defer', 'Import', 'Module', 'RegistryDecl', 'Child', 'Monitor', 'Link', 'Stop', 'Tell', 'Next', 'Reply', 'Finish', 'Let', 'Assign', 'Return', 'Throw', 'Break', 'Continue']);
 
 /** Whether a value can end with this token, so that a sign after it stands between two values. */
@@ -999,6 +999,7 @@ class Parser {
     if (this.atKeyword('async')) { this.next(); isAsync = true; }
     if (this.isFunctionStart()) return this.fn({ vis, async: isAsync, at: t });
     if (!isAsync && this.eatWord('extern')) {
+      if (hasCLibraries(this.cfg)) return this.cLibrary(t, vis);
       if (!this.at(this.cfg.fnKeyword)) this.fail(`\`extern\` declares a C function: extern ${this.cfg.fnKeyword} name(...)`);
       const { body, async: _, ...signature } = this.fn({ vis, signatureOnly: true });
       return { ...signature, type: 'ExternDecl' };
@@ -1061,6 +1062,47 @@ class Parser {
     if (methodsInside(this.cfg)) props.methods = methods;
     else if (methods.length) this.fail(this.cfg.dataModel === 'adt' ? 'a struct holds data only. A function that takes it stands on its own' : 'structs hold data only; put functions in an `impl` block', methods[0].loc);
     return this.node('TypeDecl', t, props);
+  }
+
+  /** `extern "libm.so.6" on other threads { fn cos(x: Float) -> Float }` */
+  cLibrary(t, vis) {
+    const { fnKeyword, varKeyword } = this.cfg;
+    const stays = 'the functions of a C library stay in this file. A function that calls them can be for others';
+    if (vis) this.fail(stays, t);
+    const of = (what) => { if (this.tok.type !== 'string') this.fail(what); return stringValue(this.next()); };
+    const library = of(`\`extern\` names a C library and its functions: extern "libz.so.1", and then a block with \`${fnKeyword} name(...)\``);
+    let runs = 'here';
+    if (this.is(this.tok, 'on')) {
+      this.next();
+      if (!this.is(this.tok, 'one', 'other')) this.fail('expected which threads call it, as in `on one thread` or `on other threads`');
+      runs = this.next().value === 'one' ? 'one' : 'others';
+      if (!this.is(this.tok, runs === 'one' ? 'thread' : 'threads')) this.fail('expected `on one thread` or `on other threads`');
+      this.next();
+    }
+    const opener = this.open(), types = [], functions = [];
+    this.skipNewlines();
+    while (!this.atBlockEnd()) {
+      const at = this.tok;
+      const own = this.tok.type === 'keyword' && this.at('pub', 'public', 'private') ? (this.next().value === 'private' ? 'priv' : 'pub') : null;
+      if (this.is(this.tok, 'type')) {
+        this.next();
+        types.push({ name: this.nameToken('a type name').value, vis: own, loc: { line: at.line, col: at.col } });
+        if (this.at('=', '(', '<', '[')) this.fail('only C knows what is in this type, so it is only a name');
+      } else if (this.atKeyword(fnKeyword) || (fnKeyword === varKeyword && this.at(fnKeyword))) {
+        if (own) this.fail(stays, at);
+        const { type: _, async: __, body: ___, ...f } = this.fn({ at, signatureOnly: true });
+        const open = f.params.find((p) => p.default || p.name === 'self');
+        if (open) this.fail(open.name === 'self' ? 'a function of C belongs to no value' : `\`${open.name}\` cannot have a default value: C knows none`, open.loc ?? at);
+        if (this.is(this.tok, 'as')) { this.next(); f.symbol = of('the name that a function has in C is a text: `as "compressBound"`'); }
+        if (this.at('do', '{', '=>', ',', this.cfg.assignOp)) this.fail('a function of C has its body in the library');
+        functions.push({ ...f, symbol: f.symbol ?? f.name });
+      } else this.fail(`a C library has \`${fnKeyword}\` and \`type\`, found ${this.describe(this.tok)}`);
+      if (!(this.eat(';') || (!this.required && (this.tok.type === 'NEWLINE' || this.atBlockEnd())))) this.fail(this.required ? 'expected `;` at the end of this declaration' : `unexpected ${this.describe(this.tok)}`);
+      this.skipNewlines();
+    }
+    this.close(opener);
+    if (!functions.length) this.fail(`nothing is used of \`${library}\`: name at least one function`, t);
+    return this.node('CLibraryDecl', t, { library, runs, types, functions });
   }
 
   /** How this language writes a type with one shape, or null where that is one variant. */
@@ -1419,7 +1461,7 @@ class Parser {
           // `card.Name` is a field of what the function takes, even if it looks like a type of a module.
           if (this.peek().value === '.' && params.some((p) => p.name === this.tok.value || (p.pattern && patternNames(p.pattern).includes(this.tok.value)))) return null;
           const t = this.typeExpr();
-          return this.at(':', ',', ')', ']', '>', '=', ':=', '<-', '=>', ';', 'when', 'if') || ['NEWLINE', 'EOF'].includes(this.tok.type) ? t : null;
+          return this.at(':', ',', ')', ']', '>', '=', ':=', '<-', '=>', ';', 'when', 'if', 'as') || ['NEWLINE', 'EOF'].includes(this.tok.type) ? t : null;
         });
         this.next();
         return this.typeExpr();

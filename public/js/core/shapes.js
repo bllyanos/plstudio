@@ -105,7 +105,7 @@ export function shapesOf(nodes, cfg) {
     }
     const number = !node.distinct && listsTypes(cfg) && node.variants.length > 1 && node.variants.find((v) => !v.fields.length && known.has(v.name) && !types.has(v.name));
     if (number) fail(`only types you declare can be shapes, because a pattern has to tell them apart. Give \`${number.name}\` a name of its own, like \`Value(${cfg.typeSyntax === 'prefix' ? `${number.name} value` : `value: ${number.name}`})\``, node.loc);
-    if (!node.distinct && !others.length && node.variants.every((v) => !v.fields.length && v.name !== node.name && (known.has(v.name) || types.has(v.name)))) notShapes(node);
+    if (!node.distinct && !node.fromC && !others.length && node.variants.every((v) => !v.fields.length && v.name !== node.name && (known.has(v.name) || types.has(v.name)))) notShapes(node);
     for (const [order, v] of node.variants.entries()) {
       if (others.includes(v)) continue;
       once(v.fields, v.name, node.loc);

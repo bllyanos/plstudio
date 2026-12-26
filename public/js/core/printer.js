@@ -177,6 +177,12 @@ export class Printer {
       case 'Defer': return `defer ${this.expr(node.value)}`;
       case 'Using': return this.block(`using ${this.local(node.name)} ${this.cfg.assignOp} ${this.expr(node.value)}`, this.statements(node.body, tail));
       case 'ExternDecl': return `extern ${this.signature(node)}`;
+      case 'CLibraryDecl': {
+        const end = this.semi ? ';' : '';
+        const types = node.types.map((t) => `${this.modified(t.vis, `type ${t.name}`)}${end}`);
+        const functions = node.functions.map((f) => { const name = functionName(f.name, null, this.cfg); return `${this.signature(f, false)}${(f.symbol ?? f.name) === name ? '' : ` as ${JSON.stringify(f.symbol ?? f.name)}`}${end}`; });
+        return this.block(`extern ${JSON.stringify(node.library)}${{ here: '', others: ' on other threads', one: ' on one thread' }[node.runs]}`, [types, functions].filter((x) => x.length).map((x) => x.join('\n')).join('\n\n'));
+      }
       case 'MacroDecl': return this.block(`macro ${this.local(node.name)}(${node.params.map((p) => this.local(p)).join(', ')})`, this.statements(node.body, true));
       case 'Fn': return this.fn(node);
       case 'Module': return `module ${node.name}`;

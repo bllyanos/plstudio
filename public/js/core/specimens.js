@@ -2,9 +2,9 @@ import { changeState, build, finishProgram, importing } from './nodes.js';
 import { helpers } from './programs.js';
 import { printProgram } from './printer.js';
 import { convertName } from './naming.js';
-import { applies, repliesLater, fieldOf, hasPatterns, LOOP_ITEM } from './schema.js';
+import { applies, hasCLibraries, repliesLater, fieldOf, hasPatterns, LOOP_ITEM } from './schema.js';
 import { endsWithState, hasSupervisors, marksFields, newWord, nullLiteral, repliesAnytime, setsNextState } from './lexer.js';
-import { Bytes, Char } from './values.js';
+import { Bytes, Char, float } from './values.js';
 import { localRef } from './project.js';
 import { EDITION, LANGUAGE_VERSION, PROJECT, commands, formatFile, lockFile, packageRef, solve } from './packages.js';
 
@@ -286,7 +286,10 @@ const SPECIMENS = {
   reflection: (c) => plain({ build: 'reflection.fields(User)\nreflection.build(User, values)', read: 'reflection.fields(User)', none: '' }[c.reflection]),
 
   stdlib: (c, h) => { const { imports, use } = h.library('http', 'httpGet'); return [...imports, letb('page', use('httpGet', str('/news')))]; },
-  ffi: (c) => (c.ffi === 'none' ? plain('') : [N('ExternDecl', { name: 'strlen', vis: 'plain', params: [param('text', Str)], ret: Int }), letb('n', call('strlen', str('tea')))]),
+  ffi: (c) => (c.ffi === 'none' ? plain('') : hasCLibraries(c) ? [
+    N('CLibraryDecl', { library: 'libm.so.6', runs: 'here', types: [], functions: [{ name: 'cos', params: [param('x', T('Float'))], ret: T('Float') }, { name: 'fraction', symbol: 'frexp', params: [param('x', T('Float')), param('exponent', T('Out', T('I32')))], ret: T('Float') }] }),
+    letb('parts', call('fraction', N('Num', { value: float(10) }))),
+  ] : [N('ExternDecl', { name: 'strlen', vis: 'plain', params: [param('text', Str)], ret: Int }), letb('n', call('strlen', str('tea')))]),
   metaprogramming: (c) => ({
     none: plain(''),
     macros: [N('MacroDecl', { name: 'twice', params: ['job'], body: [id('job'), id('job')] }), N('MacroCall', { name: 'twice', args: [call('step')] })],

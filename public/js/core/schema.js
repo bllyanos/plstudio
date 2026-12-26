@@ -1283,6 +1283,7 @@ export const STEPS = [
       {
         key: 'ffi', label: 'Calling C', options: [
           opt('extern', 'Declared with extern', 'Then a C function is called like any other. Rust, Zig.'),
+          opt('library', 'Blocks for each library', 'A block names the library, its functions and the types that only C can make. What C writes to a pointer comes back as a part of the result. Swarm.'),
           opt('none', 'Not possible', 'Safe and portable, but everything has to be written again.'),
         ],
       },
@@ -1366,6 +1367,11 @@ export function normalizeConfig(raw) {
 /** True if type annotations appear anywhere in this language's source. */
 export const hasTypes = (cfg) => cfg.typing !== 'dynamic' && cfg.typeSyntax !== 'none';
 
+/** C functions stand in a block for their library. That needs types, and `Out[Int]` for what C writes. */
+export const hasCLibraries = (cfg) => cfg.ffi === 'library' && hasTypes(cfg) && cfg.generics !== 'none' && cfg.returnArrow !== 'none' && cfg.blocks !== 'sexpr';
+/** Each C function has a declaration of its own. */
+export const hasExtern = (cfg) => cfg.ffi !== 'none' && !hasCLibraries(cfg);
+
 /** Explains why a field currently changes nothing, or null when it is live. */
 export function inactiveReason(key, cfg) {
   const lisp = cfg.blocks === 'sexpr';
@@ -1409,6 +1415,8 @@ export function inactiveReason(key, cfg) {
     case 'returnArrow':
     case 'generics':
       return hasTypes(cfg) ? null : 'No effect: this language writes no types in source.';
+    case 'ffi':
+      return cfg.ffi !== 'library' || hasCLibraries(cfg) ? null : cfg.blocks === 'sexpr' ? 'S-expressions declare each C function by itself: (extern name [...]).' : 'Blocks need written types, results and generics, so each C function is declared by itself.';
     case 'compatibility':
       return cfg.typing === 'dynamic' ? 'No effect on checking: dynamic typing decides at run time.' : null;
     default:

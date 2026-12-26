@@ -1,4 +1,4 @@
-import { applies, checksMessages, hasTypes, describes } from './schema.js';
+import { applies, hasCLibraries, checksMessages, hasTypes, describes } from './schema.js';
 import { canMonitor, hasMacros, hasRegistries, hasSupervisors, isServerLanguage, listsTypes, variantWord } from './lexer.js';
 
 const isActors = (c) => c.concurrency === 'actors';
@@ -77,7 +77,7 @@ const RULES = [
   ['good', (c) => applies('target', c) && ['go', 'erlang'].includes(c.target) && hasTasks(c) && c.scheduling === 'preempt', 'The scheduler is already there', (c) => `${TARGETS[c.target].name} gives everyone a turn, also in the middle of a loop.`, ['target', 'scheduling']],
   ['info', (c) => applies('target', c) && c.target === 'go' && c.concurrency === 'actors', 'A goroutine cannot be stopped from outside', 'Whoever stops an actor has to wait until it is done with its message.', ['target', 'concurrency']],
   ['info', (c) => applies('target', c) && ['go', 'rust'].includes(c.target) && c.concurrency === 'actors', 'Too deep a call ends everything', (c) => `A stack overflow in ${TARGETS[c.target].name} ends the whole program, and no supervisor can help. The output has to count how deep calls go.`, ['target', 'concurrency']],
-  ['info', (c) => applies('target', c) && c.target === 'go' && c.ffi === 'extern', 'C goes through cgo', 'Such calls are slower, and building for another system needs a C compiler for it.', ['target', 'ffi']],
+  ['info', (c) => applies('target', c) && c.target === 'go' && c.ffi !== 'none', 'C goes through cgo', 'Such calls are slower, and building for another system needs a C compiler for it.', ['target', 'ffi']],
   ['warn', (c) => applies('rebinding', c) && c.varKeyword === 'none' && c.rebinding === 'shadow' && c.unusedName === 'allow', 'Looks like assignment, but is not', 'n = 2 makes a new n. Inside an if or a loop it is gone at the end of the block, and the outer n still has its old value.', ['varKeyword', 'rebinding']],
   ['info', (c) => applies('rebinding', c) && c.varKeyword === 'none' && c.rebinding === 'shadow' && c.unusedName !== 'allow', 'A name can be hidden by mistake', 'total = total + n inside a loop makes a new total. The compiler notices because nobody uses the new one, but not if the loop prints it as well.', ['rebinding', 'unusedName', 'varKeyword']],
   ['info', (c) => hasSupervisors(c) && c.programEnd === 'exit', 'A service needs main to stay', 'Everything stops when main is done, supervisors included. End main with sleep(infinity).', ['programEnd', 'onCrash']],
@@ -91,8 +91,8 @@ const RULES = [
   ['info', (c) => hasTasks(c) && c.sharing === 'share' && c.memory === 'arc', 'Counts have to be atomic', 'Tasks on different cores count references to the same value, and atomic counting is several times slower.', ['sharing', 'memory']],
   ['info', (c) => hasTasks(c) && c.sharing === 'copy' && pure(c), 'Copies buy independence, not safety', 'Values never change, so sharing would be safe too. With copies every task cleans up its own memory, without waiting for others.', ['sharing', 'mutability']],
   ['info', (c) => applies('unknownMessage', c) && c.unknownMessage === 'crash', 'Any sender can crash an actor', 'One wrong message is enough, and the sender does not hear about it.', ['unknownMessage']],
-  ['info', (c) => c.ffi === 'extern' && hasTasks(c) && c.scheduling === 'preempt', 'C code does not take turns', 'The compiler adds no checks to a C function, so a slow one holds its core. Run those on threads of their own.', ['ffi', 'scheduling']],
-  ['info', (c) => c.ffi === 'extern' && c.memory !== 'manual', 'C does not know your memory rules', 'A value that C holds on to has to be kept alive by hand.', ['ffi', 'memory']],
+  ['info', (c) => c.ffi !== 'none' && hasTasks(c) && c.scheduling === 'preempt', 'C code does not take turns', (c) => `The compiler adds no checks to a C function, so a slow one holds its core. ${hasCLibraries(c) ? 'Say `on other threads` for those.' : 'Run those on threads of their own.'}`, ['ffi', 'scheduling']],
+  ['info', (c) => c.ffi !== 'none' && c.memory !== 'manual', 'C does not know your memory rules', 'A value that C holds on to has to be kept alive by hand.', ['ffi', 'memory']],
   ['info', (c) => applies('bounds', c) && c.bounds === 'late', 'Mistakes show up at the caller', 'A generic function is only checked for the types it is used with, so its author may never see the error.', ['bounds']],
   ['info', (c) => c.intOverflow === 'wrap' && c.domain !== 'systems', 'Wrong numbers instead of an error', 'A total that gets too big turns negative, and the program continues with it.', ['intOverflow']],
   ['good', (c) => applies('unusedResult', c) && c.unusedResult === 'error' && c.cleanup !== 'manual', 'Nothing fails in silence', 'Every failure is looked at, and files close whichever way a function ends.', ['unusedResult', 'cleanup']],
@@ -105,7 +105,7 @@ const RULES = [
   ['info', (c) => applies('copying', c) && c.copying === 'copy' && c.memory === 'gc' && c.execution === 'interpreted', 'Every copy costs', 'Passing a large list to a function copies it, unless the runtime waits with that until somebody changes it.', ['copying', 'execution']],
   ['info', (c) => c.construct === 'order' && c.fieldDefaults === 'off', 'New fields break every value', 'Adding a field means visiting every place that makes one, and nothing there says which value is which.', ['construct', 'fieldDefaults']],
   ['info', (c) => c.decimals === 'none' && c.domain === 'web', 'Money needs a plan', '0.1 + 0.2 is not 0.3 in Float. Without a Decimal type, prices belong in whole cents.', ['decimals', 'domain']],
-  ['info', (c) => c.intSizes === 'one' && c.domain === 'systems' && c.ffi === 'extern', 'C has more than one kind of number', 'Files, networks and C functions use numbers of 1, 2 and 4 bytes, and Int is always 8.', ['intSizes', 'domain']],
+  ['info', (c) => c.intSizes === 'one' && c.domain === 'systems' && c.ffi !== 'none', 'C has more than one kind of number', 'Files, networks and C functions use numbers of 1, 2 and 4 bytes, and Int is always 8.', ['intSizes', 'domain']],
   ['good', (c) => applies('typeAlias', c) && ['distinct', 'both'].includes(c.typeAlias) && c.typing === 'static', 'Ids cannot be mixed up', 'An order number where a user number belongs does not compile, and costs nothing at run time.', ['typeAlias', 'typing']],
   ['good', (c) => variantWord(c) && c.matching === 'match' && c.typing !== 'dynamic', 'Variants meet matching', 'The compiler can point at every place that forgot a new shape.', ['dataModel', 'variants', 'matching']],
   ['good', (c) => listsTypes(c) && c.matching === 'match', 'One type, several families', 'A struct works alone and as one of several shapes, so nothing has to be wrapped to fit in.', ['shapeForm', 'matching']],
@@ -146,7 +146,7 @@ const METRICS = [
       w('typing', { static: 20, gradual: 8, dynamic: -8 }), w('nullSafety', { option: 12, nullable: 10, classic_null: -12 }),
       w('memory', { ownership: 14, gc: 8, arc: 7, manual: -18 }), w('errors', { result: 9, multi_return: 1, exceptions: -2 }),
       w('mutability', { pure_immutable: 8, immutable_default: 6, mutable_default: -3 }), w('matching', { match: 4 }), w('concurrency', { actors: 3 }), w('onCrash', { supervisor: 4, restart: 3 }), w('monitoring', { both: 1, monitor: 1 }), w('protocol', { checked: 3, open: -2 }), w('lockfile', { none: -2 }),
-      w('intOverflow', { checked: 2, big: 2, wrap: -2 }), w('numberMix', { explicit: 1 }), w('floatZero', { crash: 1 }), w('unusedName', { warn: 1, error: 1 }), w('typeAlias', { distinct: 1, both: 1 }), w('copying', { copy: 1 }), w('unusedResult', { error: 2, allow: -2 }), w('cleanup', { scope: 2, defer: 1, block: 1, manual: -2 }), w('indexing', { optional: 1 }), w('ffi', { extern: -1 }),
+      w('intOverflow', { checked: 2, big: 2, wrap: -2 }), w('numberMix', { explicit: 1 }), w('floatZero', { crash: 1 }), w('unusedName', { warn: 1, error: 1 }), w('typeAlias', { distinct: 1, both: 1 }), w('copying', { copy: 1 }), w('unusedResult', { error: 2, allow: -2 }), w('cleanup', { scope: 2, defer: 1, block: 1, manual: -2 }), w('indexing', { optional: 1 }), w('ffi', { extern: -1, library: -1 }),
     ],
   },
   {
@@ -174,7 +174,7 @@ const METRICS = [
       w('inference', { full: 10, local: 4 }), w('generics', { angle: 8, square: 7 }), w('concurrency', { async_await: 7, csp_channels: 6, actors: 6 }),
       w('matching', { match: 5, switch: 1 }), w('dataModel', { struct_trait: 5, class_oop: 4, adt: 3 }), w('compatibility', { structural: 3 }), w('blocks', { indent: 3, sexpr: -10 }),
       w('editor', { lsp: 6 }), w('versioning', { newest: 3, exact: 1 }), w('cycles', { allow: 2 }), w('onCrash', { supervisor: 4, restart: 2 }), w('monitoring', { both: 2, monitor: 1 }), w('actorAddress', { registry: 1 }),
-      w('bounds', { named: 5, late: 3 }), w('metaprogramming', { macros: 6, comptime: 8 }), w('scheduling', { preempt: 5, cooperate: 2 }), w('stdlib', { large: 3 }), w('ffi', { extern: 2 }), w('intOverflow', { big: 2 }), w('textUnit', { grapheme: 1 }), w('evolution', { edition: 2 }), w('fnClauses', { clauses: 2 }),
+      w('bounds', { named: 5, late: 3 }), w('metaprogramming', { macros: 6, comptime: 8 }), w('scheduling', { preempt: 5, cooperate: 2 }), w('stdlib', { large: 3 }), w('ffi', { extern: 2, library: 4 }), w('intOverflow', { big: 2 }), w('textUnit', { grapheme: 1 }), w('evolution', { edition: 2 }), w('fnClauses', { clauses: 2 }),
     ],
   },
 ];
@@ -448,7 +448,7 @@ export function roadmap(cfg) {
     { title: lisp ? 'Reader and lists' : 'Lexer and parser', time: lisp ? 'Week 1' : 'Weeks 1–3', text: `Turn the exported EBNF into ${lisp ? 'a reader and macro expander' : cfg.blocks === 'indent' ? 'an indentation-aware lexer and a Pratt parser' : 'a Pratt parser'}. Use the sample programs as golden tests.` },
     { title: 'Semantics', time: cfg.typing === 'dynamic' ? 'Weeks 3–4' : 'Weeks 4–9', text: `Add ${checks}${cfg.matching === 'match' ? ' with exhaustiveness checking for match' : ''}, and ${err}.` },
     { title: 'Execution', time: cfg.execution === 'interpreted' ? 'Weeks 5–6' : 'Weeks 8–16', text: `Build ${target}. ${cfg.execution === 'interpreted' ? 'Resolve variables ahead of time to keep it usable.' : 'Prototype with a tree-walk evaluator first, so semantics settle before code generation.'}` },
-    { title: 'Runtime', time: 'After that', text: `Add ${collects(cfg) ? '' : `${mem} and `}${conc}${applies('target', cfg) ? `, in a small ${TARGETS[cfg.target].name} library that every program uses` : ''}.${cfg.ffi === 'extern' ? ' Call one small C library early, as it tests how values are laid out.' : ''}` },
+    { title: 'Runtime', time: 'After that', text: `Add ${collects(cfg) ? '' : `${mem} and `}${conc}${applies('target', cfg) ? `, in a small ${TARGETS[cfg.target].name} library that every program uses` : ''}.${cfg.ffi !== 'none' ? ' Call one small C library early, as it tests how values are laid out.' : ''}` },
     { title: 'Standard library', time: 'Along the way', text: `Start with text, lists and maps. ${cfg.stdlib === 'large' ? 'Then files and the network, which people will expect from the first day.' : 'Publish files and network as the first packages, which also tests the package manager.'}` },
     { title: 'Modules and packages', time: 'Before others use it', text: `Resolve imports ${{ relative: 'by relative path', root: 'from the project root', search: 'along the search path' }[cfg.resolution]} and ${cfg.registry === 'git' ? 'fetch packages from Git' : 'open a small registry'}. ${cfg.lockfile === 'lock' ? 'Write the lockfile from the first version on.' : 'Without a lockfile, make version selection predictable first.'}` },
     { title: 'Tooling', time: 'Before 1.0', text: `Ship ${[cfg.testing !== 'none' && 'a test runner', cfg.formatter !== 'none' && 'a formatter', cfg.docComments !== 'none' && cfg.docOutput !== 'editor' && 'a documentation generator', cfg.editor === 'lsp' ? 'a language server' : 'syntax highlighting'].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1')}${cfg.toolchain === 'single' ? ', all behind one command' : ', each as its own tool'}.` },

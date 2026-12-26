@@ -4,6 +4,7 @@ import { canonicalName, convertName } from './naming.js';
 import { PLError, foreignWordHint } from './errors.js';
 import { asFunction, builtin, byteType, characterType, onlyFunctions } from './builtins.js';
 import { conversion, externMessage, fixedField, heldBy, immutableMessage, joinHint, movedMessage, movesData, noAccess, noBytes, rebindMessage, stateMessage } from './interpreter.js';
+import { notHere, problemsOf } from './c.js';
 import { C_LIBRARY } from './library.js';
 import { assetProblem, notWrittenOut } from './library/assets.js';
 import { Float, sizeLimits } from './values.js';
@@ -139,7 +140,8 @@ class Checker {
     for (const node of all) this.collect(node);
     // The library was checked where it is made, so only what it declares counts here.
     const own = all.filter((n) => !n.inLibrary);
-    for (const node of [...own, ...tests]) this.typeNames(node, new Map());
+    for (const node of [...own, ...tests]) this.typeNames(node.c ?? node, new Map());
+    for (const { c, ...node } of own) if (c) for (const [message, loc] of problemsOf({ ...node, c }, this.types, this.cfg, (t) => this.say(t))) this.report(message, loc);
     if (this.cfg.entryPoint === 'main' && !this.functions.has('main') && !this.functions.has('Main') && !tests.length) this.report('there is no `main` function to start with', null);
     if (this.calls) for (const n of all) if (n.type === 'RegistryDecl' && (this.functions.has(n.name) || this.ctors.has(n.name))) this.report(`\`${n.name}\` is a registry and something else as well`, n.loc);
     this.findNames([own, tests]);
@@ -156,11 +158,12 @@ class Checker {
       for (const t of tests) this.unused(t.body, false);
       for (const f of this.lambdas) this.unused(f.body.body, this.cfg.returnStyle === 'implicit');
     }
+    if (!this.errors.length) for (const n of own) { const why = n.c && notHere(n, this.types); if (why) { this.report(why, n.loc); break; } }
     return this.errors.sort((a, b) => (a.line ?? 0) - (b.line ?? 0) || (a.col ?? 0) - (b.col ?? 0));
   }
 
   collect(node) {
-    if (node.type === 'Fn' || (node.type === 'ExternDecl' && node.inLibrary)) {
+    if (node.type === 'Fn' || (node.type === 'ExternDecl' && (node.inLibrary || node.c))) {
       const others = this.counted.get(node.name) ?? [];
       const [least, most] = counts(node);
       const twin = others.find((o) => { const [from, to] = counts(o); return this.cfg.fnClauses !== 'clauses' || (from <= most && least <= to); });

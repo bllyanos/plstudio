@@ -109,7 +109,7 @@ export function typeName(v) {
   if (typeof v === 'boolean') return 'Bool';
   if (Array.isArray(v)) return 'List';
   if (v.k === 'variant') return v.name === 'Ok' || v.name === 'Err' ? 'Result' : v.name === 'Some' || v.name === 'None' ? 'Option' : v.name;
-  if (v.k === 'struct' || v.k === 'sized') return v.type;
+  if (v.k === 'struct' || v.k === 'sized' || v.k === 'pointer') return v.type;
   return { decimal: 'Decimal', char: 'Char', bytes: 'Bytes', set: 'Set', fn: 'Function', native: 'Function', type: 'Type', tuple: 'Tuple', future: 'Future', channel: 'Channel', task: 'Pid', ref: 'Ref', actor: 'Actor', float: 'Float', map: 'Map', file: 'File', address: 'Address', infinity: 'Infinity', work: 'Task', caller: 'Caller', table: v.looks ? 'View' : 'Table' }[v.k] ?? 'Value';
 }
 

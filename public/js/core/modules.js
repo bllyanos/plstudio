@@ -2,6 +2,7 @@ import { mapPattern, patternNames, versionsOf } from './patterns.js';
 import { canonicalName, convertName, isPublic } from './naming.js';
 import { shapesOf } from './shapes.js';
 import { PLError } from './errors.js';
+import { declarationsOf } from './c.js';
 import { builtin, homesOf, libraryModules, packageOf } from './builtins.js';
 import { PACKAGES } from './library.js';
 import { commentPrefix, listsTypes, tokenize } from './lexer.js';
@@ -111,7 +112,7 @@ const isUpper = (name) => /^\p{Lu}/u.test(name ?? '');
 function declareAll(mod, file, cfg) {
   for (const node of file.body) {
     for (const name of node.type === 'Let' ? node.names : /^Fn$|^(Type|Alias|Trait|Actor|Server|Supervisor|Protocol|Extern|Annotation)Decl$/.test(node.type) ? [node.name] : []) {
-      mod.decls.set(name, { public: isPublic(name, node.vis, cfg), type: node.type, ...(node.type === 'TraitDecl' && { lists: node.methods.map((m) => m.name) }) });
+      mod.decls.set(name, { public: !node.c && isPublic(name, node.vis, cfg), type: node.type, ...(node.type === 'TraitDecl' && { lists: node.methods.map((m) => m.name) }) });
     }
   }
 }
@@ -120,7 +121,8 @@ function declareAll(mod, file, cfg) {
  * @returns {{body: object[], library: object[], all: object[], tests: object[], trace: object[], solution: object, modules: number}}
  * `body` is what a run executes, `library` what a test can call, `all` what gets checked.
  */
-export function link(files, cfg) {
+export function link(sources, cfg) {
+  const files = sources.map((f) => ({ ...f, body: f.body.flatMap((n) => (n.type === 'CLibraryDecl' ? declarationsOf(n, cfg) : [n])) }));
   const wholeDirs = cfg.moduleUnit === 'directory';
   const shown = (base) => (wholeDirs ? `${base}/` : `${base}.${cfg.ext}`);
   const baseOf = (f) => (wholeDirs ? dirOf(f.path) : stemOf(f.path));
@@ -440,7 +442,7 @@ function rewriter(mod, file, order, cfg) {
       case 'Tell': case 'Ask': return { ...node, target: walk(node.target, scope), message: isMessage(node.message) ? message(node.message, scope) : walk(node.message, scope), ...(node.delay && { delay: walk(node.delay, scope) }), ...(node.limit && { limit: walk(node.limit, scope) }) };
       case 'Update': return { ...node, ...here, ...(node.ctor && { ctor: typeOf(node.ctor, node.loc) }), object: walk(node.object, scope), changes: node.changes.map((c) => ({ ...c, value: walk(c.value, scope) })) };
       case 'Construct': return { ...node, ...here, name: isLocal(scope, node.name) ? node.name : lookup(node.name, node.loc), args: node.args.map((a) => ({ ...a, value: walk(a.value, scope) })) };
-      case 'ExternDecl': return { ...node, symbol: node.name, name: scope ? node.name : names.get(node.name) };
+      case 'ExternDecl': return { ...node, symbol: node.symbol ?? node.name, name: scope ? node.name : names.get(node.name) };
       case 'Using': return { ...node, value: walk(node.value, scope), body: block(node.body, scope, [node.name]) };
       case 'Fn':
         if (scope) scope.own.add(node.name);

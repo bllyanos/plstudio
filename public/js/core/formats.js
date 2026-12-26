@@ -75,7 +75,7 @@ export function unreadable(type, decls, sizes, seen = new Set()) {
     if (HELD[t.name] || t.name === 'Tuple') return (t.args ?? []).length ? t.args.map(look).find(Boolean) ?? null : said;
     if (PLAIN.has(t.name) || sizes.has(t.name)) return null;
     const decl = decls.get(t.name);
-    if (!decl) return said;
+    if (!decl || decl.fromC) return said;
     const vars = varsOf(decl, t);
     return shapesIn(decl, decls).flatMap((s) => s.fields).map((f) => look(put(f.ann, vars))).find(Boolean) ?? null;
   };

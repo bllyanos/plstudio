@@ -1,4 +1,4 @@
-import { applies, checksMessages, hasNotes, hasProtocols, hasTraits, hasTypes, hasPatterns, joinsInPatterns, packsBytes, delegates, repliesLater, genericMessages, saysMessages, loopsOverParts, wholeSign } from './schema.js';
+import { applies, checksMessages, hasNotes, hasProtocols, hasTraits, hasTypes, hasPatterns, joinsInPatterns, packsBytes, delegates, repliesLater, genericMessages, saysMessages, loopsOverParts, wholeSign, hasCLibraries, hasExtern } from './schema.js';
 import {
   endsWithState, repliesAnytime,
   armSeparator, canLink, canMonitor, canUpdate, commentPrefix, docBlock, docPrefix, elseIfWord, errorWords, hasDownHandler, hasMacros, hasRegistries, hasSupervisors, isServerLanguage, joinAddress,
@@ -209,13 +209,18 @@ function surfaceGrammar(cfg) {
   const versioned = cfg.fnClauses === 'clauses';
   const condition = cfg.armGuard === 'none' ? '' : ' , [ condition ]';
   const decls = [
-    ['declaration', alt('function', cfg.ffi === 'extern' && 'extern', hasMacros(cfg) && 'macro', member, actors && (servers ? 'server' : 'actor'), hasProtocols(cfg) && 'protocol', hasSupervisors(cfg) && 'supervisor', hasRegistries(cfg) && 'registry')],
+    ['declaration', alt('function', cfg.ffi !== 'none' && 'extern', hasMacros(cfg) && 'macro', member, actors && (servers ? 'server' : 'actor'), hasProtocols(cfg) && 'protocol', hasSupervisors(cfg) && 'supervisor', hasRegistries(cfg) && 'registry')],
     ...(vis ? [['visibility', vis]] : []),
     ['signature', `${pre}${isAsync ? '[ "async" ] , ' : ''}${q(cfg.fnKeyword)} , identifier${generic} , "(" , [ params ] , ")"${ret}`],
     ['function', versioned ? 'signature , body\n| [ signature , terminator ] , version , { version }   (* one name, one number of parameters *)' : 'signature , body'],
     ...(versioned ? [['version', `${pre}${isAsync ? '[ "async" ] , ' : ''}${q(cfg.fnKeyword)} , identifier , "(" , [ patterns ] , ")"${condition} , body`], ['patterns', 'pattern , { "," , pattern }']] : []),
     ['body', { none: 'block', equals: `block | ${q(cfg.assignOp)} , expression , terminator`, arrow: 'block | "=>" , expression , terminator', block: { braces: 'block', keywords: 'block | "," , "do" , ":" , statement', indent: 'block | ":" , statement' }[cfg.blocks] }[cfg.shortFn]],
-    ...(cfg.ffi === 'extern' ? [['extern', '"extern" , signature , terminator']] : []),
+    ...(hasExtern(cfg) ? [['extern', '"extern" , signature , terminator']] : []),
+    ...(hasCLibraries(cfg) ? [
+      ['extern', `"extern" , string , [ "on" , ( "one" , "thread" | "other" , "threads" ) ] , ${enclose('{ c_type } , { c_function }')}   (* types and functions in any order *)`],
+      ['c_type', `${pre}"type" , type_name , terminator`],
+      ['c_function', `${q(cfg.fnKeyword)} , identifier , "(" , [ params ] , ")"${ret} , [ "as" , string ] , terminator   (* its name in C *)`],
+    ] : []),
     ...(hasMacros(cfg) ? [['macro', '"macro" , identifier , "(" , [ identifier , { "," , identifier } ] , ")" , block']] : []),
     ...genericRules(cfg),
     ['params', 'param , { "," , param }'],
@@ -389,7 +394,7 @@ function sexprGrammar(cfg) {
   const condition = cfg.armGuard === 'none' ? '' : ' , [ condition ]';
   const words = typeWords(cfg), style = constructStyle(cfg);
   const special = [
-    ['special', alt(cfg.moduleUnit === 'declared' && 'module', 'import', cfg.testing === 'blocks' && 'test', 'function', cfg.fnClauses === 'clauses' && 'version', cfg.ffi === 'extern' && 'extern', hasMacros(cfg) && 'macro', cfg.metaprogramming === 'comptime' && 'comptime', { defer: 'defer', block: 'using' }[cfg.cleanup], 'map', canUpdate(cfg) && cfg.update !== 'none' && 'update', style !== 'order' && 'construct', ruleNames(words).join(' | '), actors && (servers ? 'server' : 'actor'), hasProtocols(cfg) && 'protocol', hasSupervisors(cfg) && 'supervisor', hasRegistries(cfg) && 'registry', 'binding', cfg.mutability !== 'pure_immutable' && 'assignment', 'if', cfg.guards !== 'none' && cfg.guards, cfg.matching !== 'if_only' && cfg.matching, loops && 'loop | leave', cfg.comprehension !== 'none' && 'collect',
+    ['special', alt(cfg.moduleUnit === 'declared' && 'module', 'import', cfg.testing === 'blocks' && 'test', 'function', cfg.fnClauses === 'clauses' && 'version', cfg.ffi !== 'none' && 'extern', hasMacros(cfg) && 'macro', cfg.metaprogramming === 'comptime' && 'comptime', { defer: 'defer', block: 'using' }[cfg.cleanup], 'map', canUpdate(cfg) && cfg.update !== 'none' && 'update', style !== 'order' && 'construct', ruleNames(words).join(' | '), actors && (servers ? 'server' : 'actor'), hasProtocols(cfg) && 'protocol', hasSupervisors(cfg) && 'supervisor', hasRegistries(cfg) && 'registry', 'binding', cfg.mutability !== 'pure_immutable' && 'assignment', 'if', cfg.guards !== 'none' && cfg.guards, cfg.matching !== 'if_only' && cfg.matching, loops && 'loop | leave', cfg.comprehension !== 'none' && 'collect',
       cfg.errors === 'exceptions' && 'try | throw', cfg.errors === 'result' && 'propagate', 'lambda', 'do', 'return', cfg.pipeOp === 'enabled' && 'pipeline', isAsync && 'await', (csp || actors) && 'spawn | message', servers && setsNextState(cfg) && 'next', servers && (repliesAnytime(cfg) || endsWithState(cfg)) && 'reply', canMonitor(cfg) && 'watch', actors && 'stop | receive')],
     ...(cfg.moduleUnit === 'declared' ? [['module', '"(" , "module" , identifier , ")"']] : []),
     ['import', `"(" , "import" , ${{ qualified: 'source', named: '"[" , { identifier } , "]" , "from" , source', open: '"*" , "from" , source' }[cfg.importStyle]} , ")"`],
@@ -398,7 +403,7 @@ function sexprGrammar(cfg) {
     ...(vis ? [['visibility', vis]] : []),
     ['function', `"(" , ${pre}${isAsync ? '[ "async" ] , ' : ''}${q(cfg.fnKeyword)} , ${generic('identifier')} , params${ret} , { form } , ")"${cfg.fnClauses === 'clauses' ? '   (* without a form: the types of the versions below *)' : ''}`],
     ...(cfg.fnClauses === 'clauses' ? [['version', `"(" , ${pre}${isAsync ? '[ "async" ] , ' : ''}${q(cfg.fnKeyword)} , identifier , patterns${condition} , form , { form } , ")"`], ['patterns', '"[" , { pattern } , "]"']] : []),
-    ...(cfg.ffi === 'extern' ? [['extern', `"(" , "extern" , identifier , params${ret} , ")"`]] : []),
+    ...(hasExtern(cfg) ? [['extern', `"(" , "extern" , identifier , params${ret} , ")"`]] : []),
     ...(hasMacros(cfg) ? [['macro', '"(" , "defmacro" , identifier , "[" , { identifier } , "]" , { form } , ")"']] : []),
     ...(cfg.metaprogramming === 'comptime' ? [['comptime', '"(" , "comptime" , form , ")"']] : []),
     ...(generics ? [['type_param', cfg.bounds === 'named' ? 'type_name | "(" , type_name , type_name , { type_name } , ")"' : 'type_name']] : []),
