@@ -200,7 +200,7 @@ class Interpreter {
       error = this.uncaught(error);
       this.print(`[${WORK} crashed: ${error.message}. Stopped]`);
     }
-    if (task.future) { this.retire(task, ''); Object.assign(task.future, { done: true, value, error }); return; }
+    if (task.future) { this.retire(task, ''); Object.assign(task.future, { done: true, value, error }); this.announce(task); return; }
     const failure = error && this.uncaught(error);
     this.retire(task, failure ? failure.message : task.lastWord ?? 'normal');
     if (failure && (!task.ref || error instanceof LimitError || this.cfg.onCrash === 'escalate')) throw failure;
