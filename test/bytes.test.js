@@ -18,6 +18,14 @@ test('they become texts, and come back', () => {
   prints(cfg(), 'io.print(files.read_bytes("nothing"))', 'Err("there is no file nothing")');
 });
 
+test('in JSON they are a text in base64', () => {
+  const p = 'struct P {\n  data: Bytes\n  small: Option<Bytes>\n}\nfn read(s: String) -> Result<P, String> { json.read(s) }\n';
+  const c = cfg({ decoding: 'types', interpolation: 'none' });
+  prints(c, `${p}io.print(json.write(P(data: b"\\x00\\xffa", small: None)))`, '{"data":"AP9h","small":null}');
+  prints(c, `${p}io.print(read("{\\"data\\": \\"AP9h\\", \\"small\\": \\"\\"}") == Ok(P(data: b"\\x00\\xffa", small: Some(b""))))`, 'true');
+  prints(c, `${p}io.print(read("{\\"data\\": \\"?\\"}"), read("{\\"data\\": 1}"))`, 'Err("data: expected bytes in base64, got \\"?\\"") Err("data: expected bytes in base64, got 1")');
+});
+
 test('they can stand in patterns', () => {
   const kind = 'fn kind(data: Bytes) -> String\nfn kind(b"PING") { "ping" }\nfn kind(b"\\xff") { "odd" }\nfn kind(_) { "else" }\n';
   prints(cfg(), `${kind}io.print(kind(b"PING"), kind(b"\\xff"), kind(b""))`, 'ping odd else');

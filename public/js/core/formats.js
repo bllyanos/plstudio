@@ -45,7 +45,16 @@ export const isSingle = (decl) => decl.kind !== 'adt' || (decl.variants.length =
 const standsAlone = (rt, decl) => isSingle(decl) && !rt.within.has(decl.name);
 
 const HELD = { Option: 1, List: 1, Set: 1, Map: 2 };
-const PLAIN = new Set(['Unit', 'Int', 'Float', 'Decimal', 'String', 'Char', 'Bool']);
+const PLAIN = new Set(['Unit', 'Int', 'Float', 'Decimal', 'String', 'Char', 'Bool', 'Bytes']);
+
+/** Bytes as a text in base64, which is how they stand in data. */
+export const toBase64 = (bytes) => btoa(bytes.data.map((c) => String.fromCharCode(c)).join(''));
+export function fromBase64(text) {
+  try {
+    const out = new Bytes([...atob(text)].map((c) => c.charCodeAt(0)));
+    return toBase64(out) === text ? out : null;
+  } catch { return null; }
+}
 const put = (t, vars) => (!t ? t : vars.has(t.name) ? vars.get(t.name) : { ...t, args: (t.args ?? []).map((a) => put(a, vars)) });
 const varsOf = (decl, t) => new Map((decl.typeParams ?? []).map((p, i) => [p.name, t.args?.[i]]));
 
@@ -132,6 +141,7 @@ function* fit(rt, d, t, path, loc) {
     case 'Unit': return d === null ? undefined : wanted('null');
     case 'String': return typeof d === 'string' ? d : wanted('a text');
     case 'Char': return typeof d === 'string' && [...d].length === 1 ? new Char(d) : wanted('a text with one character');
+    case 'Bytes': return (typeof d === 'string' ? fromBase64(d) : null) ?? wanted('bytes in base64');
     case 'Bool': return typeof d === 'boolean' ? d : wanted('true or false');
     case 'Int': {
       if (!isWhole) return wanted('a whole number');
@@ -225,7 +235,7 @@ export function writeJson(rt, value, loc) {
     if (v instanceof Sized) return String(v.v);
     if (v instanceof Decimal) return format(v);
     if (v instanceof Char) return text(v.v);
-    if (v instanceof Bytes) return no('bytes');
+    if (v instanceof Bytes) return text(toBase64(v));
     if (v === INFINITY) return no('infinity');
     if (Array.isArray(v)) return `[${v.map(write).join(',')}]`;
     switch (v.k) {

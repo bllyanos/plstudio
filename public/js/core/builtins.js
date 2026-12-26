@@ -4,7 +4,7 @@ import { PLError } from './errors.js';
 import { canonicalName } from './naming.js';
 import { applies, opensActors, readsTypes, saysVoid } from './schema.js';
 import { Bytes, Char, Decimal, Float, INFINITY, characters, deepCopy, dict, equal, errorValue, float, format, inspect, isInt, isNumeric, isWhole, keyOf, nothingWrong, parseDecimal, plainNumber, setOf, struct, toDecimal, tuple, typeName, variant } from './values.js';
-import { writeJson } from './formats.js';
+import { fromBase64, toBase64, writeJson } from './formats.js';
 
 /**
  * The standard library every generated language shares. Keys are canonical names
@@ -234,12 +234,10 @@ export const BUILTINS = {
     return new Bytes(data);
   }),
   bytestolist: ofBytes('bytesToList', 'Bytes as numbers', [BYTES], (cfg) => List(byteType(cfg)), (rt, b) => rt.octets(b.data)),
-  tobase64: ofBytes('toBase64', 'Bytes as letters and digits, four for three bytes', [BYTES], STRING, (rt, b) => btoa(String.fromCharCode(...b.data))),
+  tobase64: ofBytes('toBase64', 'Bytes as letters and digits, four for three bytes', [BYTES], STRING, (rt, b) => toBase64(b)),
   frombase64: ofBytes('fromBase64', 'The bytes in such a text', [STRING], Fallible(BYTES), (rt, s, _, __, loc) => {
-    let data = null;
-    try { data = [...atob(s)].map((c) => c.charCodeAt(0)); } catch { /* no Base64 */ }
-    const fits = data && btoa(String.fromCharCode(...data)) === s;
-    return rt.outcome(fits ? null : 'this is no Base64', fits && new Bytes(data), loc);
+    const data = fromBase64(s);
+    return rt.outcome(data ? null : 'this is no Base64', data, loc);
   }),
   tohex: ofBytes('toHex', 'Bytes as two digits each, from 0 to f', [BYTES], STRING, (rt, b) => b.data.map((n) => n.toString(16).padStart(2, '0')).join('')),
   fromhex: ofBytes('fromHex', 'The bytes of such digits', [STRING], Fallible(BYTES), (rt, s, _, __, loc) => {
