@@ -49,11 +49,11 @@ test('what does not fit is an error that says where', () => {
   says('{"id": 7, "userName": "x", "role": {"since": 1}}', 'role: `type` is missing, which says the shape of Role');
   says('[]', 'expected User, got a list');
   says('{', 'line 1, column 2: expected a key in double quotes, but the text ends here');
-  says('[1,]', 'line 1, column 4: expected a value, found "]"', 'List<Int>');
-  says('[1] 2', 'line 1, column 5: expected nothing more, found "2"', 'List<Int>');
+  says('[1,]', 'line 1, column 4: there is a comma too many before this', 'List<Int>');
+  says('[1] 2', 'line 1, column 5: nothing more can stand here', 'List<Int>');
   says('1.5', 'expected a whole number, got 1.5', 'Int');
   says('9223372036854775808', '9223372036854775808 does not fit in an Int, which has 64 bits', 'Int');
-  says(`${'['.repeat(200)}`, 'line 1, column 102: expected no more than 100 levels, found "["', 'List<Int>');
+  says(`${'['.repeat(200)}`, 'line 1, column 129: this goes deeper than 128 levels', 'List<Int>');
 });
 
 test('the options change what fits', () => {
