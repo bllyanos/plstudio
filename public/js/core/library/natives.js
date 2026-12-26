@@ -12,6 +12,7 @@ import { OPENAPI } from './openapi.js';
 import { regexNatives } from './regex.js';
 import { storeNatives } from './store.js';
 import { TEXTS } from './texts.js';
+import { TOPICS } from './topics.js';
 import { timeNatives } from './zones.js';
 
 /**
@@ -48,6 +49,7 @@ export const NATIVES = {
   ...metrics,
   ...CRYPTO,
   ...CLUSTER,
+  ...TOPICS,
   ...FILES,
   ...TCP,
   ...HTTP,

@@ -165,21 +165,21 @@ class Checker {
     return this.errors.sort((a, b) => (a.line ?? 0) - (b.line ?? 0) || (a.col ?? 0) - (b.col ?? 0));
   }
 
+  /** The part of a type that only means something where it is. */
+  staysHere(t, seen = new Set()) {
+    if (!t || t.name === 'Address') return null;
+    if (['Function', 'Caller', 'Table', 'View', 'Task'].includes(t.name)) return t;
+    const inside = (t.args ?? []).map((a) => this.staysHere(a, seen)).find(Boolean);
+    if (inside || seen.has(t.name)) return inside;
+    seen.add(t.name);
+    const own = this.types.get(t.name);
+    return [...(own?.fields ?? []), ...(own?.variants ?? []).flatMap((v) => v.fields)].map((f) => this.staysHere(f.ann, seen)).find(Boolean) ?? null;
+  }
+
   /** Actors that all nodes know only take and give what means something elsewhere. */
   leavesNode({ name, ann, loc }) {
-    const seen = new Set();
-    const stays = (t) => {
-      if (!t || t.name === 'Address') return null;
-      if (['Function', 'Caller', 'Table', 'View', 'Task'].includes(t.name)) return t;
-      const inside = (t.args ?? []).map(stays).find(Boolean);
-      if (inside || seen.has(t.name)) return inside;
-      seen.add(t.name);
-      const own = this.types.get(t.name);
-      return [...(own?.fields ?? []), ...(own?.variants ?? []).flatMap((v) => v.fields)].map((f) => stays(f.ann)).find(Boolean) ?? null;
-    };
     for (const m of this.protocols.get(ann?.name) ?? []) {
-      seen.clear();
-      const found = [...m.params.map((p) => p.ann), m.ret].map(stays).find(Boolean);
+      const found = [...m.params.map((p) => p.ann), m.ret].map((t) => this.staysHere(t)).find(Boolean);
       if (found) return this.report(`${ann.name} is in \`${name}\`, which is \`across nodes\`, and ${this.say(found)} cannot leave its node`, m.loc ?? loc);
     }
   }
@@ -280,6 +280,8 @@ class Checker {
     if (takes === undefined && !this.actors.has(t.name) && !this.traits.has(t.name)) { this.report(`there is no type called \`${t.name}\``, loc ?? t.loc); return; }
     if (t.args?.length && Number.isInteger(takes) && takes !== t.args.length) this.report(`\`${t.name}\` takes ${takes || 'no'} type${takes === 1 ? '' : 's'}, not ${t.args.length}`, loc);
     (t.args ?? []).forEach((a) => this.typeName(a, vars, loc));
+    const stays = t.name === 'Topic' && own?.inLibrary && this.staysHere(t.args?.[0]);
+    if (stays) this.report(`${this.say(stays)} cannot be in a topic, as it only means something where it is`, loc);
   }
 
   /** Names given with `spawn ... as` are visible everywhere, so they are gathered up front. */

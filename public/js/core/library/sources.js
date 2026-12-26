@@ -6247,6 +6247,113 @@ pub fn weekday(moment: Int, zone: Zone) Int, do: weekday(moment + offset(moment,
 pub fn to_iso(moment: Int, zone: Zone) String, do: iso_in_zone(moment, zone)
 `,
 
+  topics: `# News for whoever wants to hear them. Who tells something does not know who listens, and nobody has
+# to keep a list: a page shows an order as soon as it changes, a cache forgets what is out of date.
+#
+# \`\`\`swarm
+# ORDERS: Topic[Order] = topics.topic("orders")
+#
+# #| struct Order do
+# #|   id: Int
+# #|   is_paid: Bool = false
+# #| end
+# server Page do
+#   on Start, do: follow(self)
+#   on Changed(order: Order), do: io.print("order #{order.id} is paid: #{order.is_paid}")
+# end
+#
+# fn follow(page: Address[Page]) do
+#   topics.watch(ORDERS, order -> page |> cast Changed(order))
+# end
+#
+# fn pay(order: Order) do
+#   topics.publish(ORDERS, order with (is_paid: true))
+# end
+# \`\`\`
+#
+# News are only for those who listen at that moment, and nobody keeps them. What must not get lost is
+# a matter for \`jobs\`, and what somebody wants to know later belongs in a database.
+
+import results
+
+## What news are about, each of them a \`T\`. Everybody who uses the same name means the same topic, so a
+## constant is a good place for it.
+pub struct Topic[T] do
+  name: String
+  is_across: Bool
+end
+
+extern fn opener() Address
+# Nothing comes at first, but the runtime needs to know its type.
+extern fn begin[T](topic: Topic[T]) Result[Option[T], String]
+extern fn take[T](topic: Topic[T]) Option[T]
+extern fn send[T](value: T, topic: Topic[T])
+
+## The topic with this name in this program. Its values can be of any type, but for what only means
+## something where it is, like functions and tables.
+pub fn topic[T](name: String) Topic[T], do: Topic(name:, is_across: false)
+
+## The same for all nodes of a cluster: whoever listens on another node hears it too. Without a cluster
+## it is like \`topic\`.
+pub fn across_nodes[T](name: String) Topic[T], do: Topic(name:, is_across: true)
+
+## Tells everybody who listens, also an actor that listens to itself. It waits for nobody, and does next
+## to nothing if nobody listens.
+pub fn publish[T](topic: Topic[T], value: T), do: send(value, topic)
+
+## Listens from now on, until the actor that called this ends, or somebody sends \`Close\` to what this
+## gives. \`tell\` mostly sends a message, which has the type that the actor likes:
+## \`topics.watch(ORDERS, order -> page |> cast Changed(order))\`.
+##
+## - What one actor publishes comes in that order.
+## - \`tell\` runs in an actor of its own. If it is too slow, up to 1,000 values or 16 MB wait for it. After
+##   that it loses the oldest ones, and nobody else notices. The log says so.
+## - Values from another node can get lost with the connection to it.
+pub fn watch[T](topic: Topic[T], tell: fn(T)) Address[Watch] do
+  watch = spawn Watch(opener(), () -> results.map(begin(topic), _ -> true), () -> tell_some(topic, tell, AT_ONCE))
+  match call Begin on watch do
+    Ok(_) -> watch
+    Err(why) -> panic(why)
+  end
+end
+
+# So many are told before it looks whether it should end.
+AT_ONCE = 100
+
+# Gives whether there may be more.
+fn tell_some[T](topic: Topic[T], tell: fn(T), left: Int) Bool do
+  if left == 0 do
+    return true
+  end
+  match take(topic) do
+    Some(value) -> do
+      tell(value)
+      tell_some(topic, tell, left - 1)
+    end
+    None -> false
+  end
+end
+
+## What \`watch\` gives.
+pub server Watch(owner: Address, begin: fn() Result[Bool, String], work: fn() Bool) do
+  on Start, do: monitor owner
+
+  on Begin Result[Bool, String], do: begin()
+
+  # The runtime sends this when there is something new.
+  on Ready() do
+    if work() do
+      cast Ready() on self
+    end
+  end
+
+  ## Listens no more.
+  on Close(), do: stop
+
+  on Down(_, _), do: stop
+end
+`,
+
   traces: `# Follows one request through all actors that have a part in it, and into other servers.
 #
 # \`\`\`swarm
