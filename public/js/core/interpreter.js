@@ -11,6 +11,7 @@ import { versionsOf } from './patterns.js';
 import { hiddenField } from './shapes.js';
 import { readJson } from './formats.js';
 import { nativeFor } from './library/index.js';
+import { layoutOf, pageOf } from './html.js';
 import { fieldAlone } from './library/data.js';
 
 const MAX_STEPS = 3_000_000;
@@ -618,6 +619,22 @@ class Interpreter {
   }
 
   // ---- the library that is written in the language
+  /** A page is put together from its parts. What stands in it is text, unless it is a piece of a page itself. */
+  *html({ parts, loc }, env) {
+    const own = this.ofLibrary('html', 'Html'), layout = layoutOf(parts), values = [];
+    const isHtml = (v) => v?.k === 'struct' && v.type === own.name;
+    const inner = (v) => [...v.fields.values()][0];
+    for (const [i, part] of parts.entries()) {
+      const { text, at, isIn } = layout.places[i];
+      const v = text === undefined ? yield* this.ev(part, env) : null;
+      const some = v?.k === 'variant' && v.name === 'Some' ? v.args[0] : null, isNone = v?.k === 'variant' && v.name === 'None';
+      if (at === 'text' && (isHtml(v) || isHtml(some) || isNone || Array.isArray(v))) values.push({ html: [some ?? v].flat().map((x) => (isHtml(x) ? inner(x) : '')).join('') });
+      else if (isIn && (some !== null || isNone)) values.push({ is: !isNone, text: isNone ? null : format(some, this.nil) });
+      else values.push(isIn && typeof v === 'boolean' ? { is: v } : { text: format(v, this.nil) });
+    }
+    return this.construct(own, [{ value: pageOf(layout, values) }], loc);
+  }
+
   /** Something of the library, by the name it has there. A program can have the same name for something else. */
   ofLibrary(module, name, what) {
     const own = `${module}.${name}`;
@@ -933,6 +950,7 @@ class Interpreter {
       case 'Num': return node.isWide ? node.value : this.fit(node.value, loc);
       case 'Str': case 'Bool': case 'Char': case 'Bytes': return node.value;
       case 'Default': return yield* this.ev(node.value, this.globals);
+      case 'Html': return yield* this.html(node, env);
       case 'Template': { let text = ''; for (const p of node.parts) text += format(yield* this.ev(p, env), this.nil); return text; }
       case 'Map': {
         const entries = [];

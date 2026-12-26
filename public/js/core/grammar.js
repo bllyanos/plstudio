@@ -1,4 +1,4 @@
-import { applies, checksMessages, hasNotes, hasProtocols, hasTraits, hasTypes, hasPatterns, joinsInPatterns, packsBytes, delegates, repliesLater, genericMessages, saysMessages, loopsOverParts, takesTuples, wholeSign, hasCLibraries, hasExtern } from './schema.js';
+import { applies, checksMessages, hasNotes, hasProtocols, hasTraits, hasTypes, hasPatterns, joinsInPatterns, packsBytes, delegates, repliesLater, genericMessages, saysMessages, loopsOverParts, takesTuples, writesHtml, wholeSign, hasCLibraries, hasExtern } from './schema.js';
 import {
   endsWithState, repliesAnytime,
   armSeparator, canLink, canMonitor, canUpdate, commentPrefix, docBlock, docPrefix, elseIfWord, errorWords, hasDownHandler, hasMacros, hasRegistries, hasSupervisors, isServerLanguage, joinAddress,
@@ -80,6 +80,7 @@ function lexical(cfg) {
     ...(cfg.rawText === 'prefix' ? [['raw_string', `'r"' , { any , except '"' } , '"' | 'r"""' , { any | newline } , '"""'   (* a backslash stands for itself *)`]] : []),
     ...(mark ? [['hole', `${q(mark)} , ${lisp ? 'form' : 'expression'} , "}"`]] : []),
     ...(hasChars(cfg) ? [['char', `"'" , character , "'"   (* one character *)`]] : []),
+    ...(writesHtml(cfg) ? [['html', '"html" , string   (* without a space between them. A value in it is only text *)']] : []),
     ...(cfg.bytesType === 'own' ? [['bytes', `'b"' , { character | "\\x" , hex , hex } , '"'`]] : []),
     ['character', `any , except quotes and "\\" | "\\" , ( "n" | "t" | "r" | "0" | "u{" , hex , { hex } , "}" | ${cfg.rawText === 'prefix' ? 'any , except letter and digit' : 'any'} )`],
     ['boolean', '"true" | "false"'],
@@ -123,7 +124,7 @@ function genericRules(cfg) {
   return [['type_params', `${open} , type_param , { "," , type_param } , ${close}`], ['type_param', one]];
 }
 
-const literals = (cfg) => ['number', 'string', cfg.rawText === 'prefix' && 'raw_string', hasChars(cfg) && 'char', cfg.bytesType === 'own' && 'bytes', 'boolean', q(nullLiteral(cfg))].filter(Boolean).join(' | ');
+const literals = (cfg) => ['number', 'string', cfg.rawText === 'prefix' && 'raw_string', hasChars(cfg) && 'char', cfg.bytesType === 'own' && 'bytes', writesHtml(cfg) && 'html', 'boolean', q(nullLiteral(cfg))].filter(Boolean).join(' | ');
 
 /** The words for declaring types, the names of their rules, and what may stand before them. */
 function typeWords(cfg) {

@@ -86,6 +86,7 @@ public/js/core/  The language engine. No DOM, runs in Node and the browser
   lexer.js, parser*.js, checker.js, interpreter.js
   c.js             Blocks for C libraries, and the few functions of C that the simulator has
   builtins.js      The standard library, with the signatures that the checker and the spec use
+  html.js          Pages: where a value may stand in them, and what makes it only text
   library/         The library for services: sources.js is its copy, natives.js what the simulator does for it
   macros.js        Expands macros before anything is checked
   names.js         Finds values that nobody uses

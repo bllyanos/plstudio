@@ -1,5 +1,5 @@
 import { leadsTo } from './nodes.js';
-import { LOOP_ITEM, hasServices, hasFieldValues, repliesLater, runsStart, givesTasks, sharesTables, applies, checksMessages, hasNotes, hasTraits, hasTypes, readsTypes, saysVoid } from './schema.js';
+import { LOOP_ITEM, hasServices, hasFieldValues, writesHtml, repliesLater, runsStart, givesTasks, sharesTables, applies, checksMessages, hasNotes, hasTraits, hasTypes, readsTypes, saysVoid } from './schema.js';
 import { canonicalName, convertName } from './naming.js';
 import { PLError, foreignWordHint } from './errors.js';
 import { asFunction, builtin, byteType, characterType, onlyFunctions } from './builtins.js';
@@ -10,6 +10,7 @@ import { assetProblem, notWrittenOut } from './library/assets.js';
 import { Float, sizeLimits } from './values.js';
 import { repliesAnytime, callsRegistries, concatOp, concatSign, constructStyle, hasChars, hasDownHandler, joinAddress, marksFields, setsNextState, sizedTypes, splitAddress } from './lexer.js';
 import { hiddenField } from './shapes.js';
+import { layoutOf, whyNotHere } from './html.js';
 import { failingStep, holdsType, typeToString } from './ast.js';
 import { LEADS, printPattern, printType } from './printer.js';
 import { LIBRARY_NOTES, fieldKey, isSingle, isWrittenOut, shapeKey, shapesIn, unreadable } from './formats.js';
@@ -603,7 +604,7 @@ class Checker {
   expect(want, got, loc, what) {
     if (this.compatible(want, got)) return;
     if (got.name === 'Null') this.report(`${what} is ${this.say(want)} and can never be null`, loc);
-    else this.report(`${what} expects ${this.say(want)}, got ${this.say(got)}${want.name === 'Address' && got.name === 'String' ? `. ${this.visibly()}` : ''}${this.whyNot(want, got)}`, loc);
+    else this.report(`${what} expects ${this.say(want)}, got ${this.say(got)}${want.name === 'Address' && got.name === 'String' ? `. ${this.visibly()}` : ''}${this.whyNot(want, got)}${/^(html\.)?Html$/.test(want.name) && got.name === 'String' && writesHtml(this.cfg) ? '. Write a page as `html"..."`' : ''}`, loc);
   }
 
   /** What is missing where an address does not keep a protocol. */
@@ -849,6 +850,7 @@ class Checker {
         if (typeof node.value === 'bigint' && this.cfg.intOverflow === 'checked' && BigInt.asIntN(64, node.value) !== node.value) this.report(`${node.value} does not fit in an Int, which has 64 bits`, loc);
         return node.value instanceof Float ? FLOAT : LITERAL;
       case 'Template': { const types = node.parts.map((p) => this.infer(p, scope)); return this.addressOf(node, () => types.at(this.leadsFromLeft ? 0 : -1)) ?? STRING; }
+      case 'Html': return this.html(node, scope);
       case 'Map': {
         const types = [0, 1].map((side) => this.together(node.entries.map((e) => this.infer(side ? e.value : e.key, scope)), side ? 'a map' : 'the keys of a map', loc));
         return T('Map', ...types);
@@ -1941,6 +1943,21 @@ class Checker {
     if (object.name === 'Response') return { status: INT, url: STRING, body: this.cfg.bytesType === 'own' ? BYTES : STRING }[node.name] ?? this.report(`Response has no field \`${node.name}\``, node.loc);
     if (object.name === 'Error') return node.name === 'message' ? null : this.report(`Error has no field \`${node.name}\``, node.loc);
     return this.report(`${this.say(bare(object))} has no field \`${node.name}\``, node.loc);
+  }
+
+  /** A page, in which no value may become anything but text. */
+  html(node, scope) {
+    const own = this.types.has('html.Html') ? 'html.Html' : 'Html';
+    const { places, open } = layoutOf(node.parts);
+    const is = { isHtml: (t) => t?.name === own, isNumber: (t) => this.isNumber(t), isNew: (t) => Boolean(this.types.get(t.name)?.distinct) };
+    node.parts.forEach((part, i) => {
+      if (places[i].text !== undefined) return;
+      const type = this.infer(part, scope);
+      const why = type && whyNotHere(places[i], type, (t) => this.say(t), is);
+      if (why) this.report(why, part.loc ?? node.loc);
+    });
+    if (open) this.report(`this HTML ${open}. Whatever stands behind it in the page would get into it`, node.loc);
+    return T(own);
   }
 
   /** `User.age`: the field itself. What is compared with it is the value, so an Option around its type is taken off. */

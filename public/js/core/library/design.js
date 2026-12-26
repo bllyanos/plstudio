@@ -168,5 +168,6 @@ export const LIBRARY_DESIGN = Object.freeze({
   laterReplies: 'from',
   startHandler: 'on',
   lambdaParts: 'tuple',
-  fieldValues: 'typed'
+  fieldValues: 'typed',
+  htmlText: 'prefix'
 });

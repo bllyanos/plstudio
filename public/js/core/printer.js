@@ -37,9 +37,9 @@ export function printText(value, cfg) {
   const mark = templateMark(cfg);
   // Text with quotes in it is easier to read between three of them.
   if (/^[^"\\\n][^\\\n]*"[^\\\n]*"[^\\\n]*[^"\\\n]$/.test(value) && !value.includes('"""') && !(mark && value.includes(mark))) return `"""${value}"""`;
-  const quoted = JSON.stringify(value);
-  return mark ? quoted.replaceAll(mark, `\\${mark}`) : quoted;
+  return printQuoted(value, mark);
 }
+const printQuoted = (value, mark) => { const quoted = JSON.stringify(value); return mark ? quoted.replaceAll(mark, `\\${mark}`) : quoted; };
 
 /** What a pattern compares with, in source form. */
 export const printLiteral = (value) => (typeof value === 'string' ? JSON.stringify(value) : value?.k === 'char' ? printChar(value.v) : value?.k === 'bytes' ? printBytes(value.data) : printNumber(value));
@@ -47,7 +47,7 @@ export const printLiteral = (value) => (typeof value === 'string' ? JSON.stringi
 /** Text with values in it, or null where the language joins them piece by piece. */
 export function printTemplate(parts, cfg, expr) {
   const mark = templateMark(cfg);
-  return mark && `"${parts.map((p) => (p.type === 'Str' ? printText(p.value, cfg).slice(1, -1) : `${mark}${expr(p)}}`)).join('')}"`;
+  return mark && `"${parts.map((p) => (p.type === 'Str' && !p.inserted ? printQuoted(p.value, mark).slice(1, -1) : `${mark}${expr(p)}}`)).join('')}"`;
 }
 
 /** What follows the word `import` or `from`: a bare path where the language allows it, or a string. */
@@ -494,6 +494,7 @@ export class Printer {
       case 'Char': return printChar(node.value.v);
       case 'Bytes': return printBytes(node.value.data);
       case 'Template': return printTemplate(node.parts, this.cfg, (n) => this.expr(n)) ?? this.expr(joined(node.parts, this.cfg), min);
+      case 'Html': return `html${this.expr({ type: 'Template', parts: node.parts })}`;
       case 'Map': {
         const pairs = node.entries.map((e) => [this.expr(e.key), this.expr(e.value)]);
         if (this.cfg.maps === 'call') return `${this.known({ name: 'dict' })}(${pairs.length ? `[${pairs.map(([k, v]) => `(${k}, ${v})`).join(', ')}]` : ''})`;

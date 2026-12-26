@@ -3,7 +3,7 @@ import { helpers } from './programs.js';
 import { printProgram } from './printer.js';
 import { convertName } from './naming.js';
 import { applies, hasCLibraries, repliesLater, fieldOf, hasPatterns, LOOP_ITEM } from './schema.js';
-import { endsWithState, hasSupervisors, marksFields, newWord, nullLiteral, repliesAnytime, setsNextState } from './lexer.js';
+import { endsWithState, hasSupervisors, marksFields, newWord, nullLiteral, repliesAnytime, setsNextState, templateMark } from './lexer.js';
 import { Bytes, Char, float } from './values.js';
 import { localRef } from './project.js';
 import { EDITION, LANGUAGE_VERSION, PROJECT, commands, formatFile, lockFile, packageRef, solve } from './packages.js';
@@ -77,6 +77,7 @@ const SPECIMENS = {
   charType: (c) => [letb('initial', c.charType === 'char' ? N('Char', { value: new Char('A') }) : str('A'))],
   textAccess: (c) => [letb('initial', N('Index', { object: c.textAccess === 'direct' ? id('name') : call('chars', id('name')), index: num(0) }))],
   rawText: (c) => plain(c.rawText === 'prefix' ? 'path = r"C:\\new"' : 'path = "C:\\\\new"'),
+  htmlText: (c) => { const m = templateMark(c), name = m ? `${m}name}` : 'Ada'; return plain(c.htmlText === 'prefix' ? `page = html"<p>${name}</p>"` : `page = "<p>${m ? `${m}escape(name)}` : name}</p>"`); },
   stdlibNames: () => [print(str('Hello'))],
   libraryCalls: () => [letb('count', method(id('scores'), 'length'))],
   bytesType: (c) => [letb('start', c.bytesType === 'own' ? N('Bytes', { value: new Bytes([80, 78, 71]) }) : list(num(80), num(78), num(71)))],

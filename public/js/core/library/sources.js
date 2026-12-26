@@ -733,6 +733,45 @@ fn begin(number: Int, owner: Address) Int do
 end
 `,
 
+  html: `# Pages for a browser. What stands in \`html"..."\` is of the type \`Html\`, and every value in it is only
+# text there, whatever somebody typed:
+#
+# \`\`\`swarm
+# name = "<script>alert(1)</script>"
+# html"<p>Hello #{name}</p>".value      # => "<p>Hello &lt;script&gt;alert(1)&lt;/script&gt;</p>"
+# \`\`\`
+#
+# Another \`Html\` goes in as it is, and so does a list of them:
+#
+# \`\`\`swarm
+# rows = ["tea", "cake"] |> lists.map(name -> html"<li>#{name}</li>")
+# html"<ul>#{rows}</ul>".value          # => "<ul><li>tea</li><li>cake</li></ul>"
+# \`\`\`
+#
+# In the quotes of an attribute, a Bool or an Option says whether there is one: \`checked="#{is_done}"\`. Where a
+# text could become something else, like in a \`<script>\`, a value does not compile.
+
+import json
+import strings
+
+## A piece of a page. \`html.Html(text)\` makes one of any text, as it is. Whoever writes that says that
+## nothing in it comes from somebody else, for example for a file of the program:
+## \`html.Html(assets.text("templates/page.html"))\`.
+pub newtype Html = String
+
+## A value for the scripts of a page, as JSON in an element with this \`id\`. A script reads it with
+## \`JSON.parse(document.getElementById("cart").textContent)\`.
+##
+## \`\`\`swarm
+## html.data("cart", ["</script>"]).value  # => "<script type=\\"application/json\\" id=\\"cart\\">[\\"\\\\u003c/script>\\"]</script>"
+## \`\`\`
+pub fn data[A](id: String, value: A) Html do
+  # In JSON a \`<\` only stands in texts. Without one, nothing can end the element.
+  text = Html(json.write(value) |> strings.replace("<", "\\\\u003c"))
+  Html("<script type=\\"application/json\\" id=\\"#{html"#{id}".value}\\">#{text.value}</script>")
+end
+`,
+
   http: `# Web pages: a server that answers requests, and requests to other servers.
 # \`http.serve(8080, route)\` is all that a small server needs.
 

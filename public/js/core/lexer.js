@@ -1,4 +1,4 @@
-import { applies, packsBytes, checksMessages, delegates, givesTasks, sharesTables, hasNotes, hasPatterns, hasProtocols, hasServices, hasTraits, saysMessages, wholeSign } from './schema.js';
+import { applies, packsBytes, checksMessages, delegates, givesTasks, sharesTables, hasNotes, hasPatterns, hasProtocols, hasServices, hasTraits, saysMessages, wholeSign, writesHtml } from './schema.js';
 import { canonicalName } from './naming.js';
 import { Float } from './values.js';
 
@@ -331,7 +331,7 @@ export function tokenize(code, cfg) {
   const kebab = cfg.naming === 'kebab' || lisp;
   const types = builtinTypes(cfg);
   const operators = cfg.concat === 'plus' ? MULTI_OPS : [concatSign(cfg), ...MULTI_OPS];
-  const mark = templateMark(cfg);
+  const mark = templateMark(cfg), pages = writesHtml(cfg);
   const declared = new Set(canMonitor(cfg) ? ['Down'] : []);
   const isSoftKeyword = softKeywords(cfg);
   let i = 0, line = 1, lineStart = 0, lastWord = '';
@@ -387,6 +387,14 @@ export function tokenize(code, cfg) {
     if (cfg.rawText === 'prefix' && isRaw(code, i)) {
       const { end, closed } = rawEnd(code, i);
       push('string', end, closed ? undefined : 'unterminated string');
+      continue;
+    }
+
+    if (pages && code.startsWith('html"', i) && code[i - 1] !== '.') {
+      const { end, closed } = stringEnd(code, i + 4, mark);
+      const wrong = closed ? wrongEscape(code, i + 4, end, mark) : null;
+      push('html', end, !closed ? 'unterminated HTML' : wrong ? `there is no escape \`${wrong}\`. A backslash is \`\\\\\`` : undefined);
+      tokens.at(-1).holes = holesIn(tokens.at(-1).value, mark);
       continue;
     }
 
@@ -454,7 +462,7 @@ const unescape = (raw) => raw.replace(/\\(?:u\{([\da-fA-F]{1,6})\}|([\s\S]))/g, 
 
 /** What stands between the quotes. Text over several lines starts below its quotes and loses the indentation they share. */
 function contents({ value: written }) {
-  const value = written.replace(/^r/, '');
+  const value = written.replace(/^(?:r|html)(?=")/, '');
   if (!value.startsWith('"""')) return value.slice(1, -1);
   const lines = value.slice(3, -3).split('\n');
   if (lines.length === 1) return lines[0];
@@ -480,10 +488,21 @@ export function bytesValue({ value }) {
 /** The one character in `'a'`. Everything else in single quotes is a mistake where characters have a type. */
 export const isChar = (tok, cfg) => hasChars(cfg) && tok.value[0] === "'";
 
+/** Where the values stand in a page, as places in its token. */
+export function holesIn(value, mark) {
+  const holes = [];
+  for (let i = 0; mark && i < value.length;) {
+    if (value[i] === '\\') i += 2;
+    else if (value.startsWith(mark, i)) { const end = holeEnd(value, i + mark.length, mark); holes.push([i, end]); i = end; } else i++;
+  }
+  return holes;
+}
+
 /** Text with values in it, cut into `{ text }` and `{ code, line, col }`. Null when there are none. */
 export function templateParts(tok, cfg) {
   const mark = templateMark(cfg);
-  if (!mark || tok.value[0] !== '"') return null;
+  const before = /^(?:html)?(?=")/.exec(tok.value)?.[0].length;
+  if (!mark || before === undefined) return null;
   const raw = contents(tok);
   const parts = [];
   let from = 0;
@@ -494,7 +513,7 @@ export function templateParts(tok, cfg) {
       const start = i + mark.length, end = holeEnd(raw, start, mark);
       const above = raw.slice(0, start).split('\n');
       if (i > from) parts.push({ text: unescape(raw.slice(from, i)) });
-      parts.push({ code: raw.slice(start, end - 1), line: tok.line + above.length - 1 + (tok.value.startsWith('"""\n') ? 1 : 0), col: above.length > 1 ? above.at(-1).length + 1 : tok.col + 1 + start });
+      parts.push({ code: raw.slice(start, end - 1), line: tok.line + above.length - 1 + (tok.value.startsWith('"""\n', before) ? 1 : 0), col: above.length > 1 ? above.at(-1).length + 1 : tok.col + before + 1 + start });
       from = i = end;
     }
   }

@@ -36,7 +36,7 @@ const BLOCKY = new Set(['MacroDecl', 'Using', 'Fn', 'Handler', 'TypeDecl', 'Trai
 const NON_VALUE = new Set(['ExternDecl', 'Defer', 'Import', 'Module', 'RegistryDecl', 'Child', 'Monitor', 'Link', 'Stop', 'Tell', 'Next', 'Reply', 'Finish', 'Let', 'Assign', 'Return', 'Throw', 'Break', 'Continue']);
 
 /** Whether a value can end with this token, so that a sign after it stands between two values. */
-const endsValue = (tok) => Boolean(tok) && (['ident', 'type', 'number', 'string', 'char', 'bytes'].includes(tok.type) || [')', ']', '}'].includes(tok.value));
+const endsValue = (tok) => Boolean(tok) && (['ident', 'type', 'number', 'string', 'char', 'bytes', 'html'].includes(tok.type) || [')', ']', '}'].includes(tok.value));
 
 /** Turns line breaks and indentation into explicit tokens where the grammar cares about them. */
 function layout(tokens, cfg) {
@@ -931,6 +931,7 @@ class Parser {
       const value = numberValue(this.next());
       return { type: 'PLiteral', value: sign === 1 ? value : value instanceof Float ? new Float(-value.v) : -value };
     }
+    if (t.type === 'html') this.fail('a page cannot be a pattern');
     if (t.type === 'bytes') { this.next(); return { type: 'PLiteral', value: new Bytes(bytesValue(t)) }; }
     if (t.type === 'string') { this.next(); return { type: 'PLiteral', value: isChar(t, this.cfg) ? charValue(t, this.cfg) : stringValue(t) }; }
     if (this.at('true', 'false')) return { type: 'PLiteral', value: this.next().value === 'true' };
@@ -1887,6 +1888,13 @@ class Parser {
     });
   }
 
+  /** A page, in the same parts. A text that a value gives is `inserted`, to tell it from one that is written out. */
+  html(t) {
+    const { type, parts = [{ type, value: stringValue(t) }] } = this.text(t);
+    const written = templateParts(t, this.cfg);
+    return this.node('Html', t, { parts: parts.map((p, i) => (written && written[i].text === undefined && p.type === 'Str' ? { ...p, inserted: true } : p)) });
+  }
+
   /** The rest of a map, after its first key. Every entry is `key: value`. */
   entries(t, close, first) {
     const entries = [];
@@ -1933,6 +1941,7 @@ class Parser {
     if (this.atPacked()) return this.node('Packed', t, this.packed(() => this.binary(SUM), false));
     if (t.type === 'number') { this.next(); return this.node('Num', t, { value: numberValue(t) }); }
     if (t.type === 'string') { this.next(); return isChar(t, this.cfg) ? this.node('Char', t, { value: charValue(t, this.cfg) }) : this.text(t); }
+    if (t.type === 'html') { this.next(); return this.html(t); }
     if (t.type === 'bytes') { this.next(); return this.node('Bytes', t, { value: new Bytes(bytesValue(t)) }); }
     if (this.isName(t)) {
       this.next();

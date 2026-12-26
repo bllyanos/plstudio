@@ -11,7 +11,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   varKeyword: 'let', mutability: 'immutable_default', rebinding: 'shadow', unusedName: 'warn', unusedMark: 'underscore', assignOp: '=', nullSafety: 'option',
   typing: 'static', inference: 'local', typeSyntax: 'colon_suffix', compatibility: 'nominal', generics: 'angle', bounds: 'named',
   intSizes: 'one', intOverflow: 'checked', division: 'float', intRounding: 'zero', numberMix: 'auto', floatZero: 'crash', decimals: 'none',
-  interpolation: 'none', concat: 'plus', textUnit: 'codepoint', charType: 'text', textAccess: 'direct', rawText: 'none', bytesType: 'list',
+  interpolation: 'none', concat: 'plus', textUnit: 'codepoint', charType: 'text', textAccess: 'direct', rawText: 'none', bytesType: 'list', htmlText: 'none',
   fnKeyword: 'fn', fnClauses: 'clauses', shortFn: 'block', lambda: 'fat', lambdaParts: 'none', returnStyle: 'implicit', returnArrow: 'arrow', callStyle: 'positional', pipeOp: 'enabled',
   matching: 'match', matchArrow: 'fat', armGuard: 'when', listPattern: 'bar', wholePattern: 'none', joinPattern: 'none', bytesPattern: 'none', elseIf: 'else_if', conditional: 'if_expr', guards: 'none',
   loops: 'for_in', rangeSyntax: 'inclusive', indexed: 'pair', loopParts: 'name', comprehension: 'none', forever: 'loop', loopExit: 'plain',
@@ -60,6 +60,8 @@ const runsLibrary = (c) => NEEDED.every((key) => c[key] === LIBRARY_DESIGN[key])
 export const hasServices = (c) => c.services === 'built' && runsLibrary(c);
 /** `User.age` is a value of its own, which says what kind of field it is. */
 export const hasFieldValues = (c) => hasServices(c) && c.fieldValues === 'typed';
+/** `html"<p>#{name}</p>"` is a piece of a page, in which a value is only ever text. */
+export const writesHtml = (c) => hasServices(c) && c.htmlText === 'prefix';
 export const importsLibrary = (c) => canImportLibrary(c) && c.stdlibImport === 'import';
 /** A message can take any type, when types have parameters and are checked where they are declared. */
 const canTakeAny = (c) => isServer(c) && checksMessages(c) && hasTypes(c) && c.inference !== 'full' && c.generics !== 'none' && c.bounds !== 'late' && c.blocks !== 'sexpr';
@@ -407,6 +409,12 @@ export const STEPS = [
         key: 'bytesType', group: 'Text', label: 'Raw bytes', options: [
           opt('own', 'A Bytes type', 'Compact, with b"..." in source. Python, Elixir, C#.'),
           opt('list', 'A list of numbers', 'No new type. Every number is from 0 to 255. Go, Rust.'),
+        ],
+      },
+      {
+        key: 'htmlText', group: 'Text', label: 'Pages for a browser', when: hasServices, options: [
+          opt('none', 'Written as text', 'Whoever puts a page together escapes every value by hand, and one that is forgotten lets others run scripts in it. PHP, ERB.'),
+          opt('prefix', 'html"..."', 'A type of its own, in which every value is only text, whatever somebody typed. A value where that is not enough, like in a script, does not compile. JSX, HEEx, html/template in Go.'),
         ],
       },
     ],
