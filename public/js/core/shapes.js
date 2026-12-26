@@ -1,6 +1,6 @@
 import { builtinTypes, constructStyle, listsTypes, newWord, traitWord } from './lexer.js';
 import { ABILITIES } from './checker.js';
-import { applies, hasTraits } from './schema.js';
+import { applies, checksMessages, hasTraits } from './schema.js';
 import { isPublic } from './naming.js';
 import { PLError } from './errors.js';
 import { holdsType } from './ast.js';
@@ -258,6 +258,14 @@ export function shapesOf(nodes, cfg) {
 
   /** Brings the fields of every pattern in the order they are declared in. */
   const pattern = (p) => mapPattern(p, (x) => {
+    if (!x.among) return ordered(x);
+    // One of these shapes is meant. What cannot be written like this is none of them.
+    const fits = [], wrong = [];
+    for (const name of x.among) try { fits.push(ordered({ ...x, name })); } catch (e) { if (!(e instanceof PLError)) throw e; wrong.push(e); }
+    if (!fits.length) throw wrong[0];
+    return fits.length > 1 ? { ...fits[0], among: fits.map(({ among, ...one }) => one) } : { ...fits[0], among: undefined };
+  });
+  const ordered = (x) => {
     if (x.type !== 'PCtor') return x;
     const c = ctors.get(x.name);
     const { fields, open, ...rest } = x;
@@ -282,7 +290,7 @@ export function shapesOf(nodes, cfg) {
     if (marked && left.length && !open) fail(`this leaves out ${listed(left)}: end with \`..\` if that is meant`, x.loc);
     const args = c.fields.map((f) => fields.find((g) => g.name === f.name)?.pattern ?? { type: 'PWild' });
     return { ...rest, args: args.every((a) => a.type === 'PWild') ? [] : args };
-  });
+  };
 
   /** A binding has no other branch, so its pattern has to fit whatever comes. */
   function fitsAlways(p) {
@@ -304,6 +312,8 @@ export function shapesOf(nodes, cfg) {
       else if (holdsType(node, key) && value?.name) out[key] = expand(value, node.loc);
       else if (key === 'pattern' && value) out[key] = pattern(value);
       else if (key === 'patterns') out[key] = value.map(pattern);
+      // What a message is called says nothing about the shapes of a type.
+      else if (key === 'message' && checksMessages(cfg) && (node.type === 'Tell' || node.type === 'Ask') && value.args) out[key] = { ...value, args: adapt(value.args) };
       else out[key] = adapt(value);
     }
     switch (node.type) {
@@ -318,7 +328,7 @@ export function shapesOf(nodes, cfg) {
         return out;
       }
       case 'Tell': case 'Ask':
-        if (node.message.type === 'Construct' && !ctors.has(node.message.name)) fail(`what a message carries is given in order: ${cfg.blocks === 'sexpr' ? `(${node.message.name} ...)` : `${node.message.name}(...)`}`, node.message.loc);
+        if (node.message.type === 'Construct' && (checksMessages(cfg) || !ctors.has(node.message.name))) fail(`what a message carries is given in order: ${cfg.blocks === 'sexpr' ? `(${node.message.name} ...)` : `${node.message.name}(...)`}`, node.message.loc);
         return out;
       default: return out;
     }

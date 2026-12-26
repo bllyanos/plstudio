@@ -4,8 +4,9 @@ import { shapesOf } from './shapes.js';
 import { PLError } from './errors.js';
 import { builtin, homesOf, libraryModules, packageOf } from './builtins.js';
 import { PACKAGES } from './library.js';
-import { commentPrefix, tokenize } from './lexer.js';
-import { hasTraits, importsLibrary } from './schema.js';
+import { commentPrefix, listsTypes, tokenize } from './lexer.js';
+import { holdsType } from './ast.js';
+import { checksMessages, hasTraits, importsLibrary } from './schema.js';
 import { LIBRARY_NOTES } from './formats.js';
 import { PROJECT, PUBLISHED, REQUIRES, manifestFile, solve } from './packages.js';
 
@@ -86,6 +87,8 @@ function candidates({ ref, loc }, from, cfg, solution) {
   }
   const dotted = path.replaceAll('.', '/');
   if (cfg.resolution === 'root' && path.startsWith(`${owner.name}.`)) return [dotted.replace(owner.name, owner.dir)];
+  // A project can have a name of its own here. No package has a dot in its name.
+  if (cfg.resolution === 'root' && owner.name === PROJECT && /^\w+(\.\w+)+$/.test(path)) return [dotted.replace(/^[^/]+/, owner.dir)];
   const local = cfg.resolution === 'search' && !path.includes('/') ? (owner.name === PROJECT ? [`src/${dotted}`, `lib/${dotted}`] : [`${owner.dir}/${dotted}`]) : [];
 
   if (cfg.manifest === 'none') {
@@ -98,6 +101,7 @@ function candidates({ ref, loc }, from, cfg, solution) {
 
 /** The names of all shapes that a module declares. */
 const shapesIn = (mod) => new Set(mod.files.flatMap((f) => f.body).filter((n) => n.type === 'TypeDecl').flatMap((n) => [...(n.variants ?? []), ...(n.kind === 'adt' ? [] : [n])].map((v) => v.name)));
+const isUpper = (name) => /^\p{Lu}/u.test(name ?? '');
 
 /**
  * @returns {{body: object[], library: object[], all: object[], tests: object[], trace: object[], solution: object, modules: number}}
@@ -131,7 +135,7 @@ export function link(files, cfg) {
     for (const file of own) {
       checkHeader(file, lastPart(stemOf(file.path)));
       for (const node of file.body) {
-        for (const name of node.type === 'Let' ? node.names : /^Fn$|^(Type|Alias|Trait|Actor|Server|Supervisor|Protocol|Extern|Annotation)Decl$/.test(node.type) ? [node.name] : []) {
+        for (const name of node.type === 'Let' ? node.names : /^Fn$|^(Type|Alias|Trait|Actor|Server|Supervisor|Protocol|Registry|Extern|Annotation)Decl$/.test(node.type) ? [node.name] : []) {
           mod.decls.set(name, { public: isPublic(name, node.vis, cfg), type: node.type, ...(node.type === 'TraitDecl' && { lists: node.methods.map((m) => m.name) }) });
         }
         if (node.type !== 'Import') continue;
@@ -162,12 +166,26 @@ export function link(files, cfg) {
   for (const mod of [main, ...order.filter((m) => m !== main)]) {
     mod.unique = new Map();
     for (const [name, decl] of mod.decls) {
-      const isType = decl.type.endsWith('Decl') && decl.type !== 'ExternDecl';
-      if (isType && taken.has(name)) fail(`two modules declare a type called \`${name}\``, null);
+      // These are known everywhere by the name they have, without a module.
+      if ((decl.type === 'TraitDecl' || decl.type === 'RegistryDecl') && taken.has(name)) fail(`two modules declare \`${name}\``, null);
       let unique = name;
       for (let n = 1; taken.has(unique); n++) unique = `${mod.name}${n > 1 ? n : ''}.${name}`;
       taken.add(unique);
       mod.unique.set(name, unique);
+    }
+    // Shapes are names like any other. One without fields can be a type that stands on its own.
+    mod.types = new Map([...mod.unique].filter(([name]) => mod.decls.get(name).type.endsWith('Decl')));
+    for (const node of mod.files.flatMap((f) => f.body)) {
+      if (node.type !== 'TypeDecl' || node.kind !== 'adt') continue;
+      for (const v of node.variants) {
+        if (mod.types.has(v.name)) continue;
+        const isType = listsTypes(cfg) && node.variants.length > 1 && !v.fields.length && order.some((m) => m.decls.get(v.name)?.type === 'TypeDecl');
+        if (isType) continue;
+        let unique = v.name;
+        for (let n = 1; taken.has(unique); n++) unique = `${mod.name}${n > 1 ? n : ''}.${v.name}`;
+        taken.add(unique);
+        mod.types.set(v.name, unique);
+      }
     }
   }
 
@@ -251,7 +269,7 @@ function rewriter(mod, file, order, cfg) {
     if (target.library) return builtin(canonicalName(`${target.library}.${name}`), cfg) ? `${target.library}.${name}` : fail(`module \`${target.library}\` has no \`${name}\``, loc);
     if (target.native) return target.known(name) ? name : fail(`package \`${target.native}\` has no \`${name}\``, loc);
     const decl = target.decls.get(name);
-    if (!decl && shapesIn(target).has(name)) return name;
+    if (!decl && shapesIn(target).has(name)) return target.types.get(name) ?? name;
     if (!decl) fail(`module \`${target.name}\` has no \`${name}\``, loc);
     if (!decl.public && target !== mod) fail(`\`${name}\` is private to module \`${target.name}\``, loc);
     return target.unique.get(name);
@@ -280,6 +298,29 @@ function rewriter(mod, file, order, cfg) {
   }
   for (const [name, unique] of mod.unique) names.set(name, unique);
 
+  /**
+   * What a type or a shape is called in the whole program. One of this file comes first, then those of
+   * the modules it imports, then any other.
+   */
+  const typeOf = (name, loc) => {
+    if (mod.types.has(name)) return mod.types.get(name);
+    const has = order.filter((m) => m.types.has(name));
+    if (has.length < 2) return has.length ? has[0].types.get(name) : name;
+    const seen = has.filter((m) => mod.imports.some((i) => i.file === file && i.target === m && (!i.node.names || i.node.names.includes(name))));
+    if (seen.length > 1) fail(`\`${name}\` is in ${seen.map((m) => `\`${m.name}\``).join(' and in ')}: say which one is meant, as in \`${seen[0].name}.${name}\``, loc);
+    return (seen[0] ?? has.find((m) => m.types.get(name) === name) ?? has[0]).types.get(name);
+  };
+  /** Types written down in there, by the names they have in the whole program. */
+  const typed = (x, open = [], loc = null) => {
+    if (!order.some((m) => [...m.types].some(([name, unique]) => name !== unique))) return x;
+    const own = (t) => (!t?.name ? t : { ...t, name: t.within && spaces.get(t.within)?.types?.get(t.name) || (open.includes(t.name) ? t.name : typeOf(t.name, loc)), ...(t.args && { args: t.args.map(own) }) });
+    if (Array.isArray(x)) return x.map((v) => typed(v, open, loc));
+    if (!x || typeof x !== 'object' || x.k) return x;
+    loc = x.loc ?? loc;
+    open = [...open, ...(x.typeParams ?? []).map((p) => p.name)];
+    return Object.fromEntries(Object.entries(x).map(([key, v]) => [key, key === 'loc' || !v || typeof v !== 'object' ? v : holdsType(x, key) && v.name ? own(v) : typed(v, open, loc)]));
+  };
+
   /** `users.Row` in an annotation: the type has to be one of that module. */
   const annotated = (x, loc) => {
     if (!x || typeof x !== 'object') return;
@@ -299,9 +340,16 @@ function rewriter(mod, file, order, cfg) {
   const ofModule = ({ module, ...x }) => {
     if (module && !spaces.get(module)?.decls) fail(`there is no module \`${module}\` here`, x.loc);
     if (module && !shapesIn(spaces.get(module)).has(x.name)) fail(`module \`${module}\` has no \`${x.name}\``, x.loc);
-    return { ...x, ...here };
+    if (module) return { ...x, ...here, name: spaces.get(module).types.get(x.name) };
+    // Several modules can have such a shape. The type of the value says which one is meant.
+    const among = [...new Set(order.flatMap((m) => m.types.get(x.name) ?? []))];
+    return { ...x, ...here, ...(among.length === 1 && { name: among[0] }), ...(among.length > 1 && { among }) };
   };
   const marked = (p) => mapPattern(p, (x) => (x.type === 'PCtor' ? ofModule(x) : x));
+  /** What a message is called belongs to the server that takes it, and to no module. */
+  const isMessage = (x) => checksMessages(cfg) && isUpper(x.type === 'Call' ? x.callee.name : ['Ident', 'Construct'].includes(x.type) ? x.name : '');
+  const message = (x, scope) => (x.type === 'Call' ? { ...x, args: x.args.map((a) => walk(a, scope)) } : x.type === 'Construct' ? { ...x, ...here, args: x.args.map((a) => ({ ...a, value: walk(a.value, scope) })) } : x);
+  const heard = (p) => (p.type === 'PCtor' && !p.module && checksMessages(cfg) ? { ...p, ...here, ...(p.args && { args: p.args.map(marked) }), ...(p.fields && { fields: p.fields.map((f) => ({ ...f, pattern: marked(f.pattern) })) }) } : p.type === 'PWhole' ? { ...p, pattern: heard(p.pattern) } : marked(p));
   const defaults = (fields) => fields.map((f) => noted(f.default ? { ...f, default: walk(f.default, null) } : f));
 
   const child = (parent, own = []) => ({ own: new Set(own), parent });
@@ -330,11 +378,11 @@ function rewriter(mod, file, order, cfg) {
       fail(`\`${name}\` belongs to the module${all.length > 1 ? 's' : ''} ${all.map((m) => `\`${m}\``).join(', ')}: write \`${homes[0].module}.${convertName(homes[0].name, cfg.naming)}\`${all.length > 1 ? ', for example' : ''}`, loc);
     }
     if (home) fail(`\`${name}\` belongs to module \`${home.name}\`${home.decls.get(name).public ? ' and is not imported here' : ', where it is private'}`, loc);
-    return name;
+    return isUpper(name) ? typeOf(name, loc) : name;
   };
 
   const block = (list, scope, own) => { const inner = child(scope, own); return list.map((n) => walk(n, inner)); };
-  const arms = (list, scope) => list.map((a) => { const s = child(scope, (a.patterns ?? [a.pattern]).flatMap(patternNames)); return { ...a, ...(a.pattern && { pattern: marked(a.pattern) }), ...(a.patterns && { patterns: a.patterns.map(marked) }), ...(a.when && { when: walk(a.when, s) }), body: block(a.body, s) }; });
+  const arms = (list, scope, take = marked) => list.map((a) => { const s = child(scope, (a.patterns ?? [a.pattern]).flatMap(patternNames)); return { ...a, ...(a.pattern && { pattern: take(a.pattern) }), ...(a.patterns && { patterns: a.patterns.map(marked) }), ...(a.when && { when: walk(a.when, s) }), body: block(a.body, s) }; });
   const method = (m, scope) => (asks(m), { ...m, params: m.params.map((p) => (p.default ? { ...p, default: walk(p.default, scope) } : p)), body: m.body && block(m.body, scope, versionsOf(m) ? ['self'] : m.params.map((p) => p.name)) });
 
   function walk(node, scope) {
@@ -359,7 +407,8 @@ function rewriter(mod, file, order, cfg) {
         // Languages with `User.new(name: "Ada")` end up here as well.
         return { type: 'MethodCall', object: walk(node.object, scope), name: node.name, args: args.map((a) => a.value), names: args.map((a) => a.name ?? null), loc: node.loc };
       }
-      case 'Update': return { ...node, ...here, object: walk(node.object, scope), changes: node.changes.map((c) => ({ ...c, value: walk(c.value, scope) })) };
+      case 'Tell': case 'Ask': return { ...node, target: walk(node.target, scope), message: isMessage(node.message) ? message(node.message, scope) : walk(node.message, scope), ...(node.delay && { delay: walk(node.delay, scope) }), ...(node.limit && { limit: walk(node.limit, scope) }) };
+      case 'Update': return { ...node, ...here, ...(node.ctor && { ctor: typeOf(node.ctor, node.loc) }), object: walk(node.object, scope), changes: node.changes.map((c) => ({ ...c, value: walk(c.value, scope) })) };
       case 'Construct': return { ...node, ...here, name: isLocal(scope, node.name) ? node.name : lookup(node.name, node.loc), args: node.args.map((a) => ({ ...a, value: walk(a.value, scope) })) };
       case 'ExternDecl': return { ...node, symbol: node.name, name: scope ? node.name : names.get(node.name) };
       case 'Using': return { ...node, value: walk(node.value, scope), body: block(node.body, scope, [node.name]) };
@@ -375,12 +424,12 @@ function rewriter(mod, file, order, cfg) {
         const inner = child(scope, node.params.map((p) => p.name));
         return { ...node, name: names.get(node.name) ?? node.name, children: node.children.map((c) => ({ ...c, value: walk(c.value, inner), ...(c.address && { address: walk(c.address, inner) }) })) };
       }
-      case 'AliasDecl': return node;
+      case 'AliasDecl': return { ...node, name: names.get(node.name) ?? node.name };
       case 'AnnotationDecl': return { ...node, name: names.get(node.name) ?? node.name };
       case 'ProtocolDecl': return { ...node, name: names.get(node.name) ?? node.name };
       case 'TypeDecl': return {
-        ...noted(node), ...(order.length > 1 && { home: mod.name, hidden: !mod.decls.get(node.name)?.public }), ...(node.fields && { fields: defaults(node.fields) }),
-        ...(node.variants && { variants: node.variants.map((v) => ({ ...noted(v), fields: defaults(v.fields) })) }), ...(node.methods && { methods: node.methods.map((m) => method(m, scope)) }),
+        ...noted(node), name: names.get(node.name) ?? node.name, ...(node.parent && { parent: typeOf(node.parent, node.loc) }), ...(order.length > 1 && { home: mod.name, hidden: !mod.decls.get(node.name)?.public }), ...(node.fields && { fields: defaults(node.fields) }),
+        ...(node.variants && { variants: node.variants.map((v) => ({ ...noted(v), name: typeOf(v.name, node.loc), fields: defaults(v.fields) })) }), ...(node.methods && { methods: node.methods.map((m) => method(m, scope)) }),
       };
       case 'ImplDecl':
         asks(node);
@@ -388,7 +437,7 @@ function rewriter(mod, file, order, cfg) {
           const home = traitHome(node.trait, node.loc);
           if (home && home !== mod && !mod.decls.has(node.target)) fail(`an impl stands with its trait or with its type: in module \`${home.name}\`${order.some((m) => m.decls.has(node.target)) ? ` or \`${order.find((m) => m.decls.has(node.target)).name}\`` : ''}`, node.loc);
         }
-        return { ...node, methods: node.methods.map((m) => method(m, scope)) };
+        return { ...node, target: typeOf(node.target, node.loc), methods: node.methods.map((m) => method(m, scope)) };
       case 'TraitDecl': return { ...node, methods: node.methods.map((m) => method(m, scope)) };
       case 'Let': {
         const value = walk(node.value, scope);
@@ -402,7 +451,7 @@ function rewriter(mod, file, order, cfg) {
       case 'CFor': { const s = child(scope); return { ...node, init: walk(node.init, s), cond: walk(node.cond, s), step: walk(node.step, s), body: block(node.body, s) }; }
       case 'Try': return { ...node, body: block(node.body, scope), handler: block(node.handler, scope, [node.name]) };
       case 'Match': case 'Receive':
-        return { ...node, ...(node.subject && { subject: walk(node.subject, scope) }), ...(node.after && { after: { ms: walk(node.after.ms, scope), body: block(node.after.body, scope) } }), arms: arms(node.arms, scope) };
+        return { ...node, ...(node.subject && { subject: walk(node.subject, scope) }), ...(node.after && { after: { ms: walk(node.after.ms, scope), body: block(node.after.body, scope) } }), arms: arms(node.arms, scope, node.type === 'Receive' ? heard : marked) };
       case 'Versions': return { ...node, arms: arms(node.arms, scope) };
       default: {
         const out = { ...node };
@@ -415,5 +464,5 @@ function rewriter(mod, file, order, cfg) {
       }
     }
   }
-  return { top: (node) => { annotated(node); return walk(node, null); }, body: (list) => { annotated(list); return block(list, null); } };
+  return { top: (node) => { annotated(node); return typed(walk(node, null)); }, body: (list) => { annotated(list); return typed(block(list, null)); } };
 }

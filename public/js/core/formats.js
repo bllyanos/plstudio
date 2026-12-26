@@ -1,6 +1,6 @@
 import { PLError } from './errors.js';
 import { typeToString } from './ast.js';
-import { Bytes, Char, Decimal, Float, INFINITY, NONE, Sized, dict, float, format, isInt, parseDecimal, setOf, sizeLimits, smallest, tuple, variant } from './values.js';
+import { Bytes, Char, Decimal, Float, INFINITY, NONE, Sized, dict, float, format, isInt, parseDecimal, setOf, shortName, sizeLimits, smallest, tuple, variant } from './values.js';
 
 /**
  * Data as text: values of a program written as JSON, and read right into a declared type.
@@ -19,7 +19,7 @@ const spell = (name, how) => {
 const notedName = (x) => x.notes?.find((n) => n.of === NAME)?.args[0]?.value;
 /** What a field is called in the text. */
 export const fieldKey = (field, cfg) => notedName(field) ?? (cfg.fieldSpelling === 'same' ? field.name : spell(field.name, cfg.fieldSpelling));
-export const shapeKey = (shape) => notedName(shape) ?? shape.name;
+export const shapeKey = (shape) => notedName(shape) ?? shortName(shape.name);
 
 /** Whether an expression is known without running anything. */
 export function isWrittenOut(node) {

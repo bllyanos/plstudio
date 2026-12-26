@@ -61,6 +61,9 @@ export const printBytes = (data) => `b"${[...data].map((n) => ({ 9: '\\t', 10: '
 export const printChar = (v) => `'${v === "'" || v === '\\' ? `\\${v}` : v === '\n' ? '\\n' : v === '\t' ? '\\t' : v}'`;
 const formatFloat = (v) => (Number.isInteger(v) && Math.abs(v) < 1e21 ? v.toFixed(1) : String(v).replace('Infinity', 'inf').replace('NaN', 'nan'));
 
+/** A type or a shape without its module, which only stands there if another module has one with the same name. */
+export const shortName = (name) => name.slice(name.lastIndexOf('.') + 1);
+
 export const NONE = Object.freeze({ k: 'variant', name: 'None', args: [] });
 export const variant = (name, ...args) => ({ k: 'variant', name, args });
 /** `Ok()`, in a language where that is how it is written. */
@@ -135,9 +138,9 @@ export function format(v, nil = 'null', nested = false, depth = 0) {
   if (v.k === 'variant') return v.args.length ? `${v.name}(${v.args.map(inner).join(', ')})` : v.name;
   if (v.k === 'struct') {
     if (v.type === 'Error') return nested ? `Error(${inner(v.fields.get('message'))})` : format(v.fields.get('message'), nil);
-    if (v.ctor && !v.fields.size) return v.ctor;
-    if (v.ctor) return `${v.ctor}(${[...v.fields.values()].map(inner).join(', ')})`;
-    return `${v.type} { ${[...v.fields].map(([k, x]) => `${k}: ${inner(x)}`).join(', ')} }`;
+    if (v.ctor && !v.fields.size) return shortName(v.ctor);
+    if (v.ctor) return `${shortName(v.ctor)}(${[...v.fields.values()].map(inner).join(', ')})`;
+    return `${shortName(v.type)} { ${[...v.fields].map(([k, x]) => `${k}: ${inner(x)}`).join(', ')} }`;
   }
   return `<${typeName(v)}${v.name ? ` ${v.name}` : ''}>`;
 }
@@ -153,7 +156,7 @@ function partsOf(v, braces) {
   if (v.k === 'map') return ['{', [...v.entries.values()].map(([key, x]) => [`${format(key, 'null', true)}: `, x]), '}'];
   if (v.k === 'variant') return v.args.length && !v.bare ? [`${v.name}(`, v.args.map((x) => ['', x]), ')'] : null;
   if (v.k === 'struct' && v.type !== 'Error') {
-    const name = v.ctor ?? v.type;
+    const name = shortName(v.ctor ?? v.type);
     const parts = [...v.fields].map(([key, x]) => [`${key}: `, x]);
     if (!parts.length) return [name, [], ''];
     if (v.ctor === v.type && parts.length === 1 && v.fields.has('value')) return [`${name}(`, [['', v.fields.get('value')]], ')']; // a newtype

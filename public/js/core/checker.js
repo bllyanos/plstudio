@@ -1902,6 +1902,9 @@ class Checker {
       if (p.rest) this.bind(p.rest, list, scope);
     }
     if (p.type !== 'PCtor') return;
+    // Now the type is known, and with it which of the shapes with this name is meant.
+    const meant = known && p.among?.find((x) => this.ctors.get(x.name)?.type === known.name || this.hasShape(known.name, x.name));
+    if (meant) Object.assign(p, meant, { among: undefined });
     if (known && MADE_OF[p.name] && !this.ctors.has(p.name) && known.name !== MADE_OF[p.name] && !type.nullable) this.report(`this is ${this.say(known)}, which is never ${p.name}`, p.loc);
     const inner = { Some: [type?.args?.[0]], Ok: [type?.args?.[0]], Err: [type?.args?.[1]], ...(!this.ctors.has('Down') && { Down: [this.anyAddress(), STRING] }) }[p.name] ?? this.fieldsOf(p, type);
     if (p.name === 'Ok' && !p.args.length && saysVoid(this.cfg) && inner[0] && inner[0].name !== 'Unit') this.report(`this Ok carries ${this.say(inner[0])}: write \`Ok(_)\` if it does not matter`, p.loc);

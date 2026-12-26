@@ -1,10 +1,10 @@
 import { endsWithState, repliesAnytime, callsRegistries, concatSign, hasChars, joinAddress, marksFields, mutableKeyword, nullLiteral, setsNextState, sizedTypes, splitAddress } from './lexer.js';
-import { applies, hasTraits, saysVoid } from './schema.js';
+import { applies, checksMessages, hasTraits, saysVoid } from './schema.js';
 import { canonicalName, convertName } from './naming.js';
 import { PLError, foreignWordHint } from './errors.js';
 import { BUILTINS, ProgramEnd, asFunction, builtin, inModules, onlyFunctions } from './builtins.js';
 import { failingStep } from './ast.js';
-import { Bytes, Char, Decimal, Float, INFINITY, NONE, Sized, characters, compareDecimals, decimalMath, deepCopy, dict, equal, errorValue, float, format, isInt, isNumeric, isWhole, keyOf, nothingWrong, plainNumber, sizeLimits, smallest, struct, toDecimal, tuple, typeName, variant } from './values.js';
+import { Bytes, Char, Decimal, Float, INFINITY, NONE, Sized, characters, compareDecimals, decimalMath, deepCopy, dict, equal, errorValue, float, format, isInt, isNumeric, isWhole, keyOf, nothingWrong, plainNumber, shortName, sizeLimits, smallest, struct, toDecimal, tuple, typeName, variant } from './values.js';
 import { C_LIBRARY, FILES } from './library.js';
 import { versionsOf } from './patterns.js';
 import { hiddenField } from './shapes.js';
@@ -1109,7 +1109,7 @@ class Interpreter {
   /** Messages may use constructors nobody declared: Check("/health", self). A message called Filter is no list function. */
   *message(node, env) {
     const name = node.type === 'Call' && node.callee.type === 'Ident' ? node.callee.name : node.type === 'Ident' ? node.name : '';
-    if (/^\p{Lu}/u.test(name) && !env.find(name) && !BUILT_IN_VALUES.has(name)) return variant(name, ...this.sent(node.args ?? [], yield* this.evalArgs(node.args ?? [], env), env, node.loc));
+    if (/^\p{Lu}/u.test(name) && (checksMessages(this.cfg) || !env.find(name)) && !BUILT_IN_VALUES.has(name)) return variant(name, ...this.sent(node.args ?? [], yield* this.evalArgs(node.args ?? [], env), env, node.loc));
     const value = yield* this.ev(node, env);
     return this.sent(node.args ?? [node], [value], env, node.loc)[0];
   }
@@ -1209,7 +1209,7 @@ class Interpreter {
   /** What stays the same through every life of an actor. Supervisors prepare their children too. */
   *actorRef(actor, args, loc, parent) {
     const { node } = actor;
-    const ref = { k: 'ref', name: actor.name, actor, args, loc, parent, task: null, restarts: 0 };
+    const ref = { k: 'ref', name: shortName(actor.name), actor, args, loc, parent, task: null, restarts: 0 };
     if (node.type !== 'SupervisorDecl') return ref;
     for (let p = parent; p; p = p.parent) if (p.actor === actor) throw new PLError(`${actor.name} supervises itself, so it would never finish starting`, loc);
     Object.assign(ref, { children: [], recent: [] });
@@ -1268,7 +1268,7 @@ class Interpreter {
       ServerDecl: () => rt.serve(node, args, ref),
       SupervisorDecl: () => rt.wait(() => false, ref.loc),
       ActorDecl: function* () { for (;;) yield* rt.scoped(node.body, rt.globals); },
-    }[node.type], actor.name);
+    }[node.type], ref.name);
     task.ref = ref;
     ref.task = task;
     // A process id belongs to one life of an actor, so its waiting messages end with it.
@@ -1670,6 +1670,8 @@ class Interpreter {
         if (!Array.isArray(v) || (p.rest ? v.length < p.items.length : v.length !== p.items.length)) return false;
         return p.items.every((x, i) => this.matches(x, v[i], env)) && (!p.rest || this.matches(p.rest, v.slice(p.items.length), env));
       default: {
+        const own = p.among?.find((x) => x.name === (v?.ctor ?? v?.type));
+        if (own) return this.matches(own, v, env);
         let type = v?.k === 'struct' && !v.ctor ? this.types.get(v.type) : null;
         while (type && type.name !== p.name) type = type.parent;
         const isCtor = type || (v?.k === 'variant' && v.name === p.name) || (v?.k === 'struct' && (v.ctor ?? v.type) === p.name);
