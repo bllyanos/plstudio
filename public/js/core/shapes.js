@@ -3,6 +3,7 @@ import { ABILITIES } from './checker.js';
 import { applies, hasTraits } from './schema.js';
 import { isPublic } from './naming.js';
 import { PLError } from './errors.js';
+import { holdsType } from './ast.js';
 import { printType } from './printer.js';
 import { mapPattern } from './patterns.js';
 
@@ -300,7 +301,7 @@ export function shapesOf(nodes, cfg) {
     const out = {};
     for (const [key, value] of Object.entries(node)) {
       if (key === 'loc') out[key] = value;
-      else if ((key === 'ann' || key === 'ret' || key === 'to') && value?.name) out[key] = expand(value, node.loc);
+      else if (holdsType(node, key) && value?.name) out[key] = expand(value, node.loc);
       else if (key === 'pattern' && value) out[key] = pattern(value);
       else if (key === 'patterns') out[key] = value.map(pattern);
       else out[key] = adapt(value);

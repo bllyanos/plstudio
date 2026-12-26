@@ -16,18 +16,21 @@ export function typeToString(t) {
 
 const HIDDEN = new Set(['loc', 'implicit']);
 
+/** Whether a type stands here, and nothing with a value. The `to` of a range is a value. */
+export const holdsType = (node, key) => key === 'ann' || key === 'ret' || (key === 'to' && node.type === 'AliasDecl');
+
 /** The tree as people want to read it: no positions, types as text, no empty noise. */
-export function presentAst(value, key = '') {
+export function presentAst(value, key = '', parent = {}) {
   if (Array.isArray(value)) return value.map((v) => presentAst(v));
   if (typeof value === 'bigint') return String(value);
   if (value?.k === 'float' || value?.k === 'char') return value.v;
   if (value?.k === 'bytes') return [...value.data];
   if (!value || typeof value !== 'object') return value;
-  if ((key === 'ann' || key === 'ret' || key === 'to') && value.name) return typeToString(value);
+  if (holdsType(parent, key) && value.name) return typeToString(value);
   const out = {};
   for (const [k, v] of Object.entries(value)) {
     if (HIDDEN.has(k) || v === null || v === undefined || (k === 'mutable' && !v) || (k === 'async' && !v) || (k === 'borrow' && !v)) continue;
-    out[{ ann: 'annotation', ret: 'returns', vis: 'visibility' }[k] ?? k] = presentAst(v, k);
+    out[{ ann: 'annotation', ret: 'returns', vis: 'visibility' }[k] ?? k] = presentAst(v, k, value);
   }
   return out;
 }

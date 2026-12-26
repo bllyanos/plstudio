@@ -8,7 +8,7 @@ import { C_LIBRARY } from './library.js';
 import { Float, sizeLimits } from './values.js';
 import { repliesAnytime, callsRegistries, concatOp, concatSign, constructStyle, hasChars, hasDownHandler, joinAddress, marksFields, setsNextState, sizedTypes, splitAddress } from './lexer.js';
 import { hiddenField } from './shapes.js';
-import { failingStep, typeToString } from './ast.js';
+import { failingStep, holdsType, typeToString } from './ast.js';
 import { LEADS, printPattern, printType } from './printer.js';
 import { LIBRARY_NOTES, fieldKey, isSingle, isWrittenOut, shapeKey, shapesIn, unreadable } from './formats.js';
 import { mapPattern, reachable, sameMessage, uncovered, versionsOf } from './patterns.js';
@@ -230,7 +230,7 @@ class Checker {
     for (const p of value.typeParams ?? []) for (const b of p.bounds) if (!ABILITIES[b] && !this.traits.has(b) && !this.types.has(b)) this.report(`\`${b}\` is nothing a type can do. There is ${[...Object.keys(ABILITIES), ...this.traits.keys()].join(', ')}`, value.loc);
     for (const [key, v] of Object.entries(value)) {
       if (key === 'loc') continue;
-      if ((key === 'ann' || key === 'ret' || key === 'to') && v?.name) this.typeName(v, inner, loc);
+      if (holdsType(value, key) && v?.name) this.typeName(v, inner, loc);
       else this.typeNames(v, inner, loc);
     }
   }

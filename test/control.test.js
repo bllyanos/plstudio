@@ -58,3 +58,7 @@ test('loops count, build lists and can be left from inside', () => {
   prints(aether({}), 'let mut n = 0\nloop {\n  n = n + 1\n  if n == 3 { break }\n}\nprint(n)', '3');
   fails(aether({ forever: 'while_true' }), 'loop { break }', 'syntax', /./);
 });
+
+test('the end of a range can be a name', () => {
+  prints(aether(), 'fn upTo(count: Int) {\n  for n in 1..count { print(n) }\n}\nupTo(2)', '1', '2');
+});
