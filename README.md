@@ -71,7 +71,8 @@ npm run library -- run ../swarmlang [names]    its programs in the simulator, ne
 ```
 
 Everything happens in memory. A program reaches the servers that it starts itself, over HTTP, WebSockets and TCP, but no
-other host, and nothing secure. So mail is put together, but not sent. The disk starts with two notes and a small folder `public`, which is also what `assets` can
+other host, and nothing secure. One that joins a cluster runs as three nodes, each line with the name of its node, and
+the port 8080 of the second is 18080. A node is gone when its `main` ends, and nets are never torn apart. So mail is put together, but not sent. The disk starts with two notes and a small folder `public`, which is also what `assets` can
 take into the program. There is no SQL: a database only knows the statements of `kv` and `jobs`. A hash of
 a password looks like Argon2id, but only the run that made it can check it. Whoever needs any of that hears it as a clear error.
 

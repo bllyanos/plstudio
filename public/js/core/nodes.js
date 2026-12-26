@@ -1,5 +1,5 @@
 import { endsWithState, repliesAnytime, setsNextState, callsRegistries, concatOp, constructStyle, joinAddress, marksFields, newWord } from './lexer.js';
-import { checksMessages, hasTypes } from './schema.js';
+import { namesNodes, checksMessages, hasTypes } from './schema.js';
 import { builtin, onlyFunctions } from './builtins.js';
 import { canonicalName } from './naming.js';
 
@@ -111,7 +111,7 @@ function applyTypes(body, cfg) {
       out.ret = typed && cfg.returnArrow !== 'none' ? node.ret : null;
     } else if (node.type === 'SupervisorDecl') {
       out.params = node.params.map((p) => ({ ...p, ann: on ? p.ann : null }));
-    } else if (node.type === 'RegistryDecl') out.ann = on && checksMessages(cfg) ? node.ann : null;
+    } else if (node.type === 'RegistryDecl') { out.ann = on && checksMessages(cfg) ? node.ann : null; out.across = node.across && namesNodes(cfg); }
     else if (node.type === 'ActorDecl') {
       out.messages = checksMessages(cfg) ? (node.messages ?? []).map((m) => ({ ...m, params: m.params.map((p) => ({ ...p, ann: on ? p.ann : null })) })) : [];
     } else if (node.type === 'ProtocolDecl') {

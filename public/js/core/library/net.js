@@ -19,6 +19,8 @@ const port = (n) => { if (n < 0 || n > 65535) throw new PLError(`a port goes fro
 function bind(rt, [wanted], loc) {
   const net = netOf(rt);
   let own = port(wanted);
+  // Each node is a machine of its own. The ports of the second one are found from 10000 on: 8080 is 18080.
+  if (own && rt.nodes) own += 10_000 * Math.max(0, rt.nodes.indexOf(rt.current.node));
   if (net.ports.has(own)) throw new PLError(`cannot listen at port ${own}: address already in use`, loc);
   while (!own || net.ports.has(own)) own = net.next++;
   const line = { port: own, waiting: [], owner: null };

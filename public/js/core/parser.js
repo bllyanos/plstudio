@@ -1,5 +1,5 @@
 import { joinVersions, namedOnce, patternNames } from './patterns.js';
-import { applies, callsMessages, saysMessages, checksMessages, repliesLater, genericMessages, hasNotes, hasPatterns, hasTraits, hasTypes, joinsInPatterns, packsBytes, wholeSign, loopsOverParts, takesTuples, saysVoid, LOOP_ITEM, hasCLibraries } from './schema.js';
+import { applies, asksWhetherTaken, namesNodes, callsMessages, saysMessages, checksMessages, repliesLater, genericMessages, hasNotes, hasPatterns, hasTraits, hasTypes, joinsInPatterns, packsBytes, wholeSign, loopsOverParts, takesTuples, saysVoid, LOOP_ITEM, hasCLibraries } from './schema.js';
 import { endsWithState, armSeparator, bytesValue, canUpdate, concatSign, constructStyle, elseIfWord, errorWords, hasDownHandler, hasMacros, hasRegistries, hasSupervisors, isChar, isTrivia, lambdaExample, marksFields, methodsInside, mutableKeyword, newWord, nullLiteral, numberValue, recordWord, setsNextState, stringValue, supervisorWords, templateParts, tokenize, traitWord, usesArrows, variantWord } from './lexer.js';
 import { PLError, foreignWordHint } from './errors.js';
 import { canonicalName, convertName } from './naming.js';
@@ -179,6 +179,12 @@ class Parser {
   atKeyword(word) { return this.tok.type === 'keyword' && this.tok.value === word; }
   next() { return this.toks[this.pos++]; }
   eat(value) { return this.at(value) ? this.next() : null; }
+  /** Two words that only mean something next to each other, so both can be names elsewhere. */
+  eatWords(can, first, second) {
+    if (!can || this.tok.type === 'string' || this.tok.value !== first || this.toks[this.pos + 1]?.value !== second) return false;
+    this.pos += 2;
+    return true;
+  }
   skipNewlines() { while (this.tok.type === 'NEWLINE') this.pos++; }
   isName(tok) { return tok.type === 'ident' || tok.type === 'type'; }
   isUpper(tok) { return this.isName(tok) && /^\p{Lu}/u.test(tok.value); }
@@ -438,7 +444,11 @@ class Parser {
         }
         case 'stop': this.next(); return this.node('Stop', t);
         case 'monitor': case 'link': this.next(); return this.node(t.value === 'link' ? 'Link' : 'Monitor', t, { value: this.expression() });
-        case 'registry': this.next(); return this.node('RegistryDecl', t, checksMessages(this.cfg) ? this.annotated('a registry name') : { name: this.nameToken('a registry name').value });
+        case 'registry': {
+          this.next();
+          const props = checksMessages(this.cfg) ? this.annotated('a registry name') : { name: this.nameToken('a registry name').value };
+          return this.node('RegistryDecl', t, { ...props, ...(this.eatWords(namesNodes(this.cfg), 'across', 'nodes') && { across: true }) });
+        }
         case 'for': return this.for();
         case 'while': { this.next(); const cond = this.head(); return this.node('While', t, { cond, body: this.block() }); }
         case 'try': return this.try();
@@ -1632,6 +1642,7 @@ class Parser {
       const props = { value };
       if (this.actors && hasRegistries(cfg) && this.eat('as')) props.address = this.binary(0);
       else if (this.actors && cfg.actorAddress === 'name' && this.eat('as')) props.as = this.nameToken('a name for the actor').value;
+      if (props.address && this.eatWords(asksWhetherTaken(cfg), 'unless', 'taken')) props.unlessTaken = true;
       if (hasSupervisors(cfg) && this.eat('under')) props.under = this.unary();
       return this.node('Spawn', t, props);
     }

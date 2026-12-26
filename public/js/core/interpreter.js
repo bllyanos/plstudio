@@ -103,6 +103,7 @@ class Interpreter {
     this.globals = new Env(null, true);
     this.names = new Map(); // actors by registered name or address
     this.registries = new Set();
+    this.across = new Set(); // those with the names of all nodes
     this.holds = new Map(); // what each of them is for
     this.lastLoc = null;
     this.slice = 0;
@@ -126,8 +127,8 @@ class Interpreter {
     this.precompute(body);
     const self = this;
     let overtime = null, idle = null; // since when nothing but the library waits for a time
-    const main = this.main = this.spawn(() => self.framed(self.globals, function* () {
-      yield* self.block(body, self.globals);
+    this.startMain = (node) => Object.assign(this.spawn(() => self.framed(self.globals, function* () {
+      if (!node) yield* self.block(body, self.globals);
       if (test) {
         const pending = yield* self.scoped(test.body, self.globals);
         if (pending?.k === 'future') yield* self.await(pending, test.loc);
@@ -139,7 +140,8 @@ class Interpreter {
       let result = yield* self.call(entry.value, [], null);
       if (result?.k === 'future') result = yield* self.await(result, null);
       if (result?.k === 'variant' && result.name === 'Err') throw new PLError(`main returned ${format(result, self.nil, true)}`, null);
-    }), 'main');
+    }), 'main'), { node });
+    const main = this.main = this.startMain();
     for (;;) {
       let progressed = false;
       for (const task of [...this.tasks]) {
@@ -307,7 +309,7 @@ class Interpreter {
   }
 
   spawn(makeGen, name, future = null) {
-    const task = { k: 'task', name: name || 'a task', gen: makeGen(), ready: null, done: false, reason: '', mailbox: [], watchers: [], links: new Map(), future, depth: 0, waitLoc: null };
+    const task = { k: 'task', name: name || 'a task', gen: makeGen(), ready: null, done: false, reason: '', mailbox: [], watchers: [], links: new Map(), future, depth: 0, waitLoc: null, node: this.current?.node };
     this.tasks.push(task);
     return task;
   }
@@ -386,7 +388,7 @@ class Interpreter {
       if (i > 0 && !this.half) this.output.push('');
       if (i > 0) this.half = false;
       if (!part) return;
-      if (this.half) this.output[this.output.length - 1] += part; else this.output.push(part);
+      if (this.half) this.output[this.output.length - 1] += part; else this.output.push(this.nodes && this.current?.node ? `${this.current.node.name} | ${part}` : part);
       this.half = true;
     });
   }
@@ -694,13 +696,15 @@ class Interpreter {
   addressAt(registry, name, loc) {
     if (typeof name !== 'string') throw new PLError(`a name in \`${registry}\` is a String, not ${typeName(name)}`, loc);
     if (!name) throw new PLError(`a name in \`${registry}\` cannot be empty`, loc);
-    return { k: 'address', registry, name };
+    // Other nodes of a cluster have names of their own, except in registries for all of them.
+    return { k: 'address', registry, name, ...(!this.across.has(registry) && { node: this.current?.node }) };
   }
 
   /** Registries are global: every module sees the same ones. */
-  declareRegistry({ name, ann, loc }) {
+  declareRegistry({ name, ann, loc, across }) {
     if (this.registries.has(name)) throw new PLError(`the registry \`${name}\` is declared twice`, loc);
     this.registries.add(name);
+    if (across) this.across.add(name);
     this.holds.set(name, ann?.name);
     if (callsRegistries(this.cfg)) this.globals.declare(name, { k: 'native', name, registry: name, spec: { min: 1, max: 1, fn: (rt, [filed], at) => rt.addressAt(name, filed, at) } }, false);
   }
@@ -1309,6 +1313,7 @@ class Interpreter {
       const parent = node.under ? this.supervisorOf(yield* this.ev(node.under, env), node.loc) : null;
       const ref = yield* this.actorRef(f, args, node.loc, parent);
       const address = yield* this.register(node, ref, env);
+      if (address?.taken) return address.taken;
       parent?.children.push({ name: null, restart: 'transient', ref, dynamic: true });
       this.startActor(ref);
       return address ?? this.addressOf(ref);
@@ -1343,6 +1348,7 @@ class Interpreter {
     if (!address) return null;
     if (node.address) this.registryOf(address, node.loc);
     const holder = this.names.get(this.nameOf(address));
+    if (holder && !holder.task?.done && node.unlessTaken) return { taken: address };
     if (holder && !(holder.task?.done)) throw new PLError(`${holder.name} is already registered as ${node.address ? format(address, this.nil, true) : `\`${address}\``}`, node.loc);
     this.names.set(this.nameOf(address), ref);
     if (node.address) ref.address = address;
@@ -1350,7 +1356,7 @@ class Interpreter {
   }
 
   /** Addresses with the same content are the same address. */
-  nameOf(address) { return address?.k === 'address' ? format(address) : address; }
+  nameOf(address) { return address?.k === 'address' ? `${format(address)}${address.node && address.node !== this.nodes?.[0] ? ` ${address.node.id}` : ''}` : address; }
 
   /** Checks an address and finds the registry in it. */
   registryOf(address, loc) {
@@ -1382,6 +1388,7 @@ class Interpreter {
       ActorDecl: function* () { for (;;) yield* rt.scoped(node.body, rt.globals); },
     }[node.type], ref.name);
     task.ref = ref;
+    task.node = last?.node ?? ref.parent?.task?.node ?? task.node;
     ref.task = task;
     // A process id belongs to one life of an actor, so its waiting messages end with it.
     if (last && this.cfg.actorAddress !== 'pid') for (const item of last.mailbox.splice(0)) { item.holder = task; task.mailbox.push(item); }

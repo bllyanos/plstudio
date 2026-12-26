@@ -22,7 +22,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   moduleUnit: 'file', importStyle: 'qualified', resolution: 'relative', cycles: 'forbid', entryPoint: 'main',
   memory: 'gc', cleanup: 'defer', errors: 'result', unusedResult: 'error',
   concurrency: 'async_await', awaitStyle: 'prefix', channelOps: 'arrow',
-  actorForm: 'server', handlers: 'split', protocol: 'checked', protocols: 'none', messageSyntax: 'operator', messageTypes: 'fixed', delegation: 'none', laterReplies: 'none', startHandler: 'none', messageWords: 'none', emptyMessage: 'parens', messageCalls: 'none', tasks: 'none', sharedTables: 'none', addressKind: 'none', actorAddress: 'ref', actorState: 'next', replyStyle: 'value', addressForm: 'call', mailbox: 'unbounded', onCrash: 'supervisor', superviseStyle: 'otp',
+  actorForm: 'server', handlers: 'split', protocol: 'checked', protocols: 'none', messageSyntax: 'operator', messageTypes: 'fixed', delegation: 'none', laterReplies: 'none', startHandler: 'none', takenNames: 'crash', nodeNames: 'own', messageWords: 'none', emptyMessage: 'parens', messageCalls: 'none', tasks: 'none', sharedTables: 'none', addressKind: 'none', actorAddress: 'ref', actorState: 'next', replyStyle: 'value', addressForm: 'call', mailbox: 'unbounded', onCrash: 'supervisor', superviseStyle: 'otp',
   monitoring: 'both', downStyle: 'message', askResult: 'crash', askTimeout: 'limit', lostMessage: 'drop', unknownMessage: 'crash',
   sharing: 'copy', scheduling: 'preempt', programEnd: 'wait',
   manifest: 'toml', registry: 'central', depStore: 'project', versioning: 'newest', lockfile: 'lock',
@@ -72,6 +72,11 @@ export const delegates = (c) => canDelegate(c) && c.delegation === 'delegate';
 const canReplyLater = (c) => canDelegate(c) && checksMessages(c) && c.stdlibNames === 'modules';
 /** `on Take() Item from caller`: the server keeps who waits, and `actors.reply` replies later. */
 export const repliesLater = (c) => canReplyLater(c) && c.laterReplies === 'from';
+const canShareNames = (c) => isActors(c) && c.actorAddress === 'registry' && c.blocks !== 'sexpr';
+/** `spawn Room() as rooms("tea") unless taken`: whoever has the name already stays, and its address comes out. */
+export const asksWhetherTaken = (c) => canShareNames(c) && c.takenNames === 'unless';
+/** `registry rooms: Room across nodes`: the names of all programs in a cluster. */
+export const namesNodes = (c) => canShareNames(c) && c.nodeNames === 'across';
 const canStart = (c) => isServer(c) && c.handlers === 'shared' && c.blocks !== 'sexpr';
 /** `on Start` runs by itself before the first message, and nobody can send it. */
 export const runsStart = (c) => canStart(c) && c.startHandler === 'on';
@@ -948,6 +953,18 @@ export const STEPS = [
           opt('call', 'users("user:1")', 'The registry turns a name into an address, so it always shows which actor is meant.'),
           opt('at', '"user:1@users"', 'One text for everything, like an email address.'),
           opt('path', '"users/user:1"', 'One text for everything, like a path.'),
+        ],
+      },
+      {
+        key: 'takenNames', label: 'Starting an actor whose name is in use', under: ['actorAddress', 'registry'], when: canShareNames, options: [
+          opt('crash', 'Always a crash', 'A server in front of the registry decides who may start one, so that two do not try at once.'),
+          opt('unless', 'unless taken', '`spawn Room(name) as rooms(name) unless taken` starts an actor if the name is free, and gives the address of whoever has it either way. The `whereis_or_start` that many write by hand in Erlang.'),
+        ],
+      },
+      {
+        key: 'nodeNames', label: 'Names on several machines', under: ['actorAddress', 'registry'], when: canShareNames, options: [
+          opt('own', 'Every machine has its own', 'A registry belongs to one running program. To reach others, programs talk over HTTP or a database.'),
+          opt('across', 'across nodes', '`registry rooms: Room across nodes` has the same names on all machines that joined a cluster, and messages go wherever the actor is. The `global` of Erlang, and Horde in Elixir. Here a program that joins runs as three nodes.'),
         ],
       },
       {
