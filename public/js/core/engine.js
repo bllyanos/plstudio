@@ -1,4 +1,6 @@
 import { tokenize } from './lexer.js';
+import { describedIn } from './library/index.js';
+import { hasServices } from './schema.js';
 import { parse } from './parser.js';
 import { link, splitFiles } from './modules.js';
 import { check } from './checker.js';
@@ -22,6 +24,8 @@ export function compile(code, cfg) {
     build.ast = { type: 'Program', body: files[0].marked ? files.map((f) => ({ type: 'File', path: f.path, body: f.body })) : files[0].body };
     build.nodes = countNodes(build.ast);
     build.program = link(files, cfg);
+    // A program can ask what stands above its own types.
+    if (hasServices(cfg)) build.program.docs = describedIn(tokens, cfg);
     build.errors = check(build.program, cfg);
     if (cfg.unusedName === 'error') build.errors.push(...unusedNames(build.program, cfg, tokens));
     if (cfg.unusedName === 'warn' && !build.errors.length) build.warnings = unusedNames(build.program, cfg);
@@ -34,10 +38,10 @@ export function compile(code, cfg) {
 }
 
 /** Compiles and runs. A program with compile errors never starts. */
-export function run(code, cfg) {
+export function run(code, cfg, maxSteps) {
   const build = compile(code, cfg);
   if (build.errors.length) return { ...build, output: [], error: build.errors[0], clock: 0 };
-  return { ...build, ...execute(build.program, cfg) };
+  return { ...build, ...execute(build.program, cfg, null, maxSteps) };
 }
 
 /** Compiles and runs the tests, each in a fresh program. */

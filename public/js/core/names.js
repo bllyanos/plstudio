@@ -120,9 +120,10 @@ export function unusedNames(program, cfg, tokens = []) {
 
   // Functions can stand above the values they use, so those are looked at last.
   const top = new Block(null, true);
+  const own = program.all.filter((n) => !n.inLibrary);
   const later = (node) => node.type === 'Fn' || node.type.endsWith('Decl');
-  for (const node of program.all.filter((n) => !later(n))) walk(node, top);
-  for (const node of program.all.filter(later)) walk(node, top);
+  for (const node of own.filter((n) => !later(n))) walk(node, top);
+  for (const node of own.filter(later)) walk(node, top);
   for (const t of program.tests) within(top, (block) => all(t.body, block), true);
   // A constant may be there for later, or for another module. In a script it is a name like any other.
   if (cfg.entryPoint === 'top' && program.modules === 1) close(top);

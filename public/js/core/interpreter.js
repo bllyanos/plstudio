@@ -1,5 +1,5 @@
 import { endsWithState, repliesAnytime, callsRegistries, concatSign, hasChars, joinAddress, marksFields, mutableKeyword, nullLiteral, setsNextState, sizedTypes, splitAddress } from './lexer.js';
-import { applies, checksMessages, hasTraits, saysVoid } from './schema.js';
+import { applies, checksMessages, hasServices, hasTraits, saysVoid } from './schema.js';
 import { canonicalName, convertName } from './naming.js';
 import { PLError, foreignWordHint } from './errors.js';
 import { BUILTINS, ProgramEnd, asFunction, builtin, inModules, onlyFunctions } from './builtins.js';
@@ -9,8 +9,10 @@ import { C_LIBRARY, FILES } from './library.js';
 import { versionsOf } from './patterns.js';
 import { hiddenField } from './shapes.js';
 import { readJson } from './formats.js';
+import { nativeFor } from './library/index.js';
 
 const MAX_STEPS = 3_000_000;
+const MAX_SIZE = 20_000_000; // items or letters in one value
 const MAX_DEPTH = 400;
 const MAX_LINES = 500;
 /** How much one task may do before another gets a turn. */
@@ -30,6 +32,15 @@ class Signal { constructor(kind, value, loc) { this.kind = kind; this.value = va
 const slot = (_, i) => `#${i}`;
 const either = (counts) => [...counts].sort((a, b) => a - b).join(', ').replace(/, (\d+)$/, ' or $1');
 class LimitError extends PLError {}
+/** A call that is the last thing a function does. The function is over before it starts, so it takes no more room. */
+class Tail { constructor(f, args, loc) { this.f = f; this.args = args; this.loc = loc; } }
+/** Every call in a body that is the last thing it does. */
+function lastCalls(x, out) {
+  if (Array.isArray(x)) lastCalls(x.at(-1), out);
+  else if (x?.type === 'Call') out.add(x);
+  else if (x?.type === 'Block') lastCalls(x.body, out);
+  else if (x?.type === 'If') { lastCalls(x.then, out); lastCalls(x.else, out); } else if (x?.type === 'Match' || x?.type === 'Versions') for (const a of x.arms) lastCalls(a.body, out);
+}
 /** A call to an actor that nobody will answer. */
 class NoAnswer extends PLError {}
 
@@ -46,8 +57,10 @@ class Env {
  * channels and actors can pause; a deterministic scheduler with a virtual clock
  * decides who continues.
  */
-export function execute(program, cfg, test = null) {
+export function execute(program, cfg, test = null, maxSteps = MAX_STEPS) {
   const rt = new Interpreter(cfg);
+  rt.maxSteps = maxSteps;
+  rt.program = program;
   let error = null;
   try {
     rt.run(test ? program.library : program.body, test);
@@ -77,6 +90,9 @@ class Interpreter {
     this.timers = [];
     this.tasks = [];
     this.types = new Map();
+    this.traits = new Set();
+    this.endless = hasServices(cfg) && cfg.returnStyle === 'implicit'; // functions of the library go round by calling themselves
+    this.last = new Set(); // the calls that are the last thing a function does
     this.impls = new Map(); // the functions of traits, by trait, name and type
     this.within = new Map(); // the types that have another type as one of their shapes
     this.decls = new Map(); // every declared type, with everything that was said about it
@@ -106,7 +122,7 @@ class Interpreter {
     this.hoist(body);
     this.precompute(body);
     const self = this;
-    let overtime = null;
+    let overtime = null, idle = null; // since when nothing but the library waits for a time
     const main = this.main = this.spawn(() => self.framed(self.globals, function* () {
       yield* self.block(body, self.globals);
       if (test) {
@@ -131,7 +147,9 @@ class Interpreter {
       }
       if (progressed) continue;
       if (main.done) overtime ??= this.clock;
-      if (this.timers.length) {
+      if (this.timers.some((t) => !t.quiet)) idle = null; else if (this.timers.length) idle ??= this.clock;
+      const isOver = idle !== null && (main.asleep || this.clock > idle + MAX_OVERTIME);
+      if (this.timers.length && !isOver) {
         this.timers.sort((a, b) => a.at - b.at);
         const next = this.timers.shift();
         this.clock = next.at;
@@ -153,7 +171,9 @@ class Interpreter {
       step = task.gen.next();
     } catch (e) {
       if (e instanceof ProgramEnd) throw e;
-      this.end(task, task.ref && e instanceof Signal && e.kind === 'stop' ? null : e);
+      const isStop = task.ref && e instanceof Signal && e.kind === 'stop';
+      if (isStop && e.value) task.lastWord = e.value;
+      this.end(task, isStop ? null : e);
       return;
     }
     task.depth = this.depth;
@@ -177,12 +197,12 @@ class Interpreter {
     }
     if (task.future) { this.retire(task, ''); Object.assign(task.future, { done: true, value, error }); return; }
     const failure = error && this.uncaught(error);
-    this.retire(task, failure ? failure.message : 'normal');
+    this.retire(task, failure ? failure.message : task.lastWord ?? 'normal');
     if (failure && (!task.ref || error instanceof LimitError || this.cfg.onCrash === 'escalate')) throw failure;
     const children = task.ref ? this.retireChildren(task.ref) : [];
-    if (task.ref) this.recover(task.ref, failure);
+    const others = task.ref ? this.recover(task.ref, failure) : [];
     // Whoever restarts has done so by now, so the news arrives when the new actor can be reached.
-    for (const over of [...children, task]) this.announce(over);
+    for (const over of [...children, task, ...others]) this.announce(over);
   }
 
   retire(task, reason) {
@@ -190,6 +210,8 @@ class Interpreter {
     task.reason = reason;
     this.tasks.splice(this.tasks.indexOf(task), 1);
     this.unwind(task);
+    for (const f of task.ends ?? []) f();
+    if (task.item?.receipt) this.rouse(task.item.receipt);
     // Nobody is left to wait for these. After main, `programEnd` decides.
     if (task !== this.main) for (const other of [...this.tasks]) if (other.starter === task) this.retire(other, 'shutdown');
     for (const f of this.files) if (f.owner === task && !f.closed) { f.closed = true; this.print(`[${f.path} was left open]`); }
@@ -200,11 +222,24 @@ class Interpreter {
     const { current, depth } = this;
     this.current = task;
     try {
-      for (let step = task.gen.return(); !step.done;) step = task.gen.next();
+      for (let step = task.gen.return(); !step.done; step = task.gen.next()) {
+        if (!step.value || step.value()) continue;
+        this.spawn(() => this.finish(task.gen, step.value), task.name); // it waits for somebody, so others have to go on meanwhile
+        break;
+      }
     } catch (e) {
       if (!(e instanceof PLError || e instanceof Signal)) throw e;
     }
     Object.assign(this, { current, depth });
+  }
+
+  *finish(gen, ready) {
+    try {
+      yield ready;
+      for (let step = gen.next(); !step.done; step = gen.next()) yield step.value;
+    } catch (e) {
+      if (!(e instanceof PLError || e instanceof Signal)) throw e;
+    }
   }
 
   /** Children never outlive their supervisor. They go in reverse order, as they may rely on earlier ones. */
@@ -220,24 +255,26 @@ class Interpreter {
   /** Monitors hear how a task ended. Links end with it, unless it ended normally. */
   announce(task) {
     for (const { watcher, who, loc } of task.watchers) if (!watcher.done) watcher.mailbox.push({ value: variant('Down', who, task.reason), asked: null, loc });
-    if (task.reason === 'normal') return;
+    if (task.reason === 'normal' || !task.reason) return;
     for (const [other, loc] of task.links) this.end(other, new PLError(`its link ${task.name} ${task.reason === 'shutdown' ? 'was shut down' : `crashed: ${task.reason}`}`, loc));
   }
 
-  /** One life of an actor is over. Decides who starts again, and says so in the output. */
+  /** One life of an actor is over. Decides who starts again, and says so in the output. Gives who else had to end for that. */
   recover(ref, failure) {
     const { parent } = ref;
     const say = (what) => this.print(`[${ref.name} ${failure ? `crashed: ${failure.message}` : 'stopped'}. ${what}]`);
     if (this.cfg.onCrash === 'restart' && failure) {
-      if (ref.restarts >= MAX_RESTARTS) return say('Too many restarts, stopped');
+      if (ref.restarts >= MAX_RESTARTS) { say('Too many restarts, stopped'); return []; }
       ref.restarts++;
       say('Restarted');
-      return this.startActor(ref);
+      this.startActor(ref);
+      return [];
     }
     const child = parent?.children.find((c) => c.ref === ref);
     if (!child || parent.task.done || child.restart === 'temporary' || (child.restart === 'transient' && !failure)) {
       if (child?.dynamic) parent.children.splice(parent.children.indexOf(child), 1);
-      return failure && say('Stopped');
+      if (failure) say('Stopped');
+      return [];
     }
 
     const { strategy, limit } = parent.actor.node;
@@ -245,7 +282,8 @@ class Interpreter {
     parent.recent = parent.recent.filter((at) => this.clock - at < per);
     if (parent.recent.length >= count) {
       say(`${parent.name} gives up`);
-      return this.end(parent.task, new PLError(`its actors ended more than ${count} times in ${per} ms`, failure?.loc ?? ref.loc));
+      this.end(parent.task, new PLError(`its actors ended more than ${count} times in ${per} ms`, failure?.loc ?? ref.loc));
+      return [];
     }
     parent.recent.push(this.clock);
     const position = parent.children.indexOf(child);
@@ -254,7 +292,7 @@ class Interpreter {
     const again = parent.children.filter((c) => c === child || (others.includes(c) && c.restart !== 'temporary'));
     say(`${parent.name} restarted ${again.length === 1 ? 'it' : again.map((c) => c.ref.name).join(', ')}`);
     for (const c of again) this.startActor(c.ref);
-    for (const task of over) this.announce(task);
+    return over;
   }
 
   uncaught(e) {
@@ -306,10 +344,11 @@ class Interpreter {
     yield* this.wait(() => false, loc);
   }
 
-  timer(ms, value) {
+  /** One that is `quiet` belongs to the library, and does not keep a program going that waits for nothing else. */
+  timer(ms, value, quiet = false) {
     const future = { k: 'future', done: false, value, error: null };
     if (ms === Infinity) return Object.assign(future, { endless: true });
-    this.timers.push({ at: this.clock + Math.max(0, ms), future });
+    this.timers.push({ at: this.clock + Math.max(0, ms), future, quiet });
     return future;
   }
 
@@ -448,6 +487,7 @@ class Interpreter {
     }
     const sign = concatSign(this.cfg);
     if (op === (sign === '+' ? '+' : '<>')) {
+      this.costs((a?.length ?? a?.data?.length ?? 0) + (b?.length ?? b?.data?.length ?? 0));
       if (typeof a === 'string' && typeof b === 'string') return a + b;
       if (Array.isArray(a) && Array.isArray(b)) return [...a, ...b];
       if (a instanceof Bytes && b instanceof Bytes) return new Bytes([...a.data, ...b.data]);
@@ -575,13 +615,30 @@ class Interpreter {
     for (const [key, v] of Object.entries(value)) if (key !== 'loc') this.precompute(v);
   }
 
+  // ---- the library that is written in the language
+  /** Something of the library, by the name it has there. A program can have the same name for something else. */
+  ofLibrary(module, name, what) {
+    const own = `${module}.${name}`;
+    if (what === 'name') return this.traits.has(own) ? own : name;
+    return (this.globals.find(own) ?? this.globals.find(name)).value;
+  }
+  /** What `##` says above a declaration, or above one of its fields or shapes. */
+  docsOf(decl, name = null) {
+    const docs = this.program?.docs ?? [], line = decl?.loc?.line;
+    if (!line) return '';
+    if (name === null) return docs.find((d) => d.line === line)?.text ?? '';
+    const next = Math.min(...this.program.all.map((n) => n.loc?.line).filter((l) => l > line));
+    return docs.find((d) => d.line >= line && d.line < next && d.name === shortName(name) && (d.line > line || decl.kind === 'adt'))?.text ?? '';
+  }
+
   // ---- declarations
   hoist(body) {
     // Classes know the ones they extend, wherever those stand.
     for (const node of body) if (node.type === 'TypeDecl') this.decls.set(node.name, node);
     for (const node of this.decls.values()) this.declareType(node);
     for (const node of body) {
-      if (node.type === 'Fn') this.define(node, this.globals);
+      if (node.type === 'Fn' || (node.type === 'ExternDecl' && node.inLibrary)) this.define(node, this.globals);
+      else if (node.type === 'AnnotationDecl') this.globals.declare(node.name, { k: 'note', name: node.name }, false);
       else if (node.type === 'ActorDecl' || node.type === 'ServerDecl' || node.type === 'SupervisorDecl') this.globals.declare(node.name, { k: 'actor', name: node.name, node }, false);
       else if (node.type === 'ProtocolDecl') this.globals.declare(node.name, { k: 'protocol', name: node.name, node }, false);
       else if (node.type === 'RegistryDecl') this.declareRegistry(node);
@@ -590,7 +647,7 @@ class Interpreter {
         if (!c) throw new PLError(externMessage(node.symbol ?? node.name), node.loc);
         this.globals.declare(node.name, { k: 'native', name: node.name, spec: { min: node.params.length, max: node.params.length, fn: (rt, args) => c.fn(...args) } }, false);
       }
-      else if (node.type === 'TraitDecl' && hasTraits(this.cfg)) for (const m of node.methods) this.globals.declare(`${node.name}.${m.name}`, { ...this.closure(m, this.globals), name: `${node.name}.${m.name}`, trait: node.name, of: m.name, decides: m.params.findIndex((p) => p.ann.name === 'Self') }, false);
+      else if (node.type === 'TraitDecl' && hasTraits(this.cfg)) for (const m of (this.traits.add(node.name), node.methods)) this.globals.declare(`${node.name}.${m.name}`, { ...this.closure(m, this.globals), name: `${node.name}.${m.name}`, trait: node.name, of: m.name, decides: m.params.findIndex((p) => p.ann.name === 'Self') }, false);
       else if (node.type === 'ImplDecl' && hasTraits(this.cfg)) for (const m of node.methods) this.impls.set(`${node.trait}.${m.name} ${node.target}`, this.closure(m, this.globals));
       else if (node.type === 'ImplDecl') this.addMethods(node.target, node.methods);
     }
@@ -658,22 +715,34 @@ class Interpreter {
 
   closure(node, env) {
     const params = node.params.map((p) => p.name ?? p).filter((p) => p !== 'self');
-    return { k: 'fn', slots: versionsOf(node) ? params.map(slot) : params, name: node.name ?? 'lambda', params, ret: node.ret, anns: node.params.filter((p) => p.name !== 'self').map((p) => p.ann ?? null), defaults: node.params.filter((p) => p.name !== 'self').map((p) => p.default ?? null), body: node.body, async: Boolean(node.async), env, lambda: node.type === 'Lambda' };
+    if (this.endless && node.body) lastCalls(node.body, this.last);
+    const native = node.inLibrary ? nativeFor(node.name, params.length, Boolean(node.body)) : null;
+    return { k: 'fn', ...(native && { native }), ...(node.inLibrary && !native && !node.body && { native: () => { throw new LimitError(`the simulator cannot do what \`${node.name}\` does`, this.lastLoc); } }), slots: versionsOf(node) ? params.map(slot) : params, name: node.name ?? 'lambda', params, ret: node.ret, anns: node.params.filter((p) => p.name !== 'self').map((p) => p.ann ?? null), defaults: node.params.filter((p) => p.name !== 'self').map((p) => p.default ?? null), body: node.body, async: Boolean(node.async), env, lambda: node.type === 'Lambda' };
   }
 
   // ---- calls
-  *call(f, args, loc, self) {
+  *call(f, args, loc, self, types = null) {
     if (f?.k === 'native') return yield* this.callBuiltin(f.name, f.spec, args, loc);
     if (f?.k === 'type') return this.construct(f, args.map((value) => ({ value })), loc);
     if (f?.k === 'struct' && f.ctor && !f.fields.size && !args.length) return f;
     if (f?.k !== 'fn') throw new PLError(`${typeName(f)} is not callable`, loc);
+    const { reads, binds } = f;
     f = this.versionFor(f, args.length, [], loc);
     if (args.length < f.params.length && f.defaults[args.length]) args = yield* this.withDefaults(f, args);
     if (args.length !== f.params.length) throw new PLError(`${f.name} takes ${f.params.length} argument${f.params.length === 1 ? '' : 's'}, got ${args.length}`, loc);
+    if (f.native) {
+      const result = f.native(this, args, loc, reads);
+      return this.asWritten(f.ret, typeof result?.next === 'function' ? yield* result : result, loc);
+    }
     if (f.trait) return yield* this.call(this.implFor(f, args[f.decides], loc), args, loc);
     const env = new Env(f.env, !f.lambda);
     f.slots.forEach((p, i) => env.declare(p, this.asWritten(f.anns[i], this.own(args[i]), loc), this.cfg.mutability === 'mutable_default'));
+    if (binds) env.declare('#types', binds, false);
     if (self !== undefined) { env.declare('self', self, false); env.declare('this', self, false); }
+    if (types && !f.async) {
+      if (!types.includes(f.ret)) types.push(f.ret);
+      return yield* this.inside(f, env, loc);
+    }
     if (!f.async) return yield* this.invoke(f, env, loc);
     const future = { k: 'future', done: false, value: undefined, error: null };
     const rt = this;
@@ -713,7 +782,12 @@ class Interpreter {
     return full;
   }
 
-  *invoke(f, env, loc) { return this.asWritten(f.ret, yield* this.inside(f, env, loc), loc); }
+  *invoke(f, env, loc) {
+    let value = yield* this.inside(f, env, loc);
+    const types = [f.ret];
+    while (value instanceof Tail) value = yield* this.call(value.f, value.args, value.loc, undefined, types);
+    return types.reduceRight((v, type) => this.asWritten(type, v, loc), value);
+  }
 
   *inside(f, env, loc) {
     if (++this.depth > MAX_DEPTH) throw new LimitError(`stack overflow: more than ${MAX_DEPTH} nested calls`, loc);
@@ -727,6 +801,8 @@ class Interpreter {
       });
     } catch (e) {
       if (e instanceof Signal && e.kind === 'return') return e.value;
+      // Nobody can look into the library, so what goes wrong there is shown where it is called.
+      if (e instanceof PLError && !e.line && loc) Object.assign(e, { line: loc.line, col: loc.col });
       // A function never ends a loop of the one that called it.
       if (e instanceof Signal && (e.kind === 'break' || e.kind === 'continue')) throw this.uncaught(e);
       throw e;
@@ -739,8 +815,10 @@ class Interpreter {
     if (args.length < spec.min || args.length > (spec.max ?? Infinity)) {
       throw new PLError(`${name} takes ${spec.min === spec.max ? spec.min : `at least ${spec.min}`} argument${spec.min === 1 ? '' : 's'}, got ${args.length}`, loc);
     }
-    const result = spec.fn(this, args, loc);
-    return typeof result?.next === 'function' ? yield* result : result;
+    let result = spec.fn(this, args, loc);
+    if (typeof result?.next === 'function') result = yield* result;
+    if (typeof result === 'string' || Array.isArray(result) || result instanceof Bytes) this.costs(result.length ?? result.data.length);
+    return result;
   }
 
   construct(type, args, loc) {
@@ -787,6 +865,7 @@ class Interpreter {
       if (method) return yield* this.call(method, args.slice(1), node.loc, this.alive(args[0], node.loc));
     }
     const f = yield* this.ev(callee, env);
+    if (f?.k === 'fn' && this.last.has(node) && !f.native && !this.frameOf(env)?.later.length) return new Tail(f, args, node.loc);
     return yield* this.call(f, f?.spec?.alike ? this.alike(args, piped ? [null, ...node.args] : node.args, node.loc) : args, node.loc);
   }
 
@@ -819,7 +898,7 @@ class Interpreter {
     this.alive(object, loc);
     if (object?.k === 'struct' && object.fields.has(name)) { this.visible(object, name, from, loc); return object.fields.get(name); }
     if (object?.k === 'address' && name === 'name') return object.name;
-    if (object?.k === 'ref' && name === 'name' && !object.children && callsRegistries(this.cfg)) return ''; // in no registry, so it has none
+    if (object?.k === 'ref' && name === 'name' && !object.children && callsRegistries(this.cfg)) return object.address?.name ?? ''; // in no registry, so it has none
     const children = object?.k === 'ref' ? object.children : object?.k === 'task' ? object.ref?.children : null;
     if (children) {
       const child = children.find((c) => c.name === name);
@@ -840,12 +919,12 @@ class Interpreter {
   *scoped(body, env) { return yield* this.block(body, new Env(env)); }
 
   *ev(node, env) {
-    if (++this.steps > MAX_STEPS) throw new LimitError(`stopped after 3 million steps: an endless loop, or more work than the simulator allows${this.tasks.length > 1 && !this.preempts ? `. ${this.current.name} never waits, so nobody else got a turn` : ''}`, node.loc);
+    if (++this.steps > this.maxSteps) throw new LimitError(`stopped after ${this.maxSteps / 1_000_000} million steps: an endless loop, or more work than the simulator allows${this.tasks.length > 1 && !this.preempts ? `. ${this.current.name} never waits, so nobody else got a turn` : ''}`, node.loc);
     if (this.preempts && ++this.slice > SLICE && this.tasks.length > 1) { this.slice = 0; yield always; }
     if (node.loc) this.lastLoc = node.loc;
     const { loc } = node;
     switch (node.type) {
-      case 'Num': return this.fit(node.value, loc);
+      case 'Num': return node.isWide ? node.value : this.fit(node.value, loc);
       case 'Str': case 'Bool': case 'Char': case 'Bytes': return node.value;
       case 'Default': return yield* this.ev(node.value, this.globals);
       case 'Template': { let text = ''; for (const p of node.parts) text += format(yield* this.ev(p, env), this.nil); return text; }
@@ -866,8 +945,12 @@ class Interpreter {
       }
       case 'Null': return this.nil === 'None' ? NONE : null;
       case 'Ident': {
+        if (node.isType) return { k: 'type', name: node.name };
         const value = this.lookup(node.name, env, loc);
-        if (node.reads) return { ...value, spec: { ...value.spec, fn: (rt, [text], at) => readJson(rt, text, node.reads, at) } };
+        const now = (t) => { const own = env.find('#types')?.value.get(t?.name); return own ?? (t?.args ? { ...t, args: t.args.map(now) } : t); };
+        if (node.reads && value.k === 'fn') return { ...value, reads: now(node.reads) };
+        if (node.binds && value.k === 'fn') return { ...value, binds: new Map([...node.binds].map(([name, t]) => [name, now(t)])) };
+        if (node.reads) return { ...value, spec: { ...value.spec, fn: (rt, [text], at) => readJson(rt, text, now(node.reads), at) } };
         // A variant without fields is a value as it stands.
         return value?.k === 'type' && value.ctor && !value.fields.length ? this.construct(value, [], loc) : value;
       }
@@ -885,6 +968,7 @@ class Interpreter {
         if (!node.rest) return items;
         const rest = yield* this.ev(node.rest, env);
         if (!Array.isArray(rest)) throw new PLError(`the rest of a list has to be a list, not ${typeName(rest)}`, node.rest.loc ?? loc);
+        this.costs(rest.length);
         return [...items, ...rest];
       }
       case 'Tuple': return tuple(yield* this.evalArgs(node.items, env));
@@ -1030,7 +1114,7 @@ class Interpreter {
         const value = yield* this.message(node.message, env);
         if (delay === null) { yield* this.tell(address, value, loc); return node.gives ? address : undefined; }
         const rt = this;
-        const due = this.timer(delay);
+        const due = this.timer(delay, undefined, !loc);
         this.find(address, loc); // an address that makes no sense is noticed now
         this.spawn(function* () { yield* rt.wait(() => due.done, loc); if (!(rt.find(address, loc)?.done ?? true)) yield* rt.tell(address, value, loc); }, 'a delayed message');
         return node.gives ? address : undefined;
@@ -1132,7 +1216,9 @@ class Interpreter {
       throw new PLError(`${format(value, this.nil, true)} cannot be delivered: ${target ? `${target.name} has stopped` : `nobody is registered as ${format(address, this.nil, true)}`}`, loc);
     }
     this.receiver(address, loc);
-    yield* this.deliver(address, { value, asked: null, loc });
+    const receipt = this.current.receipt ? this.current : null;
+    this.current.receipt = false;
+    yield* this.deliver(address, { value, asked: null, loc, receipt });
   }
 
   /** Sends a message and waits for the reply. */
@@ -1209,7 +1295,7 @@ class Interpreter {
   /** What stays the same through every life of an actor. Supervisors prepare their children too. */
   *actorRef(actor, args, loc, parent) {
     const { node } = actor;
-    const ref = { k: 'ref', name: shortName(actor.name), actor, args, loc, parent, task: null, restarts: 0 };
+    const ref = { k: 'ref', name: shortName(actor.name), actor, args, loc, parent, task: null, restarts: 0, starter: this.current };
     if (node.type !== 'SupervisorDecl') return ref;
     for (let p = parent; p; p = p.parent) if (p.actor === actor) throw new PLError(`${actor.name} supervises itself, so it would never finish starting`, loc);
     Object.assign(ref, { children: [], recent: [] });
@@ -1323,9 +1409,29 @@ class Interpreter {
   /** Messages to an actor that is gone are dropped, as nobody is left to read them. */
   *deliver(address, item, due = null) {
     item.holder = this.taskOf(address, item.loc);
-    const full = () => { item.holder = this.taskOf(address, item.loc); return !item.holder.done && item.holder.mailbox.length >= MAILBOX_SIZE; };
-    if (this.cfg.mailbox === 'bounded') yield* this.wait(() => !full() || due?.done, item.loc);
+    const full = () => { item.holder = this.taskOf(address, item.loc); return !item.holder.done && item.holder !== this.current && item.holder.mailbox.length >= MAILBOX_SIZE; }; // nobody can wait for itself
+    if (this.cfg.mailbox === 'bounded' && !item.receipt) yield* this.wait(() => !full() || due?.done, item.loc);
     if (!item.holder.done && !due?.done) item.holder.mailbox.push(item);
+  }
+
+  /** Something happened to a connection of this actor, or its last message with a receipt is done. */
+  rouse(task) { if (!task.done) task.mailbox.push({ value: variant('Ready'), asked: null, loc: null }); }
+
+  /** Ends the running actor, for a reason that others may hear. */
+  leave(reason) { throw new Signal('stop', reason, null); }
+
+  /** Ends another task wherever it stands, and nobody is told that something went wrong. What it put off still runs. */
+  cut(task) {
+    if (!task || task.done) return;
+    this.retire(task, '');
+    if (task.future) Object.assign(task.future, { done: true, value: undefined, error: new PLError('nobody needs it any more', null) });
+    this.announce(task);
+  }
+
+  /** Making something large counts as many steps, and nothing can be so large that the page has no room for it. */
+  costs(size) {
+    if (size > MAX_SIZE) throw new LimitError(`stopped: this has more than ${MAX_SIZE / 1_000_000} million parts, which is more than the simulator has room for`, this.lastLoc);
+    this.steps += size >> 6;
   }
 
   /** What the names of a handler stand for right now, as its server goes on and changes them. */
@@ -1354,7 +1460,8 @@ class Interpreter {
   }
 
   /** Gives a reply to somebody who waits, and says whether anybody still did. */
-  replyTo({ item }, value) {
+  replyTo({ item, ret }, value) {
+    value = this.asWritten(ret, value, item.loc);
     const { asked, from } = item;
     if (!asked || asked.done || asked.over || from.done) return false;
     Object.assign(asked, { done: true, value: this.copies ? deepCopy(value) : value });
@@ -1385,6 +1492,7 @@ class Interpreter {
     for (;;) {
       yield* this.wait(() => task.mailbox.length > 0, loc);
       const item = task.mailbox.shift();
+      if (item.stops) throw new Signal('stop', undefined, loc);
       Object.assign(task, { item, pending: new Map() });
       const result = yield* this.handle(node, item, state);
       for (const [name, value] of task.pending) state.vars.get(name).value = value;
@@ -1393,6 +1501,7 @@ class Interpreter {
         Object.assign(item.asked, { done: true, value: this.copies ? deepCopy(result) : result });
       }
       task.item = null;
+      if (item.receipt) this.rouse(item.receipt);
     }
   }
 
@@ -1416,7 +1525,7 @@ class Interpreter {
     const env = new Env(state);
     handler.params.forEach((p, i) => env.declare(versionsOf(handler) ? slot(p, i) : p.name, this.asWritten(p.ann, args[i], loc), this.cfg.mutability === 'mutable_default'));
     if (handler.from) {
-      env.declare(handler.from, { k: 'caller', item }, false);
+      env.declare(handler.from, { k: 'caller', item, ret: handler.ret }, false);
       // Without a type for its reply, a handler has no way to say that it replies now.
       Object.assign(item, { hasFrom: true, later: !handler.ret });
     }

@@ -1,4 +1,4 @@
-import { applies, packsBytes, checksMessages, delegates, givesTasks, sharesTables, hasNotes, hasPatterns, hasProtocols, hasTraits, saysMessages, wholeSign } from './schema.js';
+import { applies, packsBytes, checksMessages, delegates, givesTasks, sharesTables, hasNotes, hasPatterns, hasProtocols, hasServices, hasTraits, saysMessages, wholeSign } from './schema.js';
 import { canonicalName } from './naming.js';
 import { Float } from './values.js';
 
@@ -201,6 +201,7 @@ export function keywordsFor(cfg) {
 
 /** The names of types and of the values in them that come with the language. */
 export const builtinTypes = (cfg) => new Set([
+  ...(hasServices(cfg) ? ['Type'] : []),
   'Int', 'Float', 'String', 'Bool', 'Unit', 'Void', 'Any', 'List', 'Tuple', 'Option', 'Result', 'Error', 'Future',
   'Channel', 'Pid', 'Ref', 'Address', 'Response', 'Map', 'File', 'Some', 'Ok', 'Err',
   ...sizedTypes(cfg), ...(cfg.decimals === 'builtin' ? ['Decimal'] : []), ...(hasChars(cfg) ? ['Char'] : []), ...(cfg.bytesType === 'own' ? ['Bytes'] : []), ...(cfg.sets === 'builtin' ? ['Set'] : []), ...(givesTasks(cfg) ? ['Task'] : []), ...(sharesTables(cfg) ? ['Table', 'View'] : []),

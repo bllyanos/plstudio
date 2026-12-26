@@ -58,6 +58,22 @@ a copy until the database has all of it. **Save** puts a version in the library,
 `npm run export -- swarm ../swarmlang` writes the specification and the blueprint of a saved design into a folder.
 PL Studio does not have to run for it.
 
+## The library for services
+
+A design with the same meaning as swarm can bring a web server, SQLite, a store, jobs, YAML, cryptography and more along:
+the option is **Programs that run as a service**. That library is written in the language itself. PL Studio keeps a copy of its sources, and
+takes the specification from them. The simulator runs them as they are, and only does itself what they declare as `extern`.
+
+```
+npm run library -- compare ../swarmlang        what is new or different there, and what the simulator cannot do
+npm run library -- update ../swarmlang         takes the sources over
+npm run library -- run ../swarmlang [names]    its programs in the simulator, next to what they really print
+```
+
+Everything happens in memory. A program reaches the servers that it starts itself, over HTTP, WebSockets and TCP, but no
+other host, and nothing secure. There is no SQL: a database only knows the statements of `kv` and `jobs`. A hash of
+a password looks like Argon2id, but only the run that made it can check it. Whoever needs any of that hears it as a clear error.
+
 ## Layout
 
 ```
@@ -68,6 +84,7 @@ public/js/core/  The language engine. No DOM, runs in Node and the browser
   printer*.js      Tree to source, for any configuration
   lexer.js, parser*.js, checker.js, interpreter.js
   builtins.js      The standard library, with the signatures that the checker and the spec use
+  library/         The library for services: sources.js is its copy, natives.js what the simulator does for it
   macros.js        Expands macros before anything is checked
   names.js         Finds values that nobody uses
   shapes.js        Fields, variants, defaults, second names, and who may look inside a value

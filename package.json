@@ -9,6 +9,7 @@
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
     "export": "node scripts/export.js",
+    "library": "node scripts/library.js",
     "test": "node --test test/*.test.js"
   }
 }

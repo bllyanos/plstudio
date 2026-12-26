@@ -212,7 +212,7 @@ test('every form of supervision survives printing and parsing in every language'
     const { error, output } = run(code, cfg);
     const context = () => `${error?.message} (line ${error?.line})\n${JSON.stringify(cfg)}\n${code}`;
     assert.equal(error, null, context());
-    // The later worker stands after the first, so rest_for_one takes it along.
-    assert.deepEqual(output, ['[Worker stopped. App restarted Worker, Worker, Worker]', 'first shutdown', 'second normal', 'true true false'], context());
+    // The later worker stands after the first, so rest_for_one takes it along. Whoever ended first is named first.
+    assert.deepEqual(output, ['[Worker stopped. App restarted Worker, Worker, Worker]', 'first normal', 'second shutdown', 'true true false'], context());
   }
 });

@@ -72,7 +72,9 @@ export const typed = (f) => Boolean(f.ret) || f.params.some((p) => p.ann || p.de
 /** Types whose values lead to an actor. */
 export const LEADS = new Set(['Ref', 'Pid', 'Address']);
 
-class Printer {
+const startOf = (m) => (m.kind === 'down' ? 'down' : `${m.kind} ${m.name}`);
+
+export class Printer {
   constructor(vis, cfg) {
     this.used = new Set(); // modules of the library that were named
     this.cfg = cfg;
@@ -258,13 +260,16 @@ class Printer {
   server(node) {
     const state = node.state.map((v) => `state ${this.annotated(this.local(v.name), v.ann)} ${this.cfg.assignOp} ${this.expr(v.value)}${this.semi ? ';' : ''}`).join('\n');
     const handlers = node.handlers.map((m) => {
-      const start = m.kind === 'down' ? 'down' : `${m.kind} ${m.name}`;
-      const open = this.typeParams(m.typeParams);
-      const signature = `${start}${open}${!m.params.length && m.kind !== 'down' && bareMessages(this.cfg) ? '' : `(${m.params.map((p) => this.param(p)).join(', ')})`}${this.returns(m.ret)}${m.from ? ` from ${this.local(m.from)}` : ''}`;
       const arms = versionsOf(m);
-      return arms ? this.versions(m, arms, signature, start) : this.whole(signature, m);
+      return arms ? this.versions(m, arms, this.accepts(m), startOf(m)) : this.whole(this.accepts(m), m);
     });
     return this.block(this.modified(node.vis, `server ${node.name}${this.inputs(node)}`), [state, ...handlers].filter(Boolean).join('\n\n'));
+  }
+
+  /** What a server takes, and what it gives for that. */
+  accepts(m) {
+    const inputs = !m.params.length && m.kind !== 'down' && bareMessages(this.cfg) ? '' : `(${m.params.map((p) => this.param(p)).join(', ')})`;
+    return `${startOf(m)}${this.typeParams(m.typeParams)}${inputs}${this.returns(m.ret)}${m.from ? ` from ${this.local(m.from)}` : ''}`;
   }
 
   supervisor(node) {

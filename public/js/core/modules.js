@@ -6,7 +6,9 @@ import { builtin, homesOf, libraryModules, packageOf } from './builtins.js';
 import { PACKAGES } from './library.js';
 import { commentPrefix, listsTypes, tokenize } from './lexer.js';
 import { holdsType } from './ast.js';
-import { checksMessages, hasTraits, importsLibrary } from './schema.js';
+import { checksMessages, hasServices, hasTraits, importsLibrary } from './schema.js';
+import { libraryFor, libraryHas, sourceModule } from './library/index.js';
+import { LIBRARY_DESIGN } from './library/design.js';
 import { LIBRARY_NOTES } from './formats.js';
 import { PROJECT, PUBLISHED, REQUIRES, manifestFile, solve } from './packages.js';
 
@@ -101,7 +103,18 @@ function candidates({ ref, loc }, from, cfg, solution) {
 
 /** The names of all shapes that a module declares. */
 const shapesIn = (mod) => new Set(mod.files.flatMap((f) => f.body).filter((n) => n.type === 'TypeDecl').flatMap((n) => [...(n.variants ?? []), ...(n.kind === 'adt' ? [] : [n])].map((v) => v.name)));
+/** Whether it is a shape of a type that others can use. */
+const isShapeOf = (mod, name) => mod.files.some((f) => f.body.some((n) => n.type === 'TypeDecl' && n.vis === 'pub' && n.variants?.some((v) => v.name === name)));
 const isUpper = (name) => /^\p{Lu}/u.test(name ?? '');
+
+/** Notes what a file declares, and whether others see it. */
+function declareAll(mod, file, cfg) {
+  for (const node of file.body) {
+    for (const name of node.type === 'Let' ? node.names : /^Fn$|^(Type|Alias|Trait|Actor|Server|Supervisor|Protocol|Extern|Annotation)Decl$/.test(node.type) ? [node.name] : []) {
+      mod.decls.set(name, { public: isPublic(name, node.vis, cfg), type: node.type, ...(node.type === 'TraitDecl' && { lists: node.methods.map((m) => m.name) }) });
+    }
+  }
+}
 
 /**
  * @returns {{body: object[], library: object[], all: object[], tests: object[], trace: object[], solution: object, modules: number}}
@@ -134,10 +147,8 @@ export function link(files, cfg) {
     modules.set(base, mod);
     for (const file of own) {
       checkHeader(file, lastPart(stemOf(file.path)));
+      declareAll(mod, file, cfg);
       for (const node of file.body) {
-        for (const name of node.type === 'Let' ? node.names : /^Fn$|^(Type|Alias|Trait|Actor|Server|Supervisor|Protocol|Registry|Extern|Annotation)Decl$/.test(node.type) ? [node.name] : []) {
-          mod.decls.set(name, { public: isPublic(name, node.vis, cfg), type: node.type, ...(node.type === 'TraitDecl' && { lists: node.methods.map((m) => m.name) }) });
-        }
         if (node.type !== 'Import') continue;
         const native = nativePackage(node.ref, cfg);
         if (!native && libraryModules(cfg).some((m) => m.module === node.ref)) {
@@ -161,13 +172,20 @@ export function link(files, cfg) {
   const reachable = new Set(modules.keys());
   for (const f of files) if (isTestFile(f.path, cfg)) load(baseOf(f));
 
-  // Names stay as written unless two modules use the same one. The entry module goes first.
+  // The parts of the library that stand in the language itself come before everything that uses them.
+  const provided = hasServices(cfg) ? libraryFor([...modules.values()].flatMap((m) => m.files), (mentioned) => (importsLibrary(cfg) ? [...modules.values()].flatMap((m) => m.imports.flatMap((i) => i.library ?? [])) : [...mentioned])) : [];
+  for (const mod of provided) for (const file of mod.files) declareAll(mod, file, LIBRARY_DESIGN);
+  order.unshift(...provided);
+
+  // Names stay as written unless two modules use the same one. The entry module goes first, and the library last.
   const taken = new Set();
-  for (const mod of [main, ...order.filter((m) => m !== main)]) {
+  for (const mod of [main, ...order.filter((m) => m !== main && !m.library), ...provided]) {
     mod.unique = new Map();
     for (const [name, decl] of mod.decls) {
+      // What is no type is always called by its module there.
+      if (mod.library && !/^(Type|Server|Protocol|Trait)Decl$/.test(decl.type)) { mod.unique.set(name, `${mod.name}.${name}`); continue; }
       // These are known everywhere by the name they have, without a module.
-      if ((decl.type === 'TraitDecl' || decl.type === 'RegistryDecl') && taken.has(name)) fail(`two modules declare \`${name}\``, null);
+      if (!mod.library && (decl.type === 'TraitDecl' || decl.type === 'RegistryDecl') && taken.has(name)) fail(`two modules declare \`${name}\``, null);
       let unique = name;
       for (let n = 1; taken.has(unique); n++) unique = `${mod.name}${n > 1 ? n : ''}.${name}`;
       taken.add(unique);
@@ -179,7 +197,7 @@ export function link(files, cfg) {
       if (node.type !== 'TypeDecl' || node.kind !== 'adt') continue;
       for (const v of node.variants) {
         if (mod.types.has(v.name)) continue;
-        const isType = listsTypes(cfg) && node.variants.length > 1 && !v.fields.length && order.some((m) => m.decls.get(v.name)?.type === 'TypeDecl');
+        const isType = !mod.library && listsTypes(cfg) && node.variants.length > 1 && !v.fields.length && order.some((m) => m.decls.get(v.name)?.type === 'TypeDecl');
         if (isType) continue;
         let unique = v.name;
         for (let n = 1; taken.has(unique); n++) unique = `${mod.name}${n > 1 ? n : ''}.${v.name}`;
@@ -204,6 +222,7 @@ export function link(files, cfg) {
         if (!declares && cfg.entryPoint === 'main') fail('only declarations and constants stand outside functions. Statements go in `main`', node.loc);
         if (!declares && file !== entry) fail('only the file that is started runs statements. This one is imported', node.loc);
         const linked = rewrite.top(node);
+        if (mod.library) { for (const list of [all, body, library]) list.push(linked); continue; }
         all.push(linked);
         if (reachable.has(mod.base) && !isTestFile(file.path, cfg)) body.push(linked);
         if (file !== entry || /^(Fn|Let)$|Decl$/.test(node.type)) library.push(linked);
@@ -216,7 +235,7 @@ export function link(files, cfg) {
   const { adapt } = shapesOf(all, cfg);
   const done = new Map(all.map((node) => [node, adapt(node)]));
   const adapted = (list) => list.map((node) => done.get(node));
-  return { body: adapted(body), library: adapted(library), all: adapted(all), tests: adapt(tests), trace, solution, modules: modules.size };
+  return { body: adapted(body), library: adapted(library), all: adapted(all), tests: adapt(tests), trace, solution, modules: modules.size, provided: provided.map((m) => m.name) };
 }
 
 /** Files and network come as packages where the standard library is small. */
@@ -231,19 +250,19 @@ const LEAVE = new Set(['loc', 'ann', 'ret', 'params', 'fields', 'variants', 'pat
 /** Rewrites one file's trees so that every name says which module it comes from. */
 function rewriter(mod, file, order, cfg) {
   const names = new Map(); // what a bare name means here
-  const isHere = (module) => !importsLibrary(cfg) || mod.imports.some((i) => i.file === file && i.library === module);
+  const isHere = (module) => !importsLibrary(cfg) || mod.library || mod.imports.some((i) => i.file === file && i.library === module);
   /** Every module of the library that a file uses has to be imported there. */
   const needs = (module, loc) => { if (!isHere(module)) fail(`\`${module}\` is not imported here: add \`import ${module}\``, loc); };
-  const spaces = new Map(libraryModules(cfg).filter(({ module }) => isHere(module)).map(({ module }) => [module, { library: module }])); // module names usable as `users.nameOf`
+  const spaces = new Map(libraryModules(cfg).filter(({ module }) => isHere(module)).map(({ module }) => [module, { library: module, source: order.find((m) => m.library && m.name === module) }])); // module names usable as `users.nameOf`
   const traits = hasTraits(cfg);
   /** The module of a trait that can be used here. Like a type, it goes by its own name. */
   const traitHome = (name, loc) => {
     const has = (m) => m?.decls.get(name)?.type === 'TraitDecl';
     if (has(mod)) return mod;
-    const home = order.find(has);
+    const home = order.find((m) => has(m) && !m.library) ?? order.find(has);
     if (!home) return null;
     if (!home.decls.get(name).public) fail(`\`${name}\` is private to module \`${home.name}\``, loc);
-    if (!mod.imports.some((i) => i.file === file && i.target === home && (!i.node.names || i.node.names.includes(name)))) fail(`\`${name}\` belongs to module \`${home.name}\` and is not imported here`, loc);
+    if (!mod.imports.some((i) => i.file === file && (i.target === home || (home.library && i.library === home.name)) && (!i.node.names || i.node.names.includes(name)))) fail(`\`${name}\` belongs to module \`${home.name}\` and is not imported here`, loc);
     return home;
   };
   /** Which annotation is meant, and whether it can be used here. */
@@ -258,6 +277,7 @@ function rewriter(mod, file, order, cfg) {
     const target = spaces.get(module);
     if (!target) fail(`there is no module \`${module}\` here, so \`@${module}.${name}\` says nothing`, loc);
     if (target.library && LIBRARY_NOTES[`${module}.${name}`]) return `${module}.${name}`;
+    if (target.source && isOne(target.source) && target.source.decls.get(name).public) return target.source.unique.get(name);
     if (!target.decls || !isOne(target)) fail(`module \`${module}\` has no annotation called \`${name}\``, loc);
     if (!target.decls.get(name).public && target !== mod) fail(`\`@${name}\` is private to module \`${module}\``, loc);
     return target.unique.get(name);
@@ -266,6 +286,10 @@ function rewriter(mod, file, order, cfg) {
   const asks = (node) => { if (traits) for (const p of node.typeParams ?? []) for (const b of p.bounds) traitHome(b, node.loc); };
   const reach = (target, name, loc) => {
     if (target.trait) return target.lists.includes(name) ? `${target.trait}.${name}` : fail(`trait \`${target.trait}\` has no \`${name}\`. It lists ${target.lists.map((n) => `\`${n}\``).join(', ')}`, loc);
+    if (target.source && (target.source.types.has(name) || target.source.decls.has(name))) {
+      if (!mod.library && !libraryHas(target.library, name) && !isShapeOf(target.source, name)) fail(`\`${name}\` is private to module \`${target.library}\``, loc);
+      return target.source.types.get(name) ?? target.source.unique.get(name);
+    }
     if (target.library) return builtin(canonicalName(`${target.library}.${name}`), cfg) ? `${target.library}.${name}` : fail(`module \`${target.library}\` has no \`${name}\``, loc);
     if (target.native) return target.known(name) ? name : fail(`package \`${target.native}\` has no \`${name}\``, loc);
     const decl = target.decls.get(name);
@@ -304,16 +328,18 @@ function rewriter(mod, file, order, cfg) {
    */
   const typeOf = (name, loc) => {
     if (mod.types.has(name)) return mod.types.get(name);
-    const has = order.filter((m) => m.types.has(name));
-    if (has.length < 2) return has.length ? has[0].types.get(name) : name;
-    const seen = has.filter((m) => mod.imports.some((i) => i.file === file && i.target === m && (!i.node.names || i.node.names.includes(name))));
-    if (seen.length > 1) fail(`\`${name}\` is in ${seen.map((m) => `\`${m.name}\``).join(' and in ')}: say which one is meant, as in \`${seen[0].name}.${name}\``, loc);
-    return (seen[0] ?? has.find((m) => m.types.get(name) === name) ?? has[0]).types.get(name);
+    const all = order.filter((m) => m.types.has(name) && (m.library ? mod.library || libraryHas(m.name, name) || isShapeOf(m, name) : !mod.library));
+    if (!all.length) return name;
+    const seen = all.filter((m) => mod.imports.some((i) => i.file === file && (i.target === m || (m.library && i.library === m.name)) && (!i.node.names || i.node.names.includes(name))));
+    // A program can have a type with the name of one in the library.
+    const best = [seen.filter((m) => !m.library), seen, all.filter((m) => !m.library), all].find((list) => list.length);
+    if (best.length > 1 && best.every((m) => seen.includes(m))) fail(`\`${name}\` is in ${best.map((m) => `\`${m.name}\``).join(' and in ')}: say which one is meant, as in \`${best[0].name}.${name}\``, loc);
+    return (best.find((m) => m.types.get(name) === name) ?? best[0]).types.get(name);
   };
   /** Types written down in there, by the names they have in the whole program. */
   const typed = (x, open = [], loc = null) => {
     if (!order.some((m) => [...m.types].some(([name, unique]) => name !== unique))) return x;
-    const own = (t) => (!t?.name ? t : { ...t, name: t.within && spaces.get(t.within)?.types?.get(t.name) || (open.includes(t.name) ? t.name : typeOf(t.name, loc)), ...(t.args && { args: t.args.map(own) }) });
+    const own = (t) => (!t?.name ? t : { ...t, name: t.within && (spaces.get(t.within)?.source ?? spaces.get(t.within))?.types?.get(t.name) || (open.includes(t.name) ? t.name : typeOf(t.name, loc)), ...(t.args && { args: t.args.map(own) }) });
     if (Array.isArray(x)) return x.map((v) => typed(v, open, loc));
     if (!x || typeof x !== 'object' || x.k) return x;
     loc = x.loc ?? loc;
@@ -325,7 +351,8 @@ function rewriter(mod, file, order, cfg) {
   const annotated = (x, loc) => {
     if (!x || typeof x !== 'object') return;
     if (x.within) {
-      const target = spaces.get(x.within);
+      const space = spaces.get(x.within);
+      const target = space?.source ?? space;
       const decl = target?.decls?.get(x.name);
       if (!target && !libraryModules(cfg).some((m) => m.module === x.within)) fail(`there is no module \`${x.within}\` here`, loc);
       if (target?.decls && !decl) fail(`module \`${x.within}\` has no \`${x.name}\``, loc);
@@ -338,11 +365,12 @@ function rewriter(mod, file, order, cfg) {
   const here = order.length > 1 ? { from: mod.name } : {};
   /** `users.NotFound` in a pattern: the shape has to be one of that module. */
   const ofModule = ({ module, ...x }) => {
-    if (module && !spaces.get(module)?.decls) fail(`there is no module \`${module}\` here`, x.loc);
-    if (module && !shapesIn(spaces.get(module)).has(x.name)) fail(`module \`${module}\` has no \`${x.name}\``, x.loc);
-    if (module) return { ...x, ...here, name: spaces.get(module).types.get(x.name) };
+    const target = module && (spaces.get(module)?.source ?? spaces.get(module));
+    if (module && !target?.decls) fail(`there is no module \`${module}\` here`, x.loc);
+    if (module && !shapesIn(target).has(x.name)) fail(`module \`${module}\` has no \`${x.name}\``, x.loc);
+    if (module) return { ...x, ...here, name: target.types.get(x.name) };
     // Several modules can have such a shape. The type of the value says which one is meant.
-    const among = [...new Set(order.flatMap((m) => m.types.get(x.name) ?? []))];
+    const among = [...new Set(order.filter((m) => !mod.library || m.library).flatMap((m) => m.types.get(x.name) ?? []))];
     return { ...x, ...here, ...(among.length === 1 && { name: among[0] }), ...(among.length > 1 && { among }) };
   };
   const marked = (p) => mapPattern(p, (x) => (x.type === 'PCtor' ? ofModule(x) : x));
@@ -370,7 +398,9 @@ function rewriter(mod, file, order, cfg) {
   const lookup = (name, loc) => {
     if (names.has(name)) return names.get(name);
     const homes = homesOf(name, cfg);
-    const home = (homes.length || !builtin(canonicalName(name), cfg)) && order.find((m) => m !== mod && m.decls.has(name));
+    // There, a function of the same module can be one that the simulator has itself.
+    if (mod.library) return isUpper(name) ? typeOf(name, loc) : sourceModule(mod.name).body.some((n) => n.name === name) ? `${mod.name}.${name}` : name;
+    const home = (homes.length || !builtin(canonicalName(name), cfg)) && order.find((m) => m !== mod && !m.library && m.decls.has(name));
     const pack = /^\p{Lu}/u.test(name) ? null : packageOf(canonicalName(name), cfg);
     if (pack && !natives.has(canonicalName(name)) && !home) fail(`\`${name}\` comes with the package \`${pack}\`, which is not imported here`, loc);
     if (homes.length && !home && !natives.has(canonicalName(name))) {

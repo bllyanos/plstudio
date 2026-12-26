@@ -1,5 +1,5 @@
 import { leadsTo } from './nodes.js';
-import { repliesLater, givesTasks, sharesTables, applies, checksMessages, hasNotes, hasTraits, hasTypes, readsTypes, saysVoid } from './schema.js';
+import { hasServices, repliesLater, givesTasks, sharesTables, applies, checksMessages, hasNotes, hasTraits, hasTypes, readsTypes, saysVoid } from './schema.js';
 import { canonicalName, convertName } from './naming.js';
 import { PLError, foreignWordHint } from './errors.js';
 import { asFunction, builtin, byteType, characterType, onlyFunctions } from './builtins.js';
@@ -59,6 +59,8 @@ const variablesIn = (t, out = new Set()) => { if (t && /^[a-z]$/.test(t.name)) o
 const inputs = (fn) => fn.params.filter((p) => p.name !== 'self');
 /** How many arguments a function takes at least and at most. */
 const counts = (fn) => [inputs(fn).findLastIndex((p) => !p.default) + 1, inputs(fn).length];
+/** Functions of the library whose result says what they have to read. A store and a queue say it for later. */
+const READERS = new Map([['yaml.read', (t) => [t]], ['kv.read_key', () => []], ['validations.json', (t) => [t]], ['validations.form', (t) => [t]], ['kv.store', (t) => t.args.slice(1)], ['jobs.queue', (t) => t.args]]);
 /** What a message can be, which is no type a program can name. */
 const MESSAGE = T('message');
 const MADE_OF = { Some: 'Option', None: 'Option', Ok: 'Result', Err: 'Result' };
@@ -112,7 +114,7 @@ class Checker {
     this.moves = movesData(cfg);
     this.byField = marksFields(cfg);
     this.numbers = new Set(['Int', 'Float', ...sizedTypes(cfg), ...(cfg.decimals === 'builtin' ? ['Decimal'] : [])]);
-    this.builtIn = { ...BUILT_IN_TYPES, ...Object.fromEntries([...this.numbers].map((n) => [n, 0])), ...(hasChars(cfg) && { Char: 0 }), ...(cfg.bytesType === 'own' && { Bytes: 0 }), ...(cfg.sets === 'builtin' && { Set: 1 }), ...(givesTasks(cfg) && { Task: 1 }), ...(sharesTables(cfg) && { Table: 2, View: 2 }), ...(repliesLater(cfg) && { Caller: 1 }) };
+    this.builtIn = { ...BUILT_IN_TYPES, ...Object.fromEntries([...this.numbers].map((n) => [n, 0])), ...(hasChars(cfg) && { Char: 0 }), ...(cfg.bytesType === 'own' && { Bytes: 0 }), ...(cfg.sets === 'builtin' && { Set: 1 }), ...(givesTasks(cfg) && { Task: 1 }), ...(sharesTables(cfg) && { Table: 2, View: 2 }), ...(repliesLater(cfg) && { Caller: 1 }), ...(hasServices(cfg) && { Type: 1 }) };
     this.clashes = new WeakMap(); // branches that give different types
     this.annotations = new Map(hasNotes(cfg) ? Object.entries(LIBRARY_NOTES) : []);
     this.reads = readsTypes(cfg);
@@ -128,22 +130,28 @@ class Checker {
   }
 
   report(message, loc) {
-    if (this.errors.length < 20) this.errors.push(new PLError(message, loc, 'check'));
+    if (!this.isQuiet && this.errors.length < 20) this.errors.push(new PLError(message, loc, 'check'));
     return null;
   }
 
   program({ all, tests }) {
     for (const node of all) this.collect(node);
-    for (const node of [...all, ...tests]) this.typeNames(node, new Map());
+    // The library was checked where it is made, so only what it declares counts here.
+    const own = all.filter((n) => !n.inLibrary);
+    for (const node of [...own, ...tests]) this.typeNames(node, new Map());
     if (this.cfg.entryPoint === 'main' && !this.functions.has('main') && !this.functions.has('Main') && !tests.length) this.report('there is no `main` function to start with', null);
     if (this.calls) for (const n of all) if (n.type === 'RegistryDecl' && (this.functions.has(n.name) || this.ctors.has(n.name))) this.report(`\`${n.name}\` is a registry and something else as well`, n.loc);
-    this.findNames([all, tests]);
+    this.findNames([own, tests]);
     const top = new Scope(null, true);
     this.top = top;
-    this.block(all, top);
+    // Its functions are only looked at to know what they read, and nobody here can change them.
+    this.isQuiet = true;
+    this.block(all.filter((n) => n.inLibrary && (n.type === 'Let' || n.type === 'Fn')), top);
+    Object.assign(this, { isQuiet: false, lambdas: new Set() });
+    this.block(own, top);
     for (const t of tests) this.block(t.body, new Scope(top, true));
     if (applies('unusedResult', this.cfg) && this.cfg.unusedResult === 'error') {
-      this.unused(all, false);
+      this.unused(own, false);
       for (const t of tests) this.unused(t.body, false);
       for (const f of this.lambdas) this.unused(f.body.body, this.cfg.returnStyle === 'implicit');
     }
@@ -151,7 +159,7 @@ class Checker {
   }
 
   collect(node) {
-    if (node.type === 'Fn') {
+    if (node.type === 'Fn' || (node.type === 'ExternDecl' && node.inLibrary)) {
       const others = this.counted.get(node.name) ?? [];
       const [least, most] = counts(node);
       const twin = others.find((o) => { const [from, to] = counts(o); return this.cfg.fnClauses !== 'clauses' || (from <= most && least <= to); });
@@ -185,7 +193,7 @@ class Checker {
       node.messages.forEach((m, i, all) => {
         if (all.findIndex((x) => sameMessage(this.cfg, x, m)) < i) this.report(`${node.name} lists ${m.name} twice`, m.loc);
         if (m.name === 'Down') this.report('Down comes from `monitor`, so no protocol has to list it', m.loc);
-        this.needsTypes({ ...m, type: 'Message' });
+        if (!node.inLibrary) this.needsTypes({ ...m, type: 'Message' });
       });
     }
     else if (node.type === 'ImplDecl' && this.shares) this.impls.set(node.trait, (this.impls.get(node.trait) ?? new Map()).set(node.target, node));
@@ -276,7 +284,7 @@ class Checker {
     if (got.name === 'Null') return this.cfg.nullSafety === 'classic_null' || Boolean(want.nullable);
     if (got.name === 'Int' && want.name !== 'Int' && this.numbers.has(want.name)) return got.lit || (!inside && this.cfg.numberMix === 'auto' && (want.name === 'Float' || want.name === 'Decimal'));
     if (want.name === 'String' && got.name === 'Address' && !this.calls) return !inside || this.cfg.mutability === 'pure_immutable';
-    const leading = (want.name === 'Pid' && got.name === 'Ref') || (want.name === 'Ref' && got.name === 'Address') || (this.calls && want.name === 'Address' && got.name === 'Ref') || this.looksAt(want, got);
+    const leading = (want.name === 'Pid' && got.name === 'Ref') || (want.name === 'Ref' && got.name === 'Address') || (this.calls && want.name === 'Address' && (got.name === 'Ref' || (got.name === 'Pid' && !want.args?.length))) || this.looksAt(want, got);
     if (want.name !== got.name && !leading) {
       for (let t = got.name; t; t = this.types.get(t)?.parent) if (t === want.name || this.hasShape(want.name, t)) return true;
       if (this.traits.has(want.name)) return this.hasAbility(got, want.name);
@@ -373,7 +381,8 @@ class Checker {
   inferAs(node, want, scope) {
     this.expecting(node, want);
     if (isLiteral(node) && want && want.name !== 'Int' && this.numbers.has(want.name)) {
-      this.infer(node, scope);
+      // Such a number can be larger than an Int, so it is taken as it stands.
+      if (typeof node.value === 'bigint') node.isWide = true; else this.infer(node, scope);
       this.inRange(node, want);
       return bare(want);
     }
@@ -410,20 +419,66 @@ class Checker {
       case 'Block': last(node.body); return;
       case 'Return': case 'Finish': this.expecting(node.value, want); return;
       case 'Propagate': this.expecting(node.value, T('Result', want, null)); return;
-      case 'Pipe': { const failing = failingStep(node); if (failing) this.expecting(failing, want); else this.expecting(node.right.type === 'Call' ? node.right : { type: 'Call', callee: node.right }, want); return; }
-      case 'Call': if (this.isReader(node.callee) && want.name === 'Result' && want.args?.[0]) this.toRead.set(node.callee, want.args[0]); return;
+      case 'Pipe': { const failing = failingStep(node); if (failing) this.expecting(failing, want); else this.expecting({ type: 'Call', callee: node.right.type === 'Call' ? node.right.callee : node.right, args: [node.left, ...(node.right.args ?? [])] }, want); return; }
+      case 'Call': if ((this.isReader(node.callee) || READERS.has(node.callee.name)) && want.name === 'Result' && want.args?.[0]) this.toRead.set(node.callee, want.args[0]); else this.passesOn(node, want); return;
       default:
     }
   }
 
+  /** What a call has to give says what its arguments are, as in `results.unwrap(json.read(text))`. */
+  passesOn({ callee, args }, want) {
+    if (callee.type !== 'Ident' || !args) return;
+    const fn = this.functionFor(callee.name, args.length), known = fn ? null : builtin(canonicalName(callee.name), this.cfg)?.t;
+    const [takes, gives] = fn ? [inputs(fn).map((p) => p.ann), fn.ret] : known ?? [];
+    if (!gives || !(fn ? fn.typeParams?.length : ['Option', 'Result'].includes(takes[0]?.name))) return;
+    const vars = new Map((fn ? fn.typeParams.map((p) => p.name) : [...variablesIn(T('Tuple', ...takes, gives))]).map((n) => [n, null]));
+    this.learn(gives, want, vars);
+    // One that reads what its own caller wants has to know that when it runs.
+    if (fn && [...vars.values()].some(Boolean)) callee.binds = vars;
+    args.forEach((a, i) => takes[i] && this.expecting(a, fill(takes[i], vars)));
+  }
+
   isReader(callee) { return this.reads && callee.type === 'Ident' && callee.name.includes('.') && builtin(canonicalName(callee.name), this.cfg)?.key === 'jsonread'; }
+
+  /** The same for a function of the library, whose type parameters nothing else settles. */
+  readingLibrary(callee, fn, args, scope, loc) {
+    const result = this.signature(fn, args, scope, loc);
+    const type = this.toRead.get(callee);
+    if (!type || type.args?.some((a) => !a)) return this.report(`nothing says what is read here. Give the result of \`${callee.name}\` a type`, loc);
+    for (const t of READERS.get(callee.name)(type)) {
+      const why = !this.isOpen(t) && unreadable(t, this.types, this.numbers);
+      if (why) return this.report(`${why === this.say(t) ? why : `${why}, which is in ${this.say(t)},`.replace(',,', ',')} cannot be read from data`, loc);
+    }
+    callee.reads = type;
+    return T('Result', type, result?.args?.[1] ?? null);
+  }
+
+  /** Whether this is only known by whoever calls the function around it. */
+  isOpen(type) { return hasServices(this.cfg) && [...variables(type)].some((n) => this.generics.has(n)); }
+
+  /** The name of a type where a function takes a `Type`. */
+  typeValue(node, want, scope) {
+    if (want?.name !== 'Type' || node.type !== 'Ident' || scope.find(node.name) || !this.types.has(node.name)) return null;
+    node.isType = true;
+    return T('Type', T(node.name, ...(this.types.get(node.name).params ?? []).map(() => null)));
+  }
+
+  /** `reflection.note(field, Column)` gives what the annotation holds. */
+  noteOn(args, scope, loc) {
+    const [of, note] = args;
+    if (this.typeValue(of, T('Type'), scope) === null) this.infer(of, scope);
+    const decl = note.type === 'Ident' && !scope.find(note.name) ? this.annotations.get(note.name) : null;
+    if (!decl) return this.report('`reflection.note` needs the name of an annotation', note.loc ?? loc);
+    const types = decl.params.map((p) => p.ann);
+    return T('Option', types.length === 1 ? types[0] : types.length ? T('Tuple', ...types) : UNIT);
+  }
 
   /** `json.read(text)`: the type goes along to where the program runs. */
   reading(callee, args, scope, loc) {
     this.args(callee.name, [{ name: 'text', ann: STRING }], args, scope, loc);
     const type = this.toRead.get(callee);
     if (!type) return this.report(`nothing says what to read here. Give the result a type, as in \`${this.cfg.varKeyword === 'none' ? '' : `${this.cfg.varKeyword} `}${this.cfg.typeSyntax === 'prefix' ? `${this.say(T('Result', T('User'), STRING))} user` : `user: ${this.say(T('Result', T('User'), STRING))}`} ${this.cfg.assignOp} ${callee.name}(text)\``, loc);
-    const why = this.generics.size && [...variables(type)].find((n) => this.generics.has(n)) || unreadable(type, this.types, this.numbers);
+    const why = this.isOpen(type) ? null : this.generics.size && [...variables(type)].find((n) => this.generics.has(n)) || unreadable(type, this.types, this.numbers);
     if (why) return this.report(`${why === this.say(type) ? why : `${why} which is in ${this.say(type)},`.replace(',,', ',')} cannot be read from data`, loc);
     for (const decl of this.typesIn(type)) for (const f of shapesIn(decl, this.types).flatMap((s) => s.fields)) {
       if (this.cfg.missingField === 'option' && f.default && !isWrittenOut(f.default)) this.report(`\`${f.name}\` in \`${decl.name}\` has a default value that is worked out each time, and \`read\` can only use one that is written out. An Option is None where it is missing`, loc);
@@ -1530,7 +1585,7 @@ class Checker {
     for (const i of order) {
       const [node, { ann, name: param }] = [args[i], params[i]];
       if (!node) continue;
-      const got = this.asValue(node, fill(ann, vars), scope) ?? this.inferAs(node, fill(ann, vars), scope);
+      const got = this.typeValue(node, ann, scope) ?? this.asValue(node, fill(ann, vars), scope) ?? this.inferAs(node, fill(ann, vars), scope);
       this.oneType(node);
       if (!ann) continue;
       const what = `\`${param}\` in \`${name}\``;
@@ -1554,9 +1609,9 @@ class Checker {
 
   /** A function without a return type gives nothing back, unless the language works it out or leaves it open. */
   get writesReturns() { return hasTypes(this.cfg) && this.cfg.typing === 'static' && this.cfg.returnArrow !== 'none' && this.cfg.inference !== 'full'; }
-  returned(fn) { return fn.async ? T('Future', fn.ret ?? null) : fn.ret ?? (this.writesReturns && fn.vis !== 'priv' && fn.body ? UNIT : null); }
+  returned(fn) { return fn.async ? T('Future', fn.ret ?? null) : fn.ret ?? (this.writesReturns && fn.vis !== 'priv' && (fn.body || fn.inLibrary) ? UNIT : null); }
 
-  signature(fn, args, scope, loc, self = null) {
+  signature(fn, args, scope, loc, self = null, callee = null) {
     const own = self && this.types.get(self.name)?.params;
     const vars = new Map([...(own ?? []).map((p, i) => [p.name, self.args?.[i] ?? null]), ...(fn.typeParams ?? []).map((p) => [p.name, null])]);
     this.args(fn.name, fn.params.filter((p) => p.name !== 'self'), args, scope, loc, vars);
@@ -1564,6 +1619,7 @@ class Checker {
       const type = vars.get(p.name);
       for (const b of p.bounds) if (type && !this.hasAbility(type, b)) this.report(this.shares && this.traits.has(b) ? `\`${fn.name}\` does not work with ${this.say(bare(type))}: ${this.lacksImpl(type, b)}` : `\`${fn.name}\` needs a type that ${ABILITIES[b] ? `can ${ABILITIES[b].can}, and ${this.say(type)} cannot` : `is ${b}, and ${this.say(type)} is not`}`, loc);
     }
+    if (this.reads && callee && hasServices(this.cfg)) callee.binds = new Map([...(callee.binds ?? []), ...[...vars].filter(([, t]) => t)]);
     if (this.cfg.bounds === 'late' && fn.typeParams?.length && fn.body && [...vars.values()].every(Boolean)) this.instantiate(fn, vars, loc);
     return fill(this.returned(fn), vars);
   }
@@ -1621,7 +1677,9 @@ class Checker {
     }
     if (this.functions.has(name)) {
       const fn = this.functionFor(name, args.length);
-      if (fn) return this.signature(fn, args, scope, loc);
+      if (fn && READERS.has(name)) return this.readingLibrary(callee, fn, args, scope, loc);
+      if (fn && name === 'reflection.note') return this.noteOn(args, scope, loc);
+      if (fn) return this.signature(fn, args, scope, loc, null, fn.typeParams?.length ? callee : null);
       args.forEach((a) => this.infer(a, scope));
       return this.wrongCount(name, args.length, loc);
     }
@@ -1825,6 +1883,7 @@ class Checker {
       return child ? T(object.name, T(child.value.callee.name)) : this.report(`${supervisor.name} has no child called \`${node.name}\``, node.loc);
     }
     if (this.calls && object.name === 'Address') return node.name === 'name' ? STRING : this.report(`an address has nothing but a \`name\``, node.loc);
+    if (object.name === 'Ref' && node.name === 'name') return STRING;
     if ((object.name === 'Pid' || object.name === 'Ref') && !object.args?.length) return null;
     const type = this.types.get(object.name);
     if (type) {

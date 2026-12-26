@@ -999,7 +999,7 @@ class Parser {
     if (this.atKeyword('async')) { this.next(); isAsync = true; }
     if (this.isFunctionStart()) return this.fn({ vis, async: isAsync, at: t });
     if (!isAsync && this.eatWord('extern')) {
-      if (!this.isFunctionStart()) this.fail(`\`extern\` declares a C function: extern ${this.cfg.fnKeyword} name(...)`);
+      if (!this.at(this.cfg.fnKeyword)) this.fail(`\`extern\` declares a C function: extern ${this.cfg.fnKeyword} name(...)`);
       const { body, async: _, ...signature } = this.fn({ vis, signatureOnly: true });
       return { ...signature, type: 'ExternDecl' };
     }
@@ -1315,7 +1315,8 @@ class Parser {
 
   fn({ vis = null, async: isAsync = false, at = this.tok, signatureOnly = false } = {}) {
     this.expect(this.cfg.fnKeyword);
-    const name = this.nameToken('a function name').value;
+    // What is written elsewhere can have a name that is a word here, like `as`.
+    const name = (signatureOnly && this.tok.type === 'keyword' ? this.next() : this.nameToken('a function name')).value;
     const generic = this.typeParams();
     const params = this.params(true, !signatureOnly);
     const ret = this.returnType(false, params);

@@ -1,0 +1,121 @@
+import { asResult, dataOf, fit, jsonText, parseJson, problemsOf, treeOf } from '../formats.js';
+import { PLError } from '../errors.js';
+import { printType } from '../printer.js';
+import { NONE, dict, format, shortName, struct, variant } from '../values.js';
+import { checkedBy } from './checks.js';
+import { parseYaml, writeYaml } from './yaml.js';
+
+/** What `json`, `yaml`, `validations`, `reflection` and `args` do: data as text, and what types say about themselves. */
+
+const some = (x) => (x === undefined || x === null ? NONE : variant('Some', x));
+/** A struct of the library. */
+export const made = (rt, module, name, fields, loc) => rt.construct(rt.ofLibrary(module, name), Object.entries(fields).map(([key, value]) => ({ name: key, value })), loc);
+
+function* onlyDocument(text) {
+  const all = parseYaml(text);
+  if (all.length > 1) throw new PLError(`there are ${all.length} documents in this text, and \`yaml.parse_all\` reads them`, null, 'data');
+  return all[0] ?? null;
+}
+/** Anything that is wrong with the text as a whole is an Err as well. */
+function* asData(make) {
+  try { return yield* asResult(make); } catch (e) {
+    if (e instanceof PLError && e.phase === 'data') return variant('Err', e.message);
+    throw e;
+  }
+}
+
+/** A form as browsers send it, as names and texts, or null. */
+export function formParts(text) {
+  try {
+    return text.split('&').filter(Boolean).map((p) => { const [, name, value = ''] = /^([^=]*)=?(.*)$/s.exec(p); return [name, value].map((s) => decodeURIComponent(s.replaceAll('+', ' '))); });
+  } catch { return null; }
+}
+/** What was left empty is missing where that is possible, and a box that is not checked is not sent at all. */
+function formData(rt, sent, type) {
+  const out = new Map(), left = new Map();
+  for (const [name, value] of sent) left.set(name, [...(left.get(name) ?? []), value]);
+  for (const f of rt.decls.get(type.name)?.whole ?? rt.decls.get(type.name)?.fields ?? []) {
+    const mine = left.get(f.name);
+    left.delete(f.name);
+    if (f.ann.name === 'List') out.set(f.name, mine ?? []);
+    else if (f.ann.name === 'Bool') out.set(f.name, mine !== undefined && mine.at(-1) !== 'false');
+    else if (mine && !(f.ann.name === 'Option' && mine.at(-1) === '')) out.set(f.name, mine.at(-1));
+  }
+  for (const [name, all] of left) out.set(name, all.at(-1));
+  return out;
+}
+
+/** `validations.json` and `form` know from their result what they read. The rest of them stands in the library. */
+function* readAndCheck(rt, data, type, look, isJson, loc) {
+  const read = yield* asResult(
+    function* () { return yield* fit(rt, data(), type, '', loc, isJson ? 'json' : 'texts'); },
+    (e) => problemsOf(e, (path, message) => made(rt, 'validations', 'Problem', { path, message }, loc)),
+  );
+  if (read.name === 'Err') return read;
+  const nothing = { k: 'native', name: 'look', spec: { min: 1, max: 1, fn: () => NONE } };
+  return yield* rt.call(rt.globals.find('validations.checked').value, [read.args[0], look ?? nothing, isJson], loc);
+}
+const readForm = (text) => () => { const parts = formParts(text); if (!parts) throw new PLError('', null, 'form'); return parts; };
+function* form(rt, [text, look], loc, type) {
+  try { return yield* readAndCheck(rt, () => formData(rt, readForm(text)(), type), type, look, false, loc); } catch (e) {
+    if (e instanceof PLError && e.phase === 'form') return variant('Err', [made(rt, 'validations', 'Problem', { path: '', message: 'this is no form as browsers send it' }, loc)]);
+    throw e;
+  }
+}
+const json = (rt, [text, look], loc, type) => readAndCheck(rt, () => parseJson(text), type, look, true, loc);
+
+// ---- types, looked at by a program
+
+const declOf = (rt, of) => rt.decls.get(of.name) ?? rt.decls.get(of.type);
+/** A field or a shape as a program sees it. Where it came from goes along, for `reflection.note`. */
+const placed = (value, of) => { Object.defineProperty(value, 'of', { value: of }); return value; };
+function* fieldsOf(rt, decl, fields, loc) {
+  const out = [];
+  for (const f of fields) {
+    const kind = printType(shorten(f.ann), rt.cfg);
+    const fallback = f.default ? some(format(bare(rt, yield* rt.ev(f.default, rt.globals)))) : NONE;
+    out.push(placed(made(rt, 'reflection', 'Field', { place: place(rt, loc), name: f.name, kind, default: fallback, docs: rt.docsOf(decl, f.name) }, loc), f));
+  }
+  return out;
+}
+/** What stands in a value whose type only has a name of its own. */
+const bare = (rt, v) => (v?.k === 'struct' && rt.decls.get(v.type)?.distinct ? bare(rt, [...v.fields.values()][0]) : v);
+const shorten = (t) => (t?.name ? { ...t, name: shortName(t.name), args: t.args?.map(shorten) } : t);
+const place = (rt, loc) => rt.construct(rt.ofLibrary('reflection', 'Place'), [{ value: rt.places = (rt.places ?? 0) + 1 }], loc);
+
+function* note(rt, [of, wanted], loc) {
+  const found = (of.of ?? declOf(rt, of))?.notes?.find((n) => n.of === wanted.name);
+  if (!found) return NONE;
+  const args = yield* rt.evalArgs(found.args, rt.globals);
+  return variant('Some', args.length > 1 ? { k: 'tuple', items: args } : args[0]);
+}
+
+/** A value of a type, made of its fields. `as` says how texts are taken. */
+const build = (as) => function* (rt, [of, fields], loc) {
+  const data = new Map([...fields.entries.values()].map(([name, x]) => [name, dataOf(rt, x, loc)]));
+  return yield* asResult(() => fit(rt, data, { name: of.name, args: [] }, '', loc, as));
+};
+
+export const DATA = {
+  'json.parse': (rt, [text], loc) => asResult(function* () { return treeOf(rt, parseJson(text, true), loc); }),
+  'json.from': (rt, [value], loc) => treeOf(rt, dataOf(rt, value, loc), loc),
+  'json.pretty': (rt, [value], loc) => jsonText(dataOf(rt, value, loc), true, loc),
+  'yaml.parse': (rt, [text], loc) => asData(function* () { return treeOf(rt, yield* onlyDocument(text), loc); }),
+  'yaml.parse_all': (rt, [text], loc) => asResult(function* () { return parseYaml(text).map((d) => treeOf(rt, d, loc)); }),
+  'yaml.read': (rt, [text], loc, type) => asData(function* () { return yield* fit(rt, yield* onlyDocument(text), type, '', loc, 'yaml'); }),
+  'yaml.write': (rt, [value], loc) => writeYaml(dataOf(rt, value, loc, 'yaml')),
+  'validations.json': json,
+  'validations.form': form,
+  ...checkedBy(made),
+  'reflection.name': (rt, [of]) => shortName(of.name),
+  'reflection.docs': (rt, [of]) => rt.docsOf(declOf(rt, of)),
+  'reflection.fields': (rt, [of], loc) => { const decl = declOf(rt, of); return fieldsOf(rt, decl, decl.kind === 'adt' ? decl.variants.find((v) => v.name === decl.name)?.fields ?? [] : decl.whole ?? decl.fields, loc); },
+  *'reflection.shapes'(rt, [of], loc) {
+    const decl = declOf(rt, of), out = [];
+    for (const v of decl.kind === 'adt' ? decl.variants : [decl]) out.push(placed(made(rt, 'reflection', 'Shape', { place: place(rt, loc), name: shortName(v.name), docs: v === decl ? rt.docsOf(decl) : rt.docsOf(decl, v.name), fields: yield* fieldsOf(rt, decl, v.fields, loc) }, loc), v));
+    return out;
+  },
+  'reflection.note': note,
+  'reflection.build': build('plain'),
+  'args.fit': build('texts'),
+};

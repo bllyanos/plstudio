@@ -1,9 +1,10 @@
 import { ignoreMark, ignoresByComment } from './names.js';
-import { applies, asksKind, opensActors, bareMessages, callsMessages, givesTasks, sharesTables, checksMessages, hasPatterns, hasProtocols, hasTraits, hasTypes, delegates, repliesLater, genericMessages, importsLibrary, describes, hasNotes, joinsInPatterns, packsBytes, readsTypes, saysMessages, saysVoid, wholeSign } from './schema.js';
+import { applies, hasServices, asksKind, opensActors, bareMessages, callsMessages, givesTasks, sharesTables, checksMessages, hasPatterns, hasProtocols, hasTraits, hasTypes, delegates, repliesLater, genericMessages, importsLibrary, describes, hasNotes, joinsInPatterns, packsBytes, readsTypes, saysMessages, saysVoid, wholeSign } from './schema.js';
 import { commentPrefix, endsWithState, callsRegistries, concatSign, constructStyle, declaresMessages, hasChars, hasRegistries, hasSupervisors, isServerLanguage, lambdaExample, listsTypes, recordWord, setsNextState, templateMark, traitWord, variantWord } from './lexer.js';
 import { BUILTINS, builtin, homesOf, inModules, libraryModules, onlyFunctions, packageOf } from './builtins.js';
 import { convertName } from './naming.js';
 import { printType } from './printer.js';
+import { referenceOf } from './library/reference.js';
 
 /**
  * What a design settles without asking: rules with one sensible answer, the same in every
@@ -198,6 +199,15 @@ const RULES = [
     [(c) => describes(c) && c.docMissing !== 'allow', 'Only what other modules can see needs a description. Tests and `main` never do.'],
     [(c) => describes(c) && c.docOutput !== 'editor', 'The manual has only what is public, module by module, in the order of the file.'],
   ]],
+  ['The library for services', [
+    [hasServices, 'The modules are written in the language itself, as anybody could write them, on top of a few `extern` functions that ask the system. So their servers and types follow every rule here, and what they give away is in their signatures.'],
+    [hasServices, 'A call that is the last thing a function does takes no more room, so a function can go on for ever by calling itself or another one like this. That does not hold while the function has something put off with `defer`.'],
+    [hasServices, 'What comes from outside is never trusted. It can be wrong, and is an Err then, but it cannot crash the program, and it cannot make it take more than a fixed amount of memory for each connection.'],
+    [hasServices, 'A web server takes 64 KB of headers and 100 of them. A body with more than 1 MB is given in pieces, and a route may take 60 seconds, without the time it waits for the body. A text over a WebSocket has at most 10 MB, and an answer from another server at most 100 MB.'],
+    [hasServices, 'JSON and YAML can have 128 levels inside each other. More is an Err.'],
+    [hasServices, 'A connection belongs to one server, and is closed when that server ends, however it ends.'],
+    [hasServices, 'A message about a connection is only sent when the last one was dealt with, so whoever is slow makes the other side wait, and not the memory full.'],
+  ]],
 ];
 /** Values of a struct or class are only equal to themselves. */
 function byIdentity(c) { return applies('equality', c) && c.equality === 'identity'; }
@@ -221,6 +231,7 @@ const named = (t) => (/^[a-z]$/.test(t.name) ? { ...t, name: t.name.toUpperCase(
 
 /** Every function of the standard library that this design has, by subject. */
 export function standardLibrary(cfg) {
+  const own = hasServices(cfg) ? referenceOf(cfg) : [];
   const typed = hasTypes(cfg);
   const maybe = (t) => (cfg.nullSafety === 'option' ? T('Option', t) : cfg.nullSafety === 'nullable' ? { ...t, nullable: true } : t);
   const fallible = (t) => ({ result: T('Result', t, T('String')), exceptions: t, multi_return: T('Tuple', maybe(t), maybe(T('Error'))) }[cfg.errors]);
@@ -243,5 +254,5 @@ export function standardLibrary(cfg) {
     if (!groups.has(group)) groups.set(group, { title: group, pack, rows: [] });
     groups.get(group).rows.push({ text, about: b.about });
   }
-  return [...groups.values()];
+  return [...[...groups.values()].filter((g) => !own.some((m) => m.title === g.title)), ...own];
 }

@@ -2,7 +2,8 @@ import { callsRegistries, constructStyle, hasChars, sizedTypes } from './lexer.j
 import { leadsTo } from './nodes.js';
 import { PLError } from './errors.js';
 import { canonicalName } from './naming.js';
-import { applies, opensActors, readsTypes, saysVoid } from './schema.js';
+import { applies, hasServices, opensActors, readsTypes, saysVoid } from './schema.js';
+import { SOURCES } from './library/sources.js';
 import { Bytes, Char, Decimal, Float, INFINITY, characters, deepCopy, dict, equal, errorValue, float, format, inspect, isInt, isNumeric, isWhole, keyOf, nothingWrong, parseDecimal, plainNumber, setOf, struct, toDecimal, tuple, typeName, variant } from './values.js';
 import { fromBase64, toBase64, writeJson } from './formats.js';
 
@@ -153,7 +154,7 @@ export const BUILTINS = {
     group: 'Lists', name: 'range', about: 'Whole numbers from the first up to, but without, the second', only: ['rangeSyntax', 'call'], min: 1, max: 2, t: [[INT, INT], List(INT)], fn: (rt, args, loc) => {
       const [from, to] = args.length === 1 ? [0, args[0]] : args;
       need(Number.isInteger(from) && Number.isInteger(to), 'range needs whole numbers', loc);
-      need(to - from <= 100_000, 'range is limited to 100,000 items here', loc);
+      need(to - from <= 1_000_000, 'range is limited to 1,000,000 items here', loc);
       return Array.from({ length: Math.max(0, to - from) }, (_, i) => from + i);
     },
   },
@@ -247,7 +248,7 @@ export const BUILTINS = {
 
   // ---- absence and errors
   some: { min: 1, max: 1, fn: (rt, [v]) => variant('Some', v) },
-  ok: { min: (cfg) => (saysVoid(cfg) ? 0 : 1), max: 1, fn: (rt, args) => (args.length ? variant('Ok', args[0]) : nothingWrong()) },
+  ok: { min: (cfg) => (saysVoid(cfg) ? 0 : 1), max: 1, fn: (rt, args) => (args.length && !(args[0] === undefined && saysVoid(rt.cfg)) ? variant('Ok', args[0]) : nothingWrong()) },
   err: { min: 1, max: 1, fn: (rt, [v]) => variant('Err', v) },
   error: { min: 1, max: 1, t: [[A], T('Error')], fn: (rt, [v]) => errorValue(v) },
   issome: { group: 'Absence and errors', name: 'isSome', about: 'Whether there is a value', wants: 'Option', min: 1, max: 1, t: [[T('Option', A)], BOOL], fn: (rt, [v]) => isVariant(v, 'Some') },
@@ -528,7 +529,8 @@ function inModule(full, cfg) {
 /** The modules of a design, each with the canonical names of its functions. */
 export const libraryModules = (cfg) => (inModules(cfg) ? Object.entries(MODULES)
   .map(([module, functions]) => ({ module, names: Object.keys(functions).map((n) => `${module}.${n}`.toLowerCase()).filter((n) => inModule(n, cfg)) }))
-  .filter((m) => m.names.length) : []);
+  .filter((m) => m.names.length)
+  .concat(hasServices(cfg) ? Object.keys(SOURCES).filter((module) => !Object.hasOwn(MODULES, module)).map((module) => ({ module, names: [] })) : []) : []);
 
 /** Every module that has the function with this name, as { module, name }. `Add` is a message or a type, and never a function. */
 export const homesOf = (name, cfg) => (inModules(cfg) && !/^\p{Lu}/u.test(name) ? HOMES.get(canonicalName(name)) ?? [] : []).filter((x) => inModule(`${x.module}.${x.name}`.toLowerCase(), cfg));

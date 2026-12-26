@@ -57,7 +57,7 @@ test('every language that ends handlers like this can write, read and run its ow
       assert.ok(!error || error.phase === 'runtime', `${error?.message}\n${code}`);
       seen++;
     }
-    assert.match(grammarText(c), /"next" , (state_changes|":")/);
+    assert.match(grammarText(c), /"next" , (\[ )?(state_changes|":")/);
   }
   assert.ok(seen > 50);
 });

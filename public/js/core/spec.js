@@ -22,6 +22,21 @@ const table = (cfg, ...ids) => {
   return ['| Decision | Choice | What it means |', '| --- | --- | --- |', ...fields.map((f) => `| ${cell(f.label)} | ${cell(labelOf(f.key, cfg))} | ${cell(meaningOf(f.key, cfg))} |`)].join('\n');
 };
 
+/** Text from the library is Markdown already. In a table it stands in one line, without its examples. */
+const inLine = (s) => s.replace(/^```[\s\S]*?^```$/gm, '').replace(/\s+/g, ' ').trim().replaceAll('|', '\\|');
+
+/** One subject of the library: what it is for, its types, and its functions. */
+function librarySection(g, cfg) {
+  const isOwn = g.about !== undefined;
+  const rows = g.rows.map((r) => `| ${r.text.split('\n').map((t) => `\`${t.replaceAll('|', '\\|')}\``).join('<br>')} | ${isOwn ? inLine(r.about) : cell(r.about)} |`);
+  return [
+    `### ${g.title}${g.pack ? ` (package \`${g.pack}\`)` : ''}`,
+    g.about,
+    ...(g.types ?? []).flatMap((t) => [fence(t.text, cfg.ext), t.about]),
+    rows.length && `| Function | What it does |\n| --- | --- |\n${rows.join('\n')}`,
+  ].filter(Boolean).join('\n\n');
+}
+
 export function markdownSpec(cfg, code = {}) {
   const scores = scorecard(cfg).map((s) => `| ${s.label}${s.inverted ? ' (lower is easier)' : ''} | ${s.score} / 100 |`).join('\n');
   const notes = insights(cfg).map((n) => `- **${{ warn: 'Warning', info: 'Note', good: 'Synergy' }[n.level]}: ${cell(n.title)}.** ${cell(n.text)}`).join('\n');
@@ -57,7 +72,7 @@ ${table(cfg, 'modules', 'packages', 'tooling', 'docs')}
 
 ${table(cfg, 'formats', 'library')}
 
-${standardLibrary(cfg).map((g) => `### ${g.title}${g.pack ? ` (package \`${g.pack}\`)` : ''}\n\n| Function | What it does |\n| --- | --- |\n${g.rows.map((r) => `| \`${r.text.replaceAll('|', '\\|')}\` | ${cell(r.about)} |`).join('\n')}`).join('\n\n')}
+${standardLibrary(cfg).map((g) => librarySection(g, cfg)).join('\n\n')}
 
 ## 8. Rules That Always Hold
 

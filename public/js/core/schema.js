@@ -2,6 +2,7 @@
  * The single source of truth for every design decision the wizard offers.
  * UI, server validation, randomizer and exporters all read from here.
  */
+import { LIBRARY_DESIGN } from './library/design.js';
 
 export const DEFAULT_CONFIG = Object.freeze({
   name: 'Aether', ext: 'ae',
@@ -28,7 +29,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   toolchain: 'single', testing: 'blocks', testPlace: 'beside', formatter: 'canonical', editor: 'lsp',
   docComments: 'lines', docModule: 'top', docFormat: 'markdown', docParams: 'prose', docExamples: 'shown', docMissing: 'allow', docOutput: 'site',
   decoding: 'tree', missingField: 'option', extraField: 'ignore', fieldSpelling: 'same', shapeTag: 'type', annotations: 'none', reflection: 'none',
-  stdlib: 'large', stdlibNames: 'global', stdlibImport: 'always', libraryCalls: 'value', ffi: 'extern', metaprogramming: 'none', evolution: 'edition',
+  stdlib: 'large', stdlibNames: 'global', stdlibImport: 'always', services: 'none', libraryCalls: 'value', ffi: 'extern', metaprogramming: 'none', evolution: 'edition',
 });
 
 const opt = (value, label, desc) => ({ value, label, desc });
@@ -53,6 +54,10 @@ export const readsTypes = (c) => canRead(c) && c.decoding === 'types';
 const canNote = (c) => hasTypes(c) && c.blocks !== 'sexpr';
 /** `@json.Name("userName")` stands before a type, a shape or a field. */
 export const hasNotes = (c) => canNote(c) && c.annotations === 'typed';
+/** The library for services is written in one design. What means something else there has to be the same, and how it is spelled does not matter. */
+const NEEDED = ['naming', 'mutability', 'nullSafety', 'typing', 'compatibility', 'generics', 'bounds', 'intSizes', 'intOverflow', 'division', 'intRounding', 'numberMix', 'floatZero', 'decimals', 'charType', 'textUnit', 'textAccess', 'bytesType', 'fnClauses', 'returnStyle', 'matching', 'dataModel', 'productForm', 'shapeForm', 'traits', 'fieldDefaults', 'fieldNames', 'fieldPrivacy', 'equality', 'ordering', 'indexing', 'errors', 'concurrency', 'actorForm', 'handlers', 'actorState', 'actorAddress', 'addressForm', 'protocol', 'protocols', 'addressKind', 'messageCalls', 'messageTypes', 'emptyMessage', 'askTimeout', 'askResult', 'unknownMessage', 'lostMessage', 'onCrash', 'monitoring', 'downStyle', 'tasks', 'delegation', 'laterReplies', 'sharedTables', 'openFiles', 'nothing', 'cleanup', 'decoding', 'missingField', 'extraField', 'fieldSpelling', 'shapeTag', 'annotations', 'reflection', 'stdlib', 'stdlibNames', 'libraryCalls'];
+const runsLibrary = (c) => NEEDED.every((key) => c[key] === LIBRARY_DESIGN[key]);
+export const hasServices = (c) => c.services === 'built' && runsLibrary(c);
 export const importsLibrary = (c) => canImportLibrary(c) && c.stdlibImport === 'import';
 /** A message can take any type, when types have parameters and are checked where they are declared. */
 const canTakeAny = (c) => isServer(c) && checksMessages(c) && hasTypes(c) && c.inference !== 'full' && c.generics !== 'none' && c.bounds !== 'late' && c.blocks !== 'sexpr';
@@ -1264,6 +1269,12 @@ export const STEPS = [
         ],
       },
       {
+        key: 'services', label: 'Programs that run as a service', when: runsLibrary, options: [
+          opt('none', 'Leave it to packages', 'The language comes with what every program needs. Servers, databases and command lines are made by others, who can be faster than the language.'),
+          opt('built', 'All of it comes along', 'An HTTP server with WebSockets, TCP, SQLite, a store, jobs, YAML, rules for data, cryptography, command lines, logs and metrics, all made of the actors and types of the language. Erlang, Go.'),
+        ],
+      },
+      {
         key: 'libraryCalls', label: 'Calling them on a value', when: (c) => c.blocks !== 'sexpr', options: [
           opt('value', 'Also as list.length()', 'A chain reads from left to right, but looks like methods, and there are two ways to say the same. D, Nim, JavaScript.'),
           opt('function', 'Only as functions', 'length(list), or list |> length(). A dot stands before a field or after a module, and nowhere else. Elixir, Gleam, F#.'),
@@ -1325,7 +1336,7 @@ export const meaningOf = (key, cfg) => (key === 'sharing' && cfg.mutability === 
   : fieldOf(key).options.find((o) => o.value === cfg[key])?.desc ?? '');
 
 /** Something worth knowing about a setting that does have an effect. */
-export const remarkOn = (key, cfg) => (key === 'annotations' && hasNotes(cfg) && cfg.reflection !== 'none' ? 'Looking at types while running is only written down for now: the simulator has no module for it yet.' : key === 'decoding' && cfg.decoding === 'types' && !readsTypes(cfg)
+export const remarkOn = (key, cfg) => (key === 'annotations' && hasNotes(cfg) && cfg.reflection !== 'none' && !hasServices(cfg) ? 'Looking at types while running is only written down here. The simulator has the module `reflection` together with the library for services.' : key === 'services' && hasServices(cfg) ? 'The simulator runs all of it in memory. A request to an address of the program itself reaches its server. Other hosts cannot be reached, and it does not know SQL.' : key === 'decoding' && cfg.decoding === 'types' && !readsTypes(cfg)
   ? 'The simulator shows this where types are checked before a program runs, the library has modules, errors are a Result, and what may be missing is an Option.' : key === 'sharing' && cfg.mutability === 'pure_immutable' ? 'Nothing ever changes here, so programs cannot tell the difference. This decides how the runtime manages memory.' : null);
 
 /** Accepts anything, returns a complete valid config. Unknown keys and values are dropped. */
