@@ -1,4 +1,4 @@
-import { applies, checksMessages, hasNotes, hasProtocols, hasTraits, hasTypes, hasPatterns, joinsInPatterns, packsBytes, delegates, repliesLater, genericMessages, saysMessages, loopsOverParts, wholeSign, hasCLibraries, hasExtern } from './schema.js';
+import { applies, checksMessages, hasNotes, hasProtocols, hasTraits, hasTypes, hasPatterns, joinsInPatterns, packsBytes, delegates, repliesLater, genericMessages, saysMessages, loopsOverParts, takesTuples, wholeSign, hasCLibraries, hasExtern } from './schema.js';
 import {
   endsWithState, repliesAnytime,
   armSeparator, canLink, canMonitor, canUpdate, commentPrefix, docBlock, docPrefix, elseIfWord, errorWords, hasDownHandler, hasMacros, hasRegistries, hasSupervisors, isServerLanguage, joinAddress,
@@ -51,7 +51,7 @@ const q = (s) => `"${s}"`;
 /** One kind of loop or message per line, so shared rules can be built from whichever exist. */
 /** A function without a name: its parameters, and then one value or a block. */
 function lambdaRule(cfg) {
-  const names = '[ identifier , { "," , identifier } ]';
+  const names = takesTuples(cfg) ? '[ names , { "," , names } ]' : '[ identifier , { "," , identifier } ]';
   const list = `"(" , ${names} , ")"`;
   const head = { fat: `( identifier | ${list} ) , "=>"`, thin: `( identifier | ${list} ) , "->"`, bars: `"|" , ${names} , "|"`, named: `${q(cfg.fnKeyword)} , ${list}` }[cfg.lambda];
   if (cfg.lambda !== 'named') return `${head} , ( expression | ${cfg.blocks === 'indent' ? 'NEWLINE , INDENT , { statement } , DEDENT' : 'block'} )`;
@@ -281,7 +281,7 @@ function surfaceGrammar(cfg) {
   if (cfg.loops !== 'functional') {
     const labeled = cfg.loopExit === 'labeled';
     statements.push(['loop', `${labeled ? '[ identifier , ":" ] , ' : ''}( for | while${cfg.forever === 'loop' ? ' | "loop" , block' : ''} )`]);
-    if (loopsOverParts(cfg)) statements.push(['loop_variable', 'identifier | "(" , identifier , "," , identifier , { "," , identifier } , ")"']);
+    if (loopsOverParts(cfg)) statements.push(['loop_variable', takesTuples(cfg) ? 'names' : 'identifier | "(" , identifier , "," , identifier , { "," , identifier } , ")"']);
     statements.push(['for', cfg.loops === 'for_in' ? `"for" , ${loopsOverParts(cfg) ? 'loop_variable' : 'identifier'} , [ "," , ${loopsOverParts(cfg) ? 'loop_variable' : 'identifier'} ] , "in" , expression , block` : '"for" , "(" , simple , ";" , expression , ";" , simple , ")" , block']);
     statements.push(['while', '"while" , expression , block']);
     statements.push(['leave', `( "break" | "continue" )${labeled ? ' , [ identifier ]' : ''}`]);
@@ -345,6 +345,7 @@ function surfaceGrammar(cfg) {
     ...(asks ? [['request', `${cfg.conditional === 'if_expr' ? top : 'choice'} , [ "!?" , ${top}${cfg.askTimeout === 'limit' ? ' , [ "within" , sum ]' : ''} ]`]] : []),
     ...(cfg.conditional === 'if_expr' ? [] : [['choice', chosen]]),
     ['lambda', lambdaRule(cfg)],
+    ...(takesTuples(cfg) ? [['names', 'identifier | "(" , names , "," , names , { "," , names } , ")"']] : []),
     ...(nullable ? [['coalesce', 'or , { "??" , or }']] : []),
     ['or', 'and , { ( "||" | "or" ) , and }'],
     ['and', 'equality , { ( "&&" | "and" ) , equality }'],

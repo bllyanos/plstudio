@@ -93,6 +93,11 @@ const SPECIMENS = {
     letb('inc', lambda(['n'], bin('+', id('n'), num(1)))),
     letb('grow', lambda(['n'], [letb('more', bin('+', id('n'), num(1))), bin('*', id('more'), num(2))])),
   ],
+  lambdaParts: (c, h) => {
+    const cost = (name) => (c.lambdaParts === 'tuple' ? N('Lambda', { params: ['sum', LOOP_ITEM], parts: [N('Let', { names: [name, 'price'], value: id(LOOP_ITEM) })], body: bin('+', id('sum'), id('price')) })
+      : lambda(['sum', 'item'], [letMany([name, 'price'], id('item')), bin('+', id('sum'), id('price'))]));
+    return [letb('total', h.send(id('stock'), 'reduce', num(0), cost('_')))];
+  },
   armGuard: (c) => {
     const positive = bin('>', id('n'), num(0));
     return cases(c, 'n', Int, c.armGuard === 'none' ? [[pBind('n'), iff(positive, [str('up')], [str('down')])]] : [[pBind('n'), str('up'), positive], [pWild(), str('down')]]);

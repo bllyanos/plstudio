@@ -12,7 +12,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   typing: 'static', inference: 'local', typeSyntax: 'colon_suffix', compatibility: 'nominal', generics: 'angle', bounds: 'named',
   intSizes: 'one', intOverflow: 'checked', division: 'float', intRounding: 'zero', numberMix: 'auto', floatZero: 'crash', decimals: 'none',
   interpolation: 'none', concat: 'plus', textUnit: 'codepoint', charType: 'text', textAccess: 'direct', rawText: 'none', bytesType: 'list',
-  fnKeyword: 'fn', fnClauses: 'clauses', shortFn: 'block', lambda: 'fat', returnStyle: 'implicit', returnArrow: 'arrow', callStyle: 'positional', pipeOp: 'enabled',
+  fnKeyword: 'fn', fnClauses: 'clauses', shortFn: 'block', lambda: 'fat', lambdaParts: 'none', returnStyle: 'implicit', returnArrow: 'arrow', callStyle: 'positional', pipeOp: 'enabled',
   matching: 'match', matchArrow: 'fat', armGuard: 'when', listPattern: 'bar', wholePattern: 'none', joinPattern: 'none', bytesPattern: 'none', elseIf: 'else_if', conditional: 'if_expr', guards: 'none',
   loops: 'for_in', rangeSyntax: 'inclusive', indexed: 'pair', loopParts: 'name', comprehension: 'none', forever: 'loop', loopExit: 'plain',
   dataModel: 'struct_trait', productForm: 'variant', traits: 'none', shapeForm: 'own', methodPlace: 'apart', inheritance: 'open', newWord: 'word', variants: 'enum',
@@ -110,7 +110,9 @@ const couldOpenActors = (c) => c.concurrency === 'actors' && c.stdlibNames === '
 export const opensActors = (c) => couldOpenActors(c) && c.openFiles === 'actor';
 /** `Void` instead of `Unit`. Inside, it is always called Unit. */
 export const saysVoid = (c) => hasTypes(c) && c.blocks !== 'sexpr' && c.nothing === 'void';
-/** The name of a loop variable whose parts have names, which no program can write. */
+/** `(name, (first, second)) => ...`: a function without a name takes tuples apart, and so does a loop, to any depth. */
+export const takesTuples = (c) => c.blocks !== 'sexpr' && c.lambdaParts === 'tuple';
+/** The name of a loop variable whose parts have names, which no program can write. Tuples in it add their place to that. */
 export const LOOP_ITEM = '(item)';
 export const hasPatterns = (c) => c.matching !== 'if_only' || c.fnClauses === 'clauses' || isActors(c);
 
@@ -440,6 +442,12 @@ export const STEPS = [
           opt('thin', 'x -> …', 'A thin arrow. Java, Haskell, Julia.'),
           opt('bars', '|x| …', 'Parameters between bars. Rust, Ruby.'),
           opt('named', 'Like any function', 'The usual function, only without its name. Go, Erlang, Gleam.'),
+        ],
+      },
+      {
+        key: 'lambdaParts', label: 'A tuple for a function without a name', when: (c) => c.blocks !== 'sexpr', options: [
+          opt('none', 'Has one name', 'The first line takes it apart, or a match does.'),
+          opt('tuple', 'Every part has a name', 'Several names take one tuple apart, and next to other values it has parentheses of its own, to any depth. Loops that name the parts of a tuple go as deep. Kotlin, close to Rust and Elixir.'),
         ],
       },
       {

@@ -1,5 +1,5 @@
 import { endsWithState, repliesAnytime, callsRegistries, concatSign, hasChars, joinAddress, marksFields, mutableKeyword, nullLiteral, setsNextState, sizedTypes, splitAddress } from './lexer.js';
-import { applies, checksMessages, hasServices, hasTraits, runsStart, saysVoid } from './schema.js';
+import { LOOP_ITEM, applies, checksMessages, hasServices, hasTraits, runsStart, saysVoid } from './schema.js';
 import { canonicalName, convertName } from './naming.js';
 import { PLError, foreignWordHint } from './errors.js';
 import { BUILTINS, ProgramEnd, asFunction, builtin, inModules, onlyFunctions } from './builtins.js';
@@ -719,7 +719,7 @@ class Interpreter {
     const params = node.params.map((p) => p.name ?? p).filter((p) => p !== 'self');
     if (this.endless && node.body) lastCalls(node.body, this.last);
     const native = node.inLibrary ? nativeFor(node.name, params.length, Boolean(node.body)) : null;
-    return { k: 'fn', ...(native && { native }), ...(node.inLibrary && !native && !node.body && { native: () => { throw new LimitError(`the simulator cannot do what \`${node.name}\` does`, this.lastLoc); } }), slots: versionsOf(node) ? params.map(slot) : params, name: node.name ?? 'lambda', params, ret: node.ret, anns: node.params.filter((p) => p.name !== 'self').map((p) => p.ann ?? null), defaults: node.params.filter((p) => p.name !== 'self').map((p) => p.default ?? null), body: node.body, async: Boolean(node.async), env, lambda: node.type === 'Lambda' };
+    return { k: 'fn', ...(native && { native }), ...(node.inLibrary && !native && !node.body && { native: () => { throw new LimitError(`the simulator cannot do what \`${node.name}\` does`, this.lastLoc); } }), slots: versionsOf(node) ? params.map(slot) : params, name: node.name ?? 'lambda', params, ret: node.ret, anns: node.params.filter((p) => p.name !== 'self').map((p) => p.ann ?? null), defaults: node.params.filter((p) => p.name !== 'self').map((p) => p.default ?? null), body: node.body, async: Boolean(node.async), env, lambda: node.type === 'Lambda', ...(node.parts && { parts: node.parts }), ...(node.splits && { splits: true }) };
   }
 
   // ---- calls
@@ -728,6 +728,8 @@ class Interpreter {
     if (f?.k === 'type') return this.construct(f, args.map((value) => ({ value })), loc);
     if (f?.k === 'struct' && f.ctor && !f.fields.size && !args.length) return f;
     if (f?.k !== 'fn') throw new PLError(`${typeName(f)} is not callable`, loc);
+    // Several names where one tuple comes take it apart.
+    if (f.splits && args.length === 1 && args[0]?.k === 'tuple') args = args[0].items;
     const { reads, binds } = f;
     f = this.versionFor(f, args.length, [], loc);
     if (args.length < f.params.length && f.defaults[args.length]) args = yield* this.withDefaults(f, args);
@@ -739,6 +741,7 @@ class Interpreter {
     if (f.trait) return yield* this.call(this.implFor(f, args[f.decides], loc), args, loc);
     const env = new Env(f.env, !f.lambda);
     f.slots.forEach((p, i) => env.declare(p, this.asWritten(f.anns[i], this.own(args[i]), loc), this.cfg.mutability === 'mutable_default'));
+    for (const line of f.parts ?? []) yield* this.let(line, env);
     if (binds) env.declare('#types', binds, false);
     if (self !== undefined) { env.declare('self', self, false); env.declare('this', self, false); }
     if (types && !f.async) {
@@ -1605,7 +1608,7 @@ class Interpreter {
   }
 
   introduce(name, value, mutable, env, loc) {
-    if (this.reuse !== 'shadow' && name !== '_' && env.findLocal(name) && !(this.reuse === 'block' && env.vars.has(name))) throw new PLError(rebindMessage(name, this.cfg), loc);
+    if (this.reuse !== 'shadow' && name !== '_' && !name.startsWith(LOOP_ITEM) && env.findLocal(name) && !(this.reuse === 'block' && env.vars.has(name))) throw new PLError(rebindMessage(name, this.cfg), loc);
     env.declare(name, value, mutable);
   }
 

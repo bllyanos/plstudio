@@ -166,5 +166,6 @@ export const LIBRARY_DESIGN = Object.freeze({
   openFiles: 'actor',
   rawText: 'prefix',
   laterReplies: 'from',
-  startHandler: 'on'
+  startHandler: 'on',
+  lambdaParts: 'tuple'
 });

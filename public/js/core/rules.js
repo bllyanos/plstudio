@@ -1,5 +1,5 @@
 import { ignoreMark, ignoresByComment } from './names.js';
-import { applies, hasCLibraries, hasServices, asksKind, opensActors, bareMessages, callsMessages, givesTasks, sharesTables, checksMessages, hasPatterns, hasProtocols, hasTraits, hasTypes, delegates, repliesLater, runsStart, genericMessages, importsLibrary, describes, hasNotes, joinsInPatterns, packsBytes, readsTypes, saysMessages, saysVoid, wholeSign } from './schema.js';
+import { applies, hasCLibraries, hasServices, asksKind, opensActors, bareMessages, callsMessages, givesTasks, sharesTables, checksMessages, hasPatterns, hasProtocols, hasTraits, hasTypes, delegates, repliesLater, takesTuples, runsStart, genericMessages, importsLibrary, describes, hasNotes, joinsInPatterns, packsBytes, readsTypes, saysMessages, saysVoid, wholeSign } from './schema.js';
 import { commentPrefix, endsWithState, callsRegistries, concatSign, constructStyle, declaresMessages, hasChars, hasRegistries, hasSupervisors, isServerLanguage, lambdaExample, listsTypes, recordWord, setsNextState, templateMark, traitWord, variantWord } from './lexer.js';
 import { BUILTINS, builtin, homesOf, inModules, libraryModules, onlyFunctions, packageOf } from './builtins.js';
 import { convertName } from './naming.js';
@@ -93,6 +93,8 @@ const RULES = [
     [(c) => c.blocks !== 'sexpr' && c.shortFn !== 'none', (c) => ((c.shortFn === 'block' ? 'A function on one line holds one statement.' : 'A function on one line is one value, so it needs no `return`.') + (c.shortFn === 'block' && c.returnStyle === 'explicit' ? ' It needs `return` like any other block.' : ''))],
     [(c) => c.blocks !== 'sexpr' && c.lambda === 'named', (c) => `Without a name, a function always has parentheses: \`${lambdaExample(c)}\`.`],
     [() => true, 'A function without a name holds one value or a whole block. `return` leaves that function, and not the one around it.'],
+    [takesTuples, (c) => { const show = (list, body) => ({ fat: `(${list}) => ${body}`, thin: `(${list}) -> ${body}`, bars: `|${list}| ${body}`, named: `${c.fnKeyword}(${list})` }[c.lambda]); return `Where one tuple comes, a function without a name can have a name for each of its parts: \`${show('name, price', 'price')}\`. Next to other values the tuple has parentheses of its own, to any depth: \`${show('sum, (name, price)', 'sum + price')}\`.${applies('loopParts', c) && c.loopParts === 'tuple' ? ' Loops do the same: `for (name, (first, last)) in ...`.' : ''}`; }],
+    [takesTuples, (c) => `If nothing says what comes, several names for one value make it a tuple.${c.unusedName === 'allow' ? '' : ' A part that nobody uses is like any other name nobody uses, and `_` leaves it out.'}`],
     [(c) => c.errors === 'result', '`?` leaves the function it stands in as well, with or without a name.'],
     [(c) => c.typing !== 'dynamic', 'A function without a name has no types written in it. They follow from the function it is given to.'],
     [() => true, 'Arguments and operands are evaluated from left to right. `and` and `or` stop as soon as the answer is known.'],

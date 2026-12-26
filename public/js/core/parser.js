@@ -1,5 +1,5 @@
 import { joinVersions, namedOnce, patternNames } from './patterns.js';
-import { applies, callsMessages, saysMessages, checksMessages, repliesLater, genericMessages, hasNotes, hasPatterns, hasTraits, hasTypes, joinsInPatterns, packsBytes, wholeSign, loopsOverParts, saysVoid, LOOP_ITEM, hasCLibraries } from './schema.js';
+import { applies, callsMessages, saysMessages, checksMessages, repliesLater, genericMessages, hasNotes, hasPatterns, hasTraits, hasTypes, joinsInPatterns, packsBytes, wholeSign, loopsOverParts, takesTuples, saysVoid, LOOP_ITEM, hasCLibraries } from './schema.js';
 import { endsWithState, armSeparator, bytesValue, canUpdate, concatSign, constructStyle, elseIfWord, errorWords, hasDownHandler, hasMacros, hasRegistries, hasSupervisors, isChar, isTrivia, lambdaExample, marksFields, methodsInside, mutableKeyword, newWord, nullLiteral, numberValue, recordWord, setsNextState, stringValue, supervisorWords, templateParts, tokenize, traitWord, usesArrows, variantWord } from './lexer.js';
 import { PLError, foreignWordHint } from './errors.js';
 import { canonicalName, convertName } from './naming.js';
@@ -691,24 +691,38 @@ class Parser {
     }
     let { name, parts } = this.loopVariable('a loop variable'), index = null;
     if (this.eat(',')) {
-      if (parts) this.fail('only the last loop variable is taken apart: for i, (a, b) in ...');
+      if (parts.length) this.fail('only the last loop variable is taken apart: for i, (a, b) in ...');
       index = name;
       ({ name, parts } = this.loopVariable('a second loop variable'));
     }
     this.expect('in', 'after the loop variable');
     const iter = this.head();
-    return this.node('ForIn', t, { ...(index && { index }), name, iter, body: [...(parts ? [parts] : []), ...this.block()] });
+    return this.node('ForIn', t, { ...(index && { index }), name, iter, body: [...parts, ...this.block()] });
   }
 
-  /** One name, or several in parentheses. Then the loop begins with a line that takes the tuple apart. */
+  /** One name, or several in parentheses. Then the loop begins with lines that take the tuple apart. */
   loopVariable(what) {
+    const parts = [];
+    return { name: this.named(this.names(what, loopsOverParts(this.cfg)), LOOP_ITEM, parts), parts };
+  }
+
+  /** What stands where a value gets a name: `pair`, or `(key, (first, second))` as the token and what is in it. */
+  names(what, apart) {
     const t = this.tok;
-    if (!loopsOverParts(this.cfg) || !this.eat('(')) return { name: this.nameToken(what).value, parts: null };
-    const names = [this.nameToken('a name').value];
-    while (this.eat(',')) names.push(this.nameToken('a name').value);
-    this.expect(')', 'after the loop variables');
-    if (names.length < 2) this.fail('a tuple has at least two parts: for (a, b) in ...', t);
-    return { name: LOOP_ITEM, parts: this.node('Let', t, { names, mutable: this.cfg.mutability === 'mutable_default', ann: null, value: this.node('Ident', t, { name: LOOP_ITEM }) }) };
+    if (!apart || !this.eat('(')) return this.nameToken(what).value;
+    const items = [];
+    do items.push(this.names('a name', takesTuples(this.cfg))); while (this.eat(','));
+    this.expect(')', 'after the names for a tuple');
+    return { t, items };
+  }
+
+  /** The name for a value. For a tuple it is one that no program can write, and `lines` get what names its parts. */
+  named(names, whole, lines) {
+    if (typeof names === 'string') return names;
+    const { t, items } = names, inner = [];
+    if (items.length < 2) this.fail('a tuple has at least two parts, as in `(a, b)`', t);
+    lines.push(this.node('Let', t, { names: items.map((x, i) => this.named(x, `${whole}[${i}]`, inner)), mutable: this.cfg.mutability === 'mutable_default', ann: null, value: this.node('Ident', t, { name: whole }) }), ...inner);
+    return whole;
   }
 
   try() {
@@ -1532,8 +1546,10 @@ class Parser {
     const found = this.lambdaHead();
     if (!found) return null;
     if (found.style !== lambda) this.fail(`functions without a name look like \`${lambdaExample(this.cfg)}\` in ${this.cfg.name}`, t);
-    const { params } = found;
-    const body = (statements) => this.node('Lambda', t, { params, body: this.node('Block', t, { body: statements }) });
+    const parts = [];
+    const params = found.params.map((p, i) => this.named(p, `${LOOP_ITEM}${i || ''}`, parts));
+    const lambdaOf = (body) => this.node('Lambda', t, { params, ...(parts.length && { parts }), ...(params.length > 1 && takesTuples(this.cfg) && { splits: true }), body });
+    const body = (statements) => lambdaOf(this.node('Block', t, { body: statements }));
     if ((blocks === 'braces' && this.at('{')) || (blocks === 'keywords' && this.atKeyword('do'))) return body(this.block());
     if (lambda === 'named') {
       const sign = { equals: assignOp, arrow: '=>' }[shortFn];
@@ -1542,7 +1558,7 @@ class Parser {
         if (this.tok.type !== 'NEWLINE') return body([this.statement()]);
       }
     }
-    if (blocks !== 'indent' || this.tok.type !== 'NEWLINE') return this.node('Lambda', t, { params, body: this.expression() });
+    if (blocks !== 'indent' || this.tok.type !== 'NEWLINE') return lambdaOf(this.expression());
     this.indentIn();
     const statements = this.withStructs(true, () => this.statements());
     this.next();
@@ -1553,7 +1569,7 @@ class Parser {
   lambdaHead() {
     const names = (close) => {
       const out = [];
-      while (this.isName(this.tok)) { out.push(this.next().value); if (!this.eat(',')) break; }
+      while (this.isName(this.tok) || (takesTuples(this.cfg) && this.at('('))) { out.push(this.names('a name', true)); if (!this.eat(',')) break; }
       return this.eat(close) ? out : null;
     };
     const arrows = { '=>': 'fat', '->': 'thin' };

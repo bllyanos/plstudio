@@ -1,5 +1,5 @@
 import { leadsTo } from './nodes.js';
-import { hasServices, repliesLater, runsStart, givesTasks, sharesTables, applies, checksMessages, hasNotes, hasTraits, hasTypes, readsTypes, saysVoid } from './schema.js';
+import { LOOP_ITEM, hasServices, repliesLater, runsStart, givesTasks, sharesTables, applies, checksMessages, hasNotes, hasTraits, hasTypes, readsTypes, saysVoid } from './schema.js';
 import { canonicalName, convertName } from './naming.js';
 import { PLError, foreignWordHint } from './errors.js';
 import { asFunction, builtin, byteType, characterType, onlyFunctions } from './builtins.js';
@@ -393,8 +393,9 @@ class Checker {
     }
     if (node.type === 'Lambda') {
       const args = want?.name === 'Function' && want.args.length ? want.args : [];
-      if (args.length && args.length - 1 !== node.params.length) this.report(`this function takes ${node.params.length} argument${node.params.length === 1 ? '' : 's'}, but it is called with ${args.length - 1}`, node.loc);
       const inner = new Scope(scope);
+      if (node.splits && args.length === 2) return this.takesTuple(node, args, inner);
+      if (args.length && args.length - 1 !== node.params.length) this.report(`this function takes ${node.params.length} argument${node.params.length === 1 ? '' : 's'}, but it is called with ${args.length - 1}`, node.loc);
       node.params.forEach((p, i) => this.introduce(p, args.length > i + 1 ? args[i] : null, inner, node.loc));
       const result = this.given(node, args.at(-1), inner);
       return T('Function', ...node.params.map((_, i) => (args.length > i + 1 ? args[i] : null)), result);
@@ -412,6 +413,19 @@ class Checker {
       return fn ? this.functionType(fn) : this.report(`no version of \`${node.name}\` takes ${want.args.length - 1} argument${want.args.length === 2 ? '' : 's'}`, node.loc);
     }
     return this.infer(node, scope);
+  }
+
+  /** One tuple comes, and each of its parts gets a name. If nothing else says what comes, this does. */
+  takesTuple(node, [whole, result], scope) {
+    const count = node.params.length;
+    const type = whole ?? T('Tuple', ...node.params.map(() => null));
+    const fits = type.name === 'Tuple' && type.args.length === count;
+    if (type.name === 'Tuple' && !fits) this.report(`this function has ${count} names for the ${type.args.length} values of ${this.say(type)}. Write \`_\` for what it does not need`, node.loc);
+    else if (!fits) this.report(`this function takes ${count} arguments, but it is called with one, which is ${this.say(type)}`, node.loc);
+    // What comes has to have a name, and a part of a tuple does not.
+    node.isSplit = true;
+    node.params.forEach((p, i) => this.introduce(p, fits ? type.args[i] : null, scope, node.loc));
+    return T('Function', type, this.given(node, result, scope));
   }
 
   /** Tells every `json.read` that this value comes from what it has to give. */
@@ -540,6 +554,7 @@ class Checker {
   given(node, want, scope) {
     const isBlock = node.body.type === 'Block';
     const saved = this.lambda;
+    this.block(node.parts ?? [], scope);
     const own = this.lambda = { want, returned: [], failed: [] };
     if (isBlock && this.cfg.returnStyle === 'implicit') this.expecting(node.body, want);
     const last = isBlock ? this.block(node.body.body, scope) : this.inferAs(node.body, want, scope);
@@ -575,7 +590,7 @@ class Checker {
   }
 
   introduce(name, type, scope, loc, mutable = false) {
-    if (this.reuse !== 'shadow' && name !== '_' && scope.findLocal(name) && !(this.reuse === 'block' && scope.vars.has(name))) this.report(rebindMessage(name, this.cfg), loc);
+    if (this.reuse !== 'shadow' && name !== '_' && !name.startsWith(LOOP_ITEM) && scope.findLocal(name) && !(this.reuse === 'block' && scope.vars.has(name))) this.report(rebindMessage(name, this.cfg), loc);
     scope.add(name, type, mutable);
   }
 
@@ -796,6 +811,7 @@ class Checker {
     }
     if (node.names.length > 1) {
       if (got?.name === 'Tuple' && got.args.length !== node.names.length) this.report(`there are ${node.names.length} names for ${got.args.length} values`, node.loc);
+      else if (got && got.name !== 'Tuple' && got.name !== 'Any' && node.value.name?.startsWith(LOOP_ITEM)) this.report(`there are ${node.names.length} names for one value of the type ${this.say(got)}`, node.loc);
       node.names.forEach((n, i) => this.introduce(n, got?.name === 'Tuple' ? got.args[i] ?? null : null, scope, node.loc, mutable));
       return UNIT;
     }

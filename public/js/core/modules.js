@@ -477,7 +477,7 @@ function rewriter(mod, file, order, cfg) {
         const own = (n) => (scope ? n : names.get(n));
         return { ...node, value, names: node.names.map(own), ...(node.pattern && { pattern: mapPattern(marked(node.pattern), (p) => (p.type === 'PBind' || p.type === 'PWhole' ? { ...p, name: own(p.name) } : p)) }) };
       }
-      case 'Lambda': return { ...node, body: walk(node.body, child(scope, node.params)) };
+      case 'Lambda': { const s = child(scope, node.params); return { ...node, ...(node.parts && { parts: node.parts.map((p) => walk(p, s)) }), body: walk(node.body, s) }; }
       case 'ForIn': return { ...node, iter: walk(node.iter, scope), body: block(node.body, scope, [node.name, node.index]) };
       case 'Collect': { const s = child(scope, [node.name]); return { ...node, iter: walk(node.iter, scope), ...(node.cond && { cond: walk(node.cond, s) }), body: walk(node.body, s) }; }
       case 'CFor': { const s = child(scope); return { ...node, init: walk(node.init, s), cond: walk(node.cond, s), step: walk(node.step, s), body: block(node.body, s) }; }
