@@ -76,6 +76,12 @@ export function isCovered(module, name) {
   return all.length > 0 && arities(all).every(([least, most]) => b.constant || (least >= b.min && most <= (b.max ?? Infinity)));
 }
 
+/** What `##` says above a type, its shapes and their fields. The type itself has no name there. */
+function textsOf({ body, docs }, node) {
+  const next = Math.min(...body.map((n) => n.loc?.line).filter((l) => l > node.loc.line));
+  return [{ name: null, text: node.docs }, ...docs.filter((d) => d.line > node.loc.line && d.line < next)];
+}
+
 const linked = new Map();
 /** The declarations of a module that go along with a program. They have no lines there, so a mistake is shown where the program calls them. */
 function partOf(name) {
@@ -85,7 +91,7 @@ function partOf(name) {
       && !(n.type === 'TypeDecl' && KNOWN.has(n.name))
       && !((n.type === 'Fn' || n.type === 'ExternDecl') && (isCovered(name, n.name) || IN_SIMULATOR.has(name)))
       && !(IN_SIMULATOR.has(name)));
-    linked.set(name, body.map((n) => ({ ...strip(n), loc: null, inLibrary: true })));
+    linked.set(name, body.map((n) => ({ ...strip(n), loc: null, inLibrary: true, ...(n.type === 'TypeDecl' && { texts: textsOf(sourceModule(name), n) }) })));
   }
   return linked.get(name);
 }

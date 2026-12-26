@@ -1,8 +1,11 @@
 import { dataOf, jsonText, toBase64 } from '../formats.js';
 import { PLError } from '../errors.js';
 import { Bytes, NONE, dict, tuple, variant } from '../values.js';
+import { sha256 } from './crypto.js';
+import { lookAt } from './files.js';
+import { Unpacker, SHORT, isBroken, pack, packMore } from './gzip.js';
 import { both, close, connect, leave, lineOf, news, own, send, sayEnd, take } from './net.js';
-import { Frames, MOST_HEAD, Refusal, Requests, accept, chunk, closeFrame, encoded, extend, isHost, isToken, masked, mistake, phrase, pingFrame, plain, readable, shown, textFrame, utf8, wrongHeader } from './wire.js';
+import { Frames, MOST_HEAD, Refusal, Requests, accept, acceptsGzip, canBePacked, chunk, closeFrame, encoded, extend, isHost, isToken, masked, mistake, phrase, pingFrame, plain, readable, shown, textFrame, utf8, visitorOf, wrongHeader } from './wire.js';
 
 /**
  * What `http` needs from outside. Everything goes as bytes over the connections of `net.js`, so a program
@@ -23,7 +26,7 @@ function* writeAnswer(rt, line, status, headers, body, loc) {
   if (line.http.isOver) sayEnd(rt, line);
 }
 const requestOf = (rt, line, q, loc) => some(rt.construct(rt.ofLibrary('http', 'Request'), Object.entries({
-  method: q.method, path: q.path, query: dict(q.query, rt.how), headers: dict(q.headers, rt.how),
+  method: q.method === 'HEAD' ? 'GET' : q.method, path: q.path, query: dict(q.query, rt.how), headers: dict(q.headers, rt.how),
   body: rt.construct(rt.ofLibrary('http', 'Here'), [{ name: 'data', value: new Bytes(q.body) }], loc),
   peer: line.peer, target: q.target, number: q.hasMore ? line.http.count : 0,
 }).map(([name, value]) => ({ name, value })), loc));
@@ -68,6 +71,20 @@ function* nextPiece(rt, [n, request], loc) {
 
 const abandon = (rt, maker) => { rt.cut(rt.find(maker, null)); hangUp(rt); };
 const response = (value) => [Number(field(value, 'status')), pairsOf(field(value, 'headers')), field(value, 'body').data];
+/** How many bytes the body has that is made piece by piece, or null if nobody said it. */
+const sizeOf = (value) => { const size = field(value, 'size'); return size.name === 'Some' ? Number(size.args[0]) : null; };
+const hex = (data) => data.map((b) => b.toString(16).padStart(2, '0')).join('');
+/** The same response, for somebody who can read gzip or not. What is made piece by piece is packed on its way. */
+function packed(rt, [accepts, value]) {
+  const [status, headers, body] = response(value), isMade = field(value, 'make').name === 'Some';
+  if (field(value, 'socket').name === 'Some' || !canBePacked(status, headers, isMade ? null : body, isMade ? sizeOf(value) : body.length)) return tuple([value, false]);
+  const packs = acceptsGzip(accepts), fields = new Map(value.fields);
+  // The tag is no longer one for exactly these bytes.
+  const tagged = headers.map(([name, x]) => [name, packs && name.toLowerCase() === 'etag' && x.startsWith('"') ? `W/${x}` : x]);
+  fields.set('headers', [...tagged, ['vary', 'accept-encoding'], ...(packs ? [['content-encoding', 'gzip']] : [])].map(tuple));
+  if (packs && !isMade) { rt.costs(body.length * 8); fields.set('body', new Bytes(pack(body))); }
+  return tuple([{ ...value, fields }, packs && isMade]);
+}
 const handOn = (line) => { line.owner = null; };
 function* writeFrame(rt, line, data, owner, loc) {
   const why = yield* send(rt, line, line.socket.isClient ? masked(data) : data, loc);
@@ -142,12 +159,15 @@ function checked(asked) {
   asked.url = parseUrl(asked.start);
   return asked;
 }
+/** Whether an answer may be packed, and nobody has to know. Who asks for that, or for a part of something, gets what the server says. */
+const unpacks = (asked) => asked.method !== 'HEAD' && !has(asked.headers, 'accept-encoding') && !has(asked.headers, 'range');
 /** `size` is there for a body that comes in pieces, and null if nobody knows it. */
 function headOf(asked, hopes) {
   let out = `${asked.method} ${asked.url.target} HTTP/1.1\r\nhost: ${asked.url.place}\r\n`;
   for (const [name, value] of [['user-agent', 'swarm'], ['accept', '*/*']]) if (!has(asked.headers, name)) out += `${name}: ${value}\r\n`;
   if (asked.size === null) out += 'transfer-encoding: chunked\r\n';
   else if (asked.size !== undefined || asked.body.length || ['POST', 'PUT', 'PATCH'].includes(asked.method)) out += `content-length: ${asked.size ?? asked.body.length}\r\n`;
+  if (unpacks(asked)) out += 'accept-encoding: gzip\r\n';
   if (hopes) out += 'expect: 100-continue\r\n';
   for (const [name, value] of asked.headers) out += `${name}: ${value}\r\n`;
   return utf8(`${out}\r\n`);
@@ -218,6 +238,19 @@ function restOf(method, head) {
 }
 /** The next piece of a body, or null at its end. */
 function* pieceOf(answer, loc) {
+  const { packed: from } = answer;
+  for (;;) {
+    const came = yield* pieceAsItIs(answer, loc);
+    if (!from) return came;
+    // Some say it also about a body with nothing in it.
+    if (!came) return from.isDone || from.isNew ? null : fail(SHORT);
+    from.add(came);
+    let piece;
+    try { piece = from.next(); } catch (e) { throw isBroken(e) ? new Failed(e.message) : e; }
+    if (piece.length) return piece;
+  }
+}
+function* pieceAsItIs(answer, loc) {
   const { c, rest } = answer;
   if (rest.inPieces && !rest.left) {
     if (rest.hadOne && (yield* textLine(c, { size: MOST_HEAD }, loc))) fail('a piece of the answer is longer than it says');
@@ -241,7 +274,12 @@ function* whole(answer, loc) {
 }
 /** An answer about something that went wrong is read to its end. */
 const opened = function* (answer, loc) { return answer.status >= 200 && answer.status < 300 ? { ...answer, body: [], isOpen: true } : yield* whole(answer, loc); };
-const answerOf = (asked, c, head) => ({ ...head, c, rest: restOf(asked.method, head), url: shownUrl(asked.url) });
+function answerOf(asked, c, head) {
+  const rest = restOf(asked.method, head), isPacked = unpacks(asked) && rest.left !== undefined && (rest.inPieces || rest.left !== 0) && parts(head, 'content-encoding').join() === 'gzip';
+  // These two are about what nobody sees.
+  const headers = isPacked ? head.headers.filter(([n]) => n !== 'content-encoding' && n !== 'content-length') : head.headers;
+  return { ...head, headers, c, rest, packed: isPacked ? new Unpacker() : null, url: shownUrl(asked.url) };
+}
 
 /** Goes where an answer leads. If that is nowhere, it is given back. */
 function follow(asked, answer) {
@@ -278,7 +316,7 @@ function* fetching(start, f, says = 'fetch') {
     throw e;
   }
 }
-const page = (rt, a, loc) => rt.construct(rt.ofLibrary('http', 'Response'), Object.entries({ status: a.status, headers: a.headers.map(([n, v]) => tuple([n, v])), body: new Bytes(a.body), url: a.url, socket: NONE, make: NONE }).map(([name, value]) => ({ name, value })), loc);
+const page = (rt, a, loc) => rt.construct(rt.ofLibrary('http', 'Response'), Object.entries({ status: a.status, headers: a.headers.map(([n, v]) => tuple([n, v])), body: new Bytes(a.body), url: a.url, socket: NONE, make: NONE, size: NONE }).map(([name, value]) => ({ name, value })), loc);
 /** The number of an answer that is still coming, or 0, and what is there of it. */
 function numbered(rt, answer, loc) {
   const all = rt.exchanges ??= [];
@@ -398,7 +436,15 @@ export const HTTP = {
 
   'http.begin': (rt, [n]) => { const line = lineOf(rt, n); line.http = new Requests(line.peer); line.server = rt.current.ref?.starter; },
   'http.read': readRequest,
-  'http.check': (rt, [value], loc) => { const [status, headers] = response(value), why = mistake(status, headers); if (why) throw new PLError(why, loc); },
+  'http.pack': packed,
+  'http.pack_more': (rt, [known, pieces, isLast]) => { const all = []; for (const b of [...pieces].reverse()) extend(all, b.data); rt.costs(all.length * 8); return tuple(packMore(known.data, all, isLast).map((data) => new Bytes(data))); },
+  'http.tag_of': (rt, [data]) => `"${hex(sha256(data.data).slice(0, 16))}"`,
+  'http.visitor_of': (rt, [peer]) => visitorOf(peer),
+  'http.crypto_sum': (rt, [data]) => hex(sha256(data.data)),
+  'http.cut_out': (rt, [data, from, to]) => new Bytes(data.data.slice(Number(from), Number(to))),
+  'http.look_at': (rt, [path]) => { const found = lookAt(rt, path); return variant('Ok', some(found && tuple(found))); },
+  'http.cut': (rt, [who]) => rt.cut(rt.find(who, null)),
+  'http.check': (rt, [value], loc) => { const [status, headers] = response(value), why = mistake(status, headers) ?? (sizeOf(value) < 0 ? 'a body cannot have less than no bytes' : null); if (why) throw new PLError(why, loc); },
   'http.write': (rt, [n, value], loc) => writeAnswer(rt, lineOf(rt, n), ...response(value), loc),
   'http.is_stale': (rt, [n]) => lineOf(rt, n).http.isStale(),
   'http.first_look': () => 30_000,
@@ -417,7 +463,7 @@ export const HTTP = {
   },
   'http.take_over': (rt, [n]) => { const line = lineOf(rt, n); own(rt, line); line.told = null; },
   *'http.begin_pieces'(rt, [n, value], loc) {
-    const line = lineOf(rt, n), [head, hasBody] = line.http.beginPieces(...response(value));
+    const line = lineOf(rt, n), [status, headers] = response(value), [head, hasBody] = line.http.beginPieces(status, headers, sizeOf(value));
     if (yield* send(rt, line, head, loc)) hangUp(rt);
     if (hasBody) handOn(line); else if (line.http.isOver) sayEnd(rt, line);
     return hasBody;

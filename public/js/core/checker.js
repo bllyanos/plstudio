@@ -561,6 +561,11 @@ class Checker {
     const last = isBlock ? this.block(node.body.body, scope) : this.inferAs(node.body, want, scope);
     this.lambda = saved;
     if (isBlock) this.lambdas.add(node);
+    // Where nothing is wanted, nobody looks at what comes last.
+    if (saysVoid(this.cfg) && want?.name === 'Unit' && !own.returned.some((t) => t && t.name !== 'Unit')) {
+      for (const { t, loc } of own.failed) this.leaves(t, UNIT, 'this function', loc);
+      return UNIT;
+    }
     const falls = !isBlock || (this.cfg.returnStyle === 'implicit' && !this.endsEarly(node.body.body));
     const types = [...(falls ? [last] : []), ...own.returned];
     const type = types.length ? this.unify(types) : isBlock && !this.endsEarly(node.body.body) ? UNIT : null;

@@ -330,7 +330,7 @@ function rewriter(mod, file, order, cfg) {
    */
   const typeOf = (name, loc) => {
     if (mod.types.has(name)) return mod.types.get(name);
-    const all = order.filter((m) => m.types.has(name) && (m.library ? mod.library || libraryHas(m.name, name) || isShapeOf(m, name) : !mod.library));
+    const all = order.filter((m) => m.types.has(name) && (m.library ? libraryHas(m.name, name) || isShapeOf(m, name) : !mod.library));
     if (!all.length) return name;
     const seen = all.filter((m) => mod.imports.some((i) => i.file === file && (i.target === m || (m.library && i.library === m.name)) && (!i.node.names || i.node.names.includes(name))));
     // A program can have a type with the name of one in the library.

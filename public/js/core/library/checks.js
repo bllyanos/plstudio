@@ -32,7 +32,7 @@ export function placed(path, at, names) {
 
 const notesOf = (x) => (x?.notes ?? []).filter((n) => n.of.startsWith('validations.'));
 /** The number that a limit stands for, or the name of a setting that says it. */
-const limitOf = (note) => { const call = note.args[0]; return { name: shortName(call.callee?.name ?? call.name), value: (call.args[0].value ?? call.args[0]) }; };
+export const limitOf = (note) => { const call = note.args[0]; return { name: shortName(call.callee?.name ?? call.name), value: (call.args[0].value ?? call.args[0]) }; };
 
 /** The settings that the rules of a type ask for, each one once. */
 function keysOf(rt, value) {

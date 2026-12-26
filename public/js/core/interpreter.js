@@ -643,6 +643,7 @@ class Interpreter {
   }
   /** What `##` says above a declaration, or above one of its fields or shapes. */
   docsOf(decl, name = null) {
+    if (decl?.texts) return decl.texts.find((d) => d.name === (name && shortName(name)))?.text ?? '';
     const docs = this.program?.docs ?? [], line = decl?.loc?.line;
     if (!line) return '';
     if (name === null) return docs.find((d) => d.line === line)?.text ?? '';
@@ -753,7 +754,7 @@ class Interpreter {
     if (args.length < f.params.length && f.defaults[args.length]) args = yield* this.withDefaults(f, args);
     if (args.length !== f.params.length) throw new PLError(`${f.name} takes ${f.params.length} argument${f.params.length === 1 ? '' : 's'}, got ${args.length}`, loc);
     if (f.native) {
-      const result = f.native(this, args, loc, reads);
+      const result = f.native(this, args, loc, reads, binds);
       return this.asWritten(f.ret, typeof result?.next === 'function' ? yield* result : result, loc);
     }
     if (f.trait) return yield* this.call(this.implFor(f, args[f.decides], loc), args, loc);

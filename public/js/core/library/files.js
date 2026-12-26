@@ -1,4 +1,5 @@
 import { Bytes, NONE, variant } from '../values.js';
+import { crc } from './gzip.js';
 
 /** Files, on a disk that only this run of the program has. A path that nobody made is not there. */
 
@@ -37,6 +38,14 @@ const inside = (rt, folder) => { const start = folder === '/' ? '/' : folder ===
 
 /** `Reading`, `Writing`, `Adding` and `Changing`, as the library numbers them. */
 const [READING, WRITING, ADDING] = [0, 1, 2];
+
+/** The size of a file and a tag that is another one as soon as it changes, or null if there is no file. */
+export function lookAt(rt, path) {
+  const data = foldersOf(rt).has(clean(path)) ? undefined : rt.disk.get(clean(path));
+  if (data === undefined) return null;
+  const all = bytesOf(data);
+  return [all.length, `"${crc(all).toString(16)}-${all.length.toString(16)}"`];
+}
 
 const ok = (rt, problem, value, loc) => rt.outcome(problem, problem ? null : value, loc);
 const done = (rt, problem, loc) => (problem ? variant('Err', problem) : rt.outcome(null, undefined, loc));

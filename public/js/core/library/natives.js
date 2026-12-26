@@ -7,14 +7,17 @@ import { DATA, made } from './data.js';
 import { FILES } from './files.js';
 import { HTTP } from './http.js';
 import { TCP } from './net.js';
+import { OPENAPI } from './openapi.js';
 import { regexNatives } from './regex.js';
 import { storeNatives } from './store.js';
+import { TEXTS } from './texts.js';
 import { timeNatives } from './zones.js';
 
 /**
  * What the simulator does where the library says `extern`, by `module.name` or, where versions differ,
  * by `module.name/2` with the number of parameters. A function here also goes before one that is written
- * in the language. Each gets the interpreter, the arguments, where it is called, and the type to read.
+ * in the language. Each gets the interpreter, the arguments, where it is called, the type to read, and what
+ * the type parameters of the function stand for.
  */
 
 const nothing = () => undefined;
@@ -37,6 +40,8 @@ const metrics = {
 export const NATIVES = {
   ...ASSETS,
   ...DATA,
+  ...TEXTS,
+  ...OPENAPI,
   ...regexNatives(made),
   ...timeNatives(made),
   ...metrics,

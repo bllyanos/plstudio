@@ -292,9 +292,9 @@ test('tests run with the library too', () => {
 });
 
 test('files become a part of the program', () => {
-  says('_ = files.write("prices.txt", "x")\nio.print(PRICES, assets.bytes("notes.txt"), "notes.txt" |> assets.text)\nio.print(maps.keys(PUBLIC), http.asset(PUBLIC, []).headers, http.asset(PUBLIC, ["app.css"]).body, http.asset(PUBLIC, ["x"]).status)',
-    ['tea 4\njam 7 b"Buy tea" Buy tea', '["app.css", "index.html"] [("content-type", "text/html; charset=utf-8")] b"h1 { color: green }\\n" 404'],
-    'PRICES = assets.text("prices.txt")\nPUBLIC = assets.folder("public")\n', 'io assets files http maps');
+  says('_ = files.write("prices.txt", "x")\nio.print(PRICES, assets.bytes("notes.txt"), "notes.txt" |> assets.text)\nask = path -> http.asset(http.Request(method: "GET", path:, query: {}, headers: {}, peer: ""), PUBLIC, path)\nio.print(maps.keys(PUBLIC), lists.first(ask([]).headers), ask(["app.css"]).body, ask(["x"]).status)',
+    ['tea 4\njam 7 b"Buy tea" Buy tea', '["app.css", "index.html"] Some(("content-type", "text/html; charset=utf-8")) b"h1 { color: green }\\n" 404'],
+    'PRICES = assets.text("prices.txt")\nPUBLIC = assets.folder("public")\n', 'io assets files http lists maps');
   const wrong = (call, message) => fails(cfg, main(`io.print(${call})`, 'PATH = "notes.txt"\n', 'io assets lists'), 'check', message);
   wrong('assets.text(PATH)', /^`assets\.text` needs a path that is written out here/);
   wrong('["notes.txt"] |> lists.map(assets.bytes)', /^`assets\.bytes` needs a path that is written out here/);
