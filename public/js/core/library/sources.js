@@ -568,12 +568,14 @@ end
 # \`\`\`
 
 import actors
+import json
 import lists
 import log
 import options
 import results
 import tasks
 import time
+import topics
 
 ## How nodes find each other. A node is a program that belongs to a cluster, and all of them run the
 ## same program, or versions of it.
@@ -590,6 +592,9 @@ pub struct Settings do
   ## Turns nodes away whose messages differ from those of this one. Without this only the messages
   ## that differ cannot be sent there.
   strict: Bool = false
+  ## For a program that only looks at the others, like a dashboard. It can be another program than
+  ## theirs, and may come and go: they do not count it in \`nodes\`, \`watch\` and \`wait_for\`.
+  observer: Bool = false
 end
 
 ## One of the programs of a cluster. Its \`id\` is a new one each time that it starts, so two nodes can
@@ -612,6 +617,69 @@ extern fn seek(addresses: List[String])
 extern fn addresses(host: String) Result[List[String], String]
 extern fn all_nodes() List[Node]
 extern fn home(address: Address) Option[Node]
+extern fn is_heard(topic: String) Bool
+extern fn numbers() String
+
+## What a node is at, as \`swarm top\` shows it. Whatever counts goes on from the start of the program,
+## so the difference between two reports is what happened in between. Times are in nanoseconds, and
+## memory in bytes.
+pub struct Report do
+  node: Node
+  ## What the program is called.
+  name: String
+  pid: Int
+  uptime: Int
+  ## How long all cores together worked for it.
+  cpu: Int
+  memory: Int
+  ## How many threads run actors, and how many actors wait for one.
+  threads: Int
+  ready: Int
+  ## Connections that are open, and those for which there was no room.
+  connections: Int
+  refused: Int
+  ## How many requests of HTTP took up to so many seconds as stand in \`bounds\` at the same place. The
+  ## last ones took longer than all of them.
+  requests: List[Int]
+  bounds: List[Float]
+  ## How many requests ended with a status of 500 or more.
+  errors: Int
+  ## Actors by what they are.
+  kinds: List[Kind]
+  ## The way to each other node.
+  nodes: List[Way]
+end
+
+## All actors of a node that are the same server, or tasks, in a \`Report\`.
+pub struct Kind do
+  name: String
+  alive: Int
+  started: Int
+  crashed: Int
+  ## Messages that are done.
+  handled: Int
+  ## How long they ran.
+  busy: Int
+  ## Messages that wait, for all of them and for the one with the most.
+  waiting: Int
+  longest: Int
+  ## Memory of their own values, for all of them and for the one with the most.
+  memory: Int
+  largest: Int
+end
+
+## How it goes between a node and another one, in a \`Report\`.
+pub struct Way do
+  name: String
+  ## There and back. 0 if nobody knows yet.
+  latency: Int
+  ## Bytes that went there, came from there, and still wait to go.
+  sent: Int
+  received: Int
+  unsent: Int
+end
+
+REPORTS: Topic[Report] = topics.across_nodes("swarm.reports")
 
 ## Makes this program a node of a cluster. It does not wait for others: alone it works like any
 ## program, and goes on looking for them. From here on registries \`across nodes\` are the same on all
@@ -623,6 +691,9 @@ pub fn join(settings: Settings) do
       hub = spawn Hub()
       call Begin on hub
       spawn Seeker(settings.find)
+      if not settings.observer do
+        spawn Reporter()
+      end
     end
   end
 end
@@ -680,6 +751,13 @@ pub fn watch(watcher: Address[Watcher]) do
     None -> panic("this program belongs to no cluster. \`cluster.join\` makes it a node")
   end
 end
+
+## Hears once a second what each node is at, also this one, until the actor that called this ends or
+## somebody sends \`Close\` to what this gives. Nodes that nobody watches like this do nothing for it.
+## An \`observer\` reports nothing about itself.
+##
+## \`cluster.watch_reports(report -> board |> cast Arrived(report))\`
+pub fn watch_reports(tell: fn(Report)) Address[topics.Watch], do: topics.watch(REPORTS, tell)
 
 # Tells everybody who wants to know about nodes. The runtime sends \`Changed\`.
 server Hub do
@@ -742,6 +820,20 @@ server Seeker(find: fn() List[String]) do
     next with (problem: now)
   end
 end
+
+# Says what this node is at, if anybody wants to know.
+server Reporter do
+  on Start, do: cast Look on self
+
+  on Look() do
+    if is_heard(REPORTS.name) do
+      topics.publish(REPORTS, results.unwrap(report()))
+    end
+    cast Look on self after 1_000
+  end
+end
+
+fn report() Result[Report, String], do: json.read(numbers())
 `,
 
   crypto: `# Hashes, passwords, tokens and secrets. What goes in and comes out are \`Bytes\`, and

@@ -34,6 +34,7 @@ export const CLUSTER = {
     if (node.joined) return variant('Err', 'this program belongs to a cluster already');
     if (at('name')) node.name = `${at('name')}-${rt.nodes.indexOf(node) + 1}`;
     node.joined = true;
+    node.observes = at('observer');
     changed(rt);
     return variant('Ok', undefined);
   },
@@ -49,7 +50,27 @@ export const CLUSTER = {
   },
   'cluster.all_nodes': (rt) => {
     const own = rt.nodes && here(rt);
-    return own?.joined ? [own, ...known(rt).filter((n) => n !== own)].map((n) => shown(rt, n)) : [];
+    return own?.joined ? [own, ...known(rt).filter((n) => n !== own && !n.observes)].map((n) => shown(rt, n)) : [];
+  },
+  'cluster.is_heard': (rt, [name]) => rt.topics?.get(`all ${name}`)?.size > 0,
+  // What `cluster.watch_reports` tells. There is no memory here to count, and nothing is busy.
+  'cluster.numbers': (rt) => {
+    const node = here(rt), kinds = new Map();
+    for (const task of rt.tasks) {
+      if (task.node !== node) continue;
+      const name = task.name;
+      const kind = kinds.get(name) ?? kinds.set(name, { name, alive: 0, started: 0, crashed: 0, handled: 0, busy: 0, waiting: 0, longest: 0, memory: 0, largest: 0 }).get(name);
+      kind.started += 1;
+      if (task.done) continue;
+      kind.alive += 1;
+      kind.waiting += task.mailbox?.length ?? 0;
+      kind.longest = Math.max(kind.longest, task.mailbox?.length ?? 0);
+    }
+    return JSON.stringify({
+      node: { name: node.name, id: node.id }, name: 'main', pid: rt.nodes.indexOf(node) + 1, uptime: Math.round(rt.clock * 1e6), cpu: 0, memory: 0, threads: 1, ready: 0, connections: 0, refused: 0,
+      requests: [], bounds: [], errors: 0, kinds: [...kinds.values()],
+      nodes: known(rt).filter((n) => n !== node).map((n) => ({ name: n.name, latency: 0, sent: 0, received: 0, unsent: 0 })),
+    });
   },
   'cluster.home': (rt, [address], loc) => {
     const task = rt.find(address, loc);
