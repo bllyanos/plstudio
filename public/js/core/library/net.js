@@ -138,9 +138,15 @@ function* pull(rt, line, limit, loc) {
 
 const noPapers = (rt, args, loc) => { throw new PLError('the simulator has no secure connections, so nobody can show a certificate here', loc); };
 
+/** Nobody comes from outside to the simulator, so it only looks whether the limits make sense. */
+const limitConnections = (rt, [all, each], loc) => {
+  const least = all < each ? all : each;
+  if (least < 1) throw new PLError(`a limit of ${least} connections lets nobody in`, loc);
+};
+
 /** What `tcp` and `http` ask for alike. */
 export const both = {
-  show: noPapers,
+  show: noPapers, limit_connections: limitConnections,
   with_receipt: withReceipt, tell_end: tellEnd, leave: (rt, [owner]) => leave(rt, owner), opener, bind, port_of: (rt, [n]) => lineOf(rt, n).port, peer: (rt, [n]) => lineOf(rt, n).peer,
   accept: (rt, [n]) => some(lineOf(rt, n).waiting.shift() ?? null), own: (rt, [n]) => own(rt, lineOf(rt, n)), await: (rt, [n]) => awaitNews(rt, lineOf(rt, n)), let_go: (rt, [n]) => close(rt, lineOf(rt, n)) };
 
