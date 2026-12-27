@@ -1511,7 +1511,7 @@ fn part_in([first, last], size) do
   match (strings.parse_int(first), if last == "" do Some(size) else strings.parse_int(last) end) do
     (Some(from), Some(to)) when last != "" and from > to -> Whole
     (Some(from), Some(_)) when from >= size -> Outside
-    (Some(from), Some(to)) -> Part(from, math.min(size, if last == "" do size else to + 1 end))
+    (Some(from), Some(to)) -> Part(from, if last == "" do size else math.min(to, size - 1) + 1 end)
     _ -> Whole
   end
 end
@@ -2033,6 +2033,14 @@ extern fn cut(who: Address)
 extern fn is_stale(handle: Int) Bool
 extern fn look_again(handle: Int)
 extern fn let_go(handle: Int)
+
+## Sets how many connections may be open that came to the ports of this program: all together, and from one
+## address. Whoever comes when it is full hears 503, or nothing over TLS. Without this it is what the system
+## allows for files and memory, and a quarter of that for one address that is not in a private network.
+##
+## Behind a proxy all connections come from its address, so there the second limit has to be as large as the first.
+pub extern fn limit_connections(all: Int, from_one: Int)
+
 extern fn drain() Int
 extern fn show(handle: Int, chain: String, key: String)
 extern fn first_look(handle: Int) Int
@@ -5920,6 +5928,11 @@ extern fn dial(host: String, port: Int) Result[Int, String]
 extern fn own(handle: Int)
 extern fn await(handle: Int)
 extern fn let_go(handle: Int)
+
+## Sets how many connections may be open that came to the ports of this program: all together, and from one
+## address. Whoever comes when it is full is closed at once. It is the same limit as \`http.limit_connections\`.
+pub extern fn limit_connections(all: Int, from_one: Int)
+
 extern fn port_of(handle: Int) Int
 extern fn peer(handle: Int) String
 extern fn read(handle: Int, owner: Address) Option[Bytes]
