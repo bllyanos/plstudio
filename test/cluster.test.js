@@ -95,3 +95,31 @@ test('both are choices, and old designs do not change', () => {
   assert.match(markdownSpec(cfg()), /across nodes/);
   assert.doesNotMatch(markdownSpec({ ...LIBRARY_DESIGN, nodeNames: 'own', takenNames: 'crash' }), /across nodes`|unless taken/);
 });
+
+test('every node reports what it is at while somebody listens', () => {
+  const { error, output } = run(code(`${ROOM}
+fn show(report: Report) do
+  for kind in report.kinds do
+    if kind.name == "Room" do
+      io.print("#{report.node.name} has #{kind.alive}")
+    end
+  end
+end`, `${JOIN}
+  _ = cluster.wait_for(3, 1_000)
+  spawn Room("tea") as rooms("tea") unless taken
+  if cluster.node().name == "node-2" do
+    cluster.watch_reports(show)
+  end
+  time.sleep(2_500)`, 'import lists\n'), cfg());
+  assert.equal(error, null, error?.message);
+  assert.deepEqual([...new Set(output)], ['node-2 | node-1 has 1']);
+});
+
+test('who observes is no node for others', () => {
+  const { error, output } = run(code('', `cluster.join(cluster.Settings(find: cluster.dns("chat:7000"), secret: "a secret with many letters", observer: true))
+  time.sleep(100)
+  io.print(cluster.wait_for(2, 100) == Ok())
+  time.sleep(500)`), cfg());
+  assert.equal(error, null, error?.message);
+  assert.deepEqual(output.map((l) => l.slice(9)), ['false', 'false', 'false']);
+});
