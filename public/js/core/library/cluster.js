@@ -68,7 +68,7 @@ export const CLUSTER = {
     }
     return JSON.stringify({
       node: { name: node.name, id: node.id }, name: 'main', pid: rt.nodes.indexOf(node) + 1, uptime: Math.round(rt.clock * 1e6), cpu: 0, memory: 0, threads: 1, ready: 0, connections: 0, refused: 0,
-      requests: [], bounds: [], errors: 0, kinds: [...kinds.values()],
+      requests: [], bounds: [], errors: 0, crashes: [], kinds: [...kinds.values()],
       nodes: known(rt).filter((n) => n !== node).map((n) => ({ name: n.name, latency: 0, sent: 0, received: 0, unsent: 0 })),
     });
   },
