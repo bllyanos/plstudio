@@ -648,6 +648,20 @@ pub struct Report do
   kinds: List[Kind]
   ## The way to each other node.
   nodes: List[Way]
+  ## Why actors crashed, for the last 100 places where that happened.
+  crashes: List[Crash]
+end
+
+## All crashes of the same kind of actor at the same place in the program, in a \`Report\`.
+pub struct Crash do
+  name: String
+  ## Where in the source it was, like \`src/shop.swr:45\`. Empty if nobody knows.
+  place: String
+  ## What the last one said. A reason can hold what somebody sent, and only its beginning is here.
+  reason: String
+  count: Int
+  ## When the last one was, in milliseconds since 1970.
+  last: Int
 end
 
 ## All actors of a node that are the same server, or tasks, in a \`Report\`.
