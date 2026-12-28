@@ -1,5 +1,5 @@
 /**
- * The library of swarm, as it stands in the language itself. It is not edited here:
+ * The library of Amerta, as it stands in the language itself. It is not edited here:
  * `npm run library -- update <folder>` takes it over from there, and `compare` says what is new.
  */
 export const SOURCES = {
@@ -53,7 +53,7 @@ pub extern fn address[R](caller: Caller[R]) Address
 
   args: `# Parses command-line arguments into a struct: each field is an option, and its type decides which values are valid.
 #
-# \`\`\`swarm
+# \`\`\`amerta
 # ## Counts words.
 # struct Options do
 #   ## What to read.
@@ -315,17 +315,17 @@ pub extern fn is_true(ok: Bool)
 pub extern fn equal[A](got: A, want: A)
 `,
 
-  assets: `# Files embedded into the program at compile time: pages, templates, migrations, pictures. So \`swarm run\` and
-# an executable from \`swarm build\` have the same ones, and there are no extra files
+  assets: `# Files embedded into the program at compile time: pages, templates, migrations, pictures. So \`amerta run\` and
+# an executable from \`amerta build\` have the same ones, and there are no extra files
 # to deploy.
 #
-# \`\`\`swarm
+# \`\`\`amerta
 # PAGE = assets.text("templates/page.html")
 #
 # fn main(), do: io.print(strings.replace(PAGE, "{name}", "Ada"))  # => <h1>Hello Ada</h1>
 # \`\`\`
 #
-# A path is relative to the folder with the \`swarm.toml\`, or to that of the package that it is written in. It has
+# A path is relative to the folder with the \`amerta.toml\`, or to that of the package that it is written in. It has
 # to be a literal, and a missing file is a compile-time error. Later changes on the disk
 # do not affect a running program.
 #
@@ -341,7 +341,7 @@ pub extern fn bytes(path: String) Bytes
 ## Returns all files in a folder, recursively, as a map from relative path to contents, sorted by
 ## name. Hidden files, whose names start with a dot, are left out.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## MIGRATIONS = assets.folder("migrations")
 ##
 ## fn main(), do: io.print(maps.keys(MIGRATIONS))  # => ["1_users.sql", "2_notes.sql"]
@@ -360,7 +360,7 @@ pub extern fn is_empty(data: Bytes) Bool
 
 ## Returns the byte at the index \`position\`, from 0 to 255, or \`None\` if it is out of bounds. Indices start at 0.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## bytes.at(b"abc", 0)  # => Some(97)
 ## \`\`\`
 pub extern fn at(data: Bytes, position: Int) Option[Int]
@@ -368,14 +368,14 @@ pub extern fn at(data: Bytes, position: Int) Option[Int]
 ## Returns the slice from the index \`from\` up to \`to\`, exclusive. Indices out of bounds are
 ## clamped. The slice shares the underlying buffer, so nothing is copied.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## bytes.slice(b"abcd", 1, 3)  # => b"bc"
 ## \`\`\`
 pub extern fn slice(data: Bytes, from: Int, to: Int) Bytes
 
 ## Returns the index of the first occurrence of \`part\`, or \`None\` if there is none.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## bytes.find(b"abc", b"c")  # => Some(2)
 ## \`\`\`
 pub extern fn find(data: Bytes, part: Bytes) Option[Int]
@@ -385,7 +385,7 @@ pub extern fn starts_with(data: Bytes, start: Bytes) Bool
 
 ## Concatenates a list of \`Bytes\`.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## bytes.join([b"a", b"b"])  # => b"ab"
 ## \`\`\`
 pub extern fn join(parts: List[Bytes]) Bytes
@@ -398,8 +398,8 @@ pub extern fn to_list(data: Bytes) List[U8]
 
 ## Encodes bytes as Base64, with four characters for three bytes. JSON has no type for binary data, so it needs this.
 ##
-## \`\`\`swarm
-## bytes.to_base64(b"swarm")  # => "c3dhcm0="
+## \`\`\`amerta
+## bytes.to_base64(b"amerta")  # => "YW1lcnRh"
 ## \`\`\`
 pub extern fn to_base64(data: Bytes) String
 
@@ -409,7 +409,7 @@ pub extern fn from_base64(text: String) Result[Bytes, String]
 ## Compresses bytes with gzip, the format of \`.gz\` files. Data with repetitions gets small, like text and JSON, while
 ## pictures and videos are compressed already.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## packed = bytes.gzip(b"many many many words")
 ## bytes.gunzip(packed, 1000)  # => Ok(b"many many many words")
 ## \`\`\`
@@ -421,7 +421,7 @@ pub extern fn gunzip(data: Bytes, most: Int) Result[Bytes, String]
 
 ## Encodes bytes as hexadecimal, with two digits for each byte, like \`ff00\`.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## bytes.to_hex(b"az")  # => "617a"
 ## \`\`\`
 pub extern fn to_hex(data: Bytes) String
@@ -432,7 +432,7 @@ pub extern fn from_hex(text: String) Result[Bytes, String]
 
   clib: `# Command-line programs with subcommands, like \`git add\` and \`git log\`.
 #
-# \`\`\`swarm
+# \`\`\`amerta
 # ## Writes a note down.
 # struct Add do
 #   ## What to write.
@@ -550,7 +550,7 @@ end
 # they run, and share registries. Nodes discover each other, so scaling out means only
 # starting one more.
 #
-# \`\`\`swarm
+# \`\`\`amerta
 # registry rooms: Room across nodes
 #
 # fn main() do
@@ -620,7 +620,7 @@ extern fn home(address: Address) Option[Node]
 extern fn is_heard(topic: String) Bool
 extern fn numbers() String
 
-## The metrics of a node, as \`swarm top\` shows them. Counters are cumulative from the start of the program,
+## The metrics of a node, as \`amerta top\` shows them. Counters are cumulative from the start of the program,
 ## so the difference between two reports is what happened in between. Times are in nanoseconds, and
 ## memory is in bytes.
 pub struct Report do
@@ -655,7 +655,7 @@ end
 ## All crashes of the same kind of actor at the same place in the code, in a \`Report\`.
 pub struct Crash do
   name: String
-  ## The source location, like \`src/shop.swr:45\`. Empty if it is unknown.
+  ## The source location, like \`src/shop.amt:45\`. Empty if it is unknown.
   place: String
   ## The reason of the last crash. It can contain user input, and is truncated.
   reason: String
@@ -693,7 +693,7 @@ pub struct Way do
   unsent: Int
 end
 
-REPORTS: Topic[Report] = topics.across_nodes("swarm.reports")
+REPORTS: Topic[Report] = topics.across_nodes("amerta.reports")
 
 ## Makes this program a node of a cluster. It does not block until others are there: alone, it works like any
 ## program, and keeps looking for them. From here on, registries \`across nodes\` are shared by all
@@ -853,7 +853,7 @@ fn report() Result[Report, String], do: json.read(numbers())
   crypto: `# Cryptography: hashes, passwords, tokens, signatures and encryption. Inputs and outputs are \`Bytes\`, and
 # \`bytes.to_hex\` or \`bytes.to_base64\` convert them to strings.
 #
-# \`\`\`swarm
+# \`\`\`amerta
 # stored = crypto.hash_password("correct horse")
 # crypto.is_password("correct horse", stored)     # => true
 # \`\`\`
@@ -936,7 +936,7 @@ pub extern fn open(key: Bytes, sealed: Bytes) Result[Bytes, String]
 # file. To read or write step by step, open the file with \`files.open\`. An open file is an actor, so
 # several actors can share it, one message after the other, and it is closed when the actor that opened it ends:
 #
-# \`\`\`swarm
+# \`\`\`amerta
 # log = files.open("app.log", Adding)?
 # call WriteLine("ready") on log?
 # \`\`\`
@@ -1053,14 +1053,14 @@ end
   html: `# HTML templates for web pages. \`html"..."\` has the type \`Html\`, and interpolated values are escaped,
 # which prevents cross-site scripting (XSS):
 #
-# \`\`\`swarm
+# \`\`\`amerta
 # name = "<script>alert(1)</script>"
 # html"<p>Hello #{name}</p>".value      # => "<p>Hello &lt;script&gt;alert(1)&lt;/script&gt;</p>"
 # \`\`\`
 #
 # A value of type \`Html\` is inserted unescaped, and so is a list of them:
 #
-# \`\`\`swarm
+# \`\`\`amerta
 # rows = ["tea", "cake"] |> lists.map(name -> html"<li>#{name}</li>")
 # html"<ul>#{rows}</ul>".value          # => "<ul><li>tea</li><li>cake</li></ul>"
 # \`\`\`
@@ -1079,7 +1079,7 @@ pub newtype Html = String
 ## Embeds a value for the scripts of a page, as JSON in an element with this \`id\`. A script reads it with
 ## \`JSON.parse(document.getElementById("cart").textContent)\`.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## html.data("cart", ["</script>"]).value  # => "<script type=\\"application/json\\" id=\\"cart\\">[\\"\\\\u003c/script>\\"]</script>"
 ## \`\`\`
 pub fn data[A](id: String, value: A) Html do
@@ -1189,7 +1189,7 @@ end
 ## \`Err\` stops it at once. With a status outside of 200 to 299 nothing is streamed: then the
 ## response has its body, and \`f\` is not called. \`timeout\` applies to each piece.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## #| import bytes
 ## #| import http
 ## fn size_of(url: String) Result[Int, String] do
@@ -1242,7 +1242,7 @@ end
 ## server reads more slowly (backpressure). On an \`Err\` or a crash the request is aborted, so the server never takes
 ## a partial body for a complete one, and \`http.send\` returns that \`Err\`.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## #| import http
 ## #| import strings
 ## fn count(out: Address[Stream], n: Int) Result[Void, String] do
@@ -1416,7 +1416,7 @@ pub fn body_text(request: Request) Result[String, String], do: strings.from_byte
 ## positions, so a line can span two of them. The total size is unlimited. Waiting
 ## for them does not count towards \`actors.limit_time\`, but after a minute without data it fails with a timeout.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## #| import bytes
 ## #| import http
 ## fn size_of(request: Request) Result[Int, String] do
@@ -1476,7 +1476,7 @@ pub fn bytes(body: Bytes, kind: String) Response, do: Response(headers: [("conte
 ## extension. Nothing outside of \`files\` can be reached. If the client has the file cached already, the response is
 ## a 304 without a body.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## PUBLIC = assets.folder("public")
 ##
 ## fn route(request: Request) Response
@@ -1516,7 +1516,7 @@ end
 ## The path is used as it is, so validate user input first. Segments of \`request.path\`
 ## never lead out of a folder (path traversal):
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## #| import http
 ## fn route(request: Request) Response
 ## fn route(Request(method: "GET", path: ["films", name], ..) as request), do: http.file(request, "films/#{name}")
@@ -1762,7 +1762,7 @@ end
 ## If the client disconnects, \`make\` is stopped, and its \`defer\` still runs. If it
 ## crashes, the connection is aborted, so the client never takes a partial body for a complete one.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## #| import http
 ## #| import strings
 ## fn count(out: Address[Stream], n: Int) Void do
@@ -1788,7 +1788,7 @@ end
 ## with \`new EventSource("/news")\`, which reconnects if the connection breaks. Every event is
 ## created with \`http.event\`. If other actors send the events, \`make\` passes them the stream, and waits:
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## #| import http
 ## #| import time
 ## #| actor News do
@@ -1858,7 +1858,7 @@ end
 ## Returns the route with cross-origin access for pages of other sites (CORS). It also answers the preflight
 ## requests with \`OPTIONS\`, in which browsers ask for permission:
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## #| import http
 ## #| fn route(_: Request) Response, do: http.status(404)
 ## fn main(), do: http.serve(8080, route |> http.cors(http.Cors(origins: ["https://app.example.com"])))
@@ -1912,7 +1912,7 @@ fn with_vary(response: Response) Response, do: response with (headers: lists.app
 ## WebSocket is checked. Forms need no CSRF token for this, as browsers send the origin of a request
 ## themselves. Clients that are no browsers do not, and are allowed.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## #| import http
 ## #| fn route(_: Request) Response, do: http.status(404)
 ## fn main(), do: http.serve(8080, http.same_origin(route))
@@ -1956,7 +1956,7 @@ end
 ## share of \`each\` milliseconds is over: with \`Limiter(10, 60_000)\` every six seconds. So nobody gets more than
 ## twice \`most\` in any such interval.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## registry limiters: Limiter
 ##
 ## supervisor App do
@@ -2024,7 +2024,7 @@ end
 ## Returns the route with rate limiting: \`key\` returns the key of a request for the limiter. Above the limit, a client
 ## gets a 429, which says when to retry:
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## #| import http
 ## #| fn route(_: Request) Response, do: http.status(404)
 ## #| registry limiters: Limiter
@@ -2057,7 +2057,7 @@ end
 ## \`start\` returns the actor that receives the messages, and it is running when this
 ## function returns:
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## #| import http
 ## #| import io
 ## actor Listener(socket: Address[WebSocket]) do
@@ -2094,7 +2094,7 @@ end
 
 ## The same over TLS, for \`https://\` and \`wss://\`:
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## #| import http
 ## #| fn route(_: Request) Response, do: http.status(404)
 ## #| fn start() do
@@ -2864,7 +2864,7 @@ pub extern fn write(text: String)
 ## Reads the next line from standard input. Returns \`None\` at the end of the input.
 pub extern fn read_line() Option[String]
 
-## Reads standard input until its end: \`swarm run count.swr < words.txt\`.
+## Reads standard input until its end: \`amerta run count.amt < words.txt\`.
 pub extern fn read_all() String
 
 ## Prints a value for debugging, in the syntax of the language with the names of its fields, and returns
@@ -2876,7 +2876,7 @@ pub extern fn inspect[A](value: A, label: String) A
   jobs: `# A persistent job queue for background work: jobs are stored in a database until they are done, also if the
 # program ends in between.
 #
-# \`\`\`swarm
+# \`\`\`amerta
 # #| struct Email do
 # #|   to: String
 # #|   text: String
@@ -2888,7 +2888,7 @@ pub extern fn inspect[A](value: A, label: String) A
 #
 # A \`Worker\` runs them, as a child of a supervisor:
 #
-# \`\`\`swarm
+# \`\`\`amerta
 # supervisor App(work: Work) do
 #   restart one
 #   child jobs.Worker(work, 4)
@@ -3323,7 +3323,7 @@ pub fn as_map(_), do: None
   kv: `# A persistent key-value store, for data that needs no tables of its own: settings,
 # sessions, carts, counters. It is stored in a database of \`sqlite\`, next to the other tables.
 #
-# \`\`\`swarm
+# \`\`\`amerta
 # #| struct Cart do
 # #|   items: List[String]
 # #| end
@@ -3493,7 +3493,7 @@ PATIENCE = 60_000
 ## Calls \`tell\` for every change in a store, until the calling actor ends, or the returned address gets a
 ## \`Close\`. \`tell\` usually sends a message, of a type that the receiver chooses:
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## #| import io
 ## #| import kv
 ## #| struct Cart do
@@ -3691,12 +3691,12 @@ end
 
   lists: `# Lists: ordered, immutable collections. Every function that changes a list returns a new one.
 
-# Functions that take a function are written in swarm, so they are preempted and can crash like any
+# Functions that take a function are written in Amerta, so they are preempted and can crash like any
 # other code. A list is mutated in place as long as it is uniquely referenced.
 
 ## Returns the number of items in \`list\`, in constant time.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## lists.length(["a", "b"])  # => 2
 ## \`\`\`
 pub extern fn length[A](list: List[A]) Int
@@ -3706,14 +3706,14 @@ pub extern fn is_empty[A](list: List[A]) Bool
 
 ## Returns the item at the index \`position\`, or \`None\` if it is out of bounds. Takes constant time.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## lists.get(["a", "b"], 1)  # => Some("b")
 ## \`\`\`
 pub extern fn get[A](list: List[A], position: Int) Option[A]
 
 ## Returns the first item, or \`None\` if \`list\` is empty.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## lists.first([3, 1, 2])  # => Some(3)
 ## \`\`\`
 pub fn first[A](list: List[A]) Option[A], do: get(list, 0)
@@ -3723,49 +3723,49 @@ pub fn last[A](list: List[A]) Option[A], do: get(list, length(list) - 1)
 
 ## Returns \`true\` if \`item\` is in \`list\`. Takes linear time.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## lists.contains([1, 2], 2)  # => true
 ## \`\`\`
 pub extern fn contains[A](list: List[A], item: A) Bool
 
 ## Returns \`list\` with \`item\` added at the end.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## [1, 2] |> lists.append(3)  # => [1, 2, 3]
 ## \`\`\`
 pub extern fn append[A](list: List[A], item: A) List[A]
 
 ## Returns the items of \`list\` in reverse order.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## lists.reverse([1, 2, 3])  # => [3, 2, 1]
 ## \`\`\`
 pub extern fn reverse[A](list: List[A]) List[A]
 
 ## Joins the items into one string, with \`separator\` between them.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## ["a", "b"] |> lists.join(", ")  # => "a, b"
 ## \`\`\`
 pub extern fn join[A](list: List[A], separator: String) String
 
 ## Returns the sum of all items.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## lists.sum([1, 2, 3])  # => 6
 ## \`\`\`
 pub extern fn sum[A: Num](list: List[A]) A
 
 ## Sorts \`list\` in ascending order. The sort is stable: equal items keep their order.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## lists.sort([3, 1, 2])  # => [1, 2, 3]
 ## \`\`\`
 pub extern fn sort[A: Ord](list: List[A]) List[A]
 
 ## Sorts \`list\` in ascending order by the key that \`f\` returns for each item. The sort is stable.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## ["ccc", "a", "bb"] |> lists.sort_by(strings.length)  # => ["a", "bb", "ccc"]
 ## \`\`\`
 pub fn sort_by[A, B: Ord](list: List[A], f: fn(A) B) List[A], do: sort_with(list, map(list, f))
@@ -3774,7 +3774,7 @@ extern fn sort_with[A, B](list: List[A], keys: List[B]) List[A]
 
 ## Applies a function to every item.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## [1, 2] |> lists.map(n -> n * 10)  # => [10, 20]
 ## \`\`\`
 pub fn map[A, B](list: List[A], f: fn(A) B) List[B], do: map_from(list, f, 0, [])
@@ -3789,7 +3789,7 @@ end
 
 ## Returns the items for which \`f\` returns \`true\`.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## [1, 2, 3] |> lists.filter(n -> n > 1)  # => [2, 3]
 ## \`\`\`
 pub fn filter[A](list: List[A], f: fn(A) Bool) List[A], do: filter_from(list, f, 0, [])
@@ -3808,7 +3808,7 @@ end
 
 ## Applies \`f\` to every item, and keeps the values that it returns in \`Some\`.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## ["1", "x", "3"] |> lists.filter_map(strings.parse_int)  # => [1, 3]
 ## \`\`\`
 pub fn filter_map[A, B](list: List[A], f: fn(A) Option[B]) List[B], do: filter_map_from(list, f, 0, [])
@@ -3825,7 +3825,7 @@ end
 
 ## Applies \`f\`, which returns a list, to every item, and concatenates the results.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## ["a b", "c"] |> lists.flat_map(line -> strings.split(line, " "))  # => ["a", "b", "c"]
 ## \`\`\`
 pub fn flat_map[A, B](list: List[A], f: fn(A) List[B]) List[B], do: flat_map_from(list, f, 0, [])
@@ -3840,14 +3840,14 @@ end
 
 ## Concatenates a list of lists into one list.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## lists.flatten([[1, 2], [], [3]])  # => [1, 2, 3]
 ## \`\`\`
 pub fn flatten[A](parts: List[List[A]]) List[A], do: flat_map(parts, part -> part)
 
 ## Splits \`list\` into the items for which \`f\` returns \`true\`, and all others.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## [1, 2, 3, 4] |> lists.partition(n -> n % 2 == 0)  # => ([2, 4], [1, 3])
 ## \`\`\`
 pub fn partition[A](list: List[A], f: fn(A) Bool) (List[A], List[A]), do: partition_from(list, f, 0, [], [])
@@ -3867,7 +3867,7 @@ end
 ## Groups the items by the key that \`f\` returns for each. Both the groups and the items in them
 ## keep the order of \`list\`.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## ["tea", "jam", "milk"] |> lists.group_by(strings.length)  # => {3: ["tea", "jam"], 4: ["milk"]}
 ## \`\`\`
 pub fn group_by[A, B](list: List[A], f: fn(A) B) Map[B, List[A]], do: group_from(list, f, 0, {})
@@ -3882,14 +3882,14 @@ end
 
 ## Removes duplicates. The first occurrence of each item stays, in the order of \`list\`.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## lists.unique([2, 1, 2, 3, 1])  # => [2, 1, 3]
 ## \`\`\`
 pub fn unique[A](list: List[A]) List[A], do: maps.keys(maps.from(map(list, item -> (item, true))))
 
 ## Returns the first item for which \`f\` returns \`true\`, or \`None\` if there is none.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## [1, 2, 3] |> lists.find(n -> n > 1)  # => Some(2)
 ## \`\`\`
 pub fn find[A](list: List[A], f: fn(A) Bool) Option[A] do
@@ -3903,7 +3903,7 @@ end
 
 ## Returns \`true\` if \`f\` returns \`true\` for at least one item. It stops at the first one.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## [1, 2] |> lists.any(n -> n > 1)  # => true
 ## \`\`\`
 pub fn any[A](list: List[A], f: fn(A) Bool) Bool do
@@ -3917,7 +3917,7 @@ end
 
 ## Returns \`true\` if \`f\` returns \`true\` for every item, and also if \`list\` is empty.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## [1, 2] |> lists.all(n -> n > 1)  # => false
 ## \`\`\`
 pub fn all[A](list: List[A], f: fn(A) Bool) Bool do
@@ -3931,35 +3931,35 @@ end
 
 ## Returns the number of items for which \`f\` returns \`true\`.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## [1, 2, 3] |> lists.count(n -> n > 1)  # => 2
 ## \`\`\`
 pub fn count[A](list: List[A], f: fn(A) Bool) Int, do: reduce(list, 0, (sum, item) -> if f(item) do sum + 1 else sum end)
 
 ## Returns the largest item, or \`None\` if \`list\` is empty. Of equal items it is the first.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## lists.max([3, 9, 4])  # => Some(9)
 ## \`\`\`
 pub fn max[A: Ord](list: List[A]) Option[A], do: max_by(list, item -> item)
 
 ## Returns the smallest item, or \`None\` if \`list\` is empty. Of equal items it is the first.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## lists.min([3, 9, 4])  # => Some(3)
 ## \`\`\`
 pub fn min[A: Ord](list: List[A]) Option[A], do: min_by(list, item -> item)
 
 ## Returns the item with the largest key returned by \`f\`, or \`None\` if \`list\` is empty. Of equal keys the first wins.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## ["jam", "sugar", "tea"] |> lists.max_by(strings.length)  # => Some("sugar")
 ## \`\`\`
 pub fn max_by[A, B: Ord](list: List[A], f: fn(A) B) Option[A], do: best(list, f, (a, b) -> a > b)
 
 ## Returns the item with the smallest key returned by \`f\`, or \`None\` if \`list\` is empty. Of equal keys the first wins.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## ["sugar", "jam", "tea"] |> lists.min_by(strings.length)  # => Some("jam")
 ## \`\`\`
 pub fn min_by[A, B: Ord](list: List[A], f: fn(A) B) Option[A], do: best(list, f, (a, b) -> a < b)
@@ -3986,28 +3986,28 @@ end
 ## Returns the slice from the index \`from\` up to \`to\`, exclusive. Indices out of bounds are
 ## clamped. The slice shares the items with \`list\`, so nothing is copied.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## lists.slice(["a", "b", "c", "d"], 1, 3)  # => ["b", "c"]
 ## \`\`\`
 pub extern fn slice[A](list: List[A], from: Int, to: Int) List[A]
 
 ## Returns the first \`count\` items, or all if there are fewer.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## lists.take([1, 2, 3], 2)  # => [1, 2]
 ## \`\`\`
 pub fn take[A](list: List[A], count: Int) List[A], do: slice(list, 0, count)
 
 ## Returns \`list\` without its first \`count\` items.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## lists.drop([1, 2, 3], 2)  # => [3]
 ## \`\`\`
 pub fn drop[A](list: List[A], count: Int) List[A], do: slice(list, count, length(list))
 
 ## Splits \`list\` into chunks of \`size\` items. The last one can have fewer.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## lists.chunk([1, 2, 3, 4, 5], 2)  # => [[1, 2], [3, 4], [5]]
 ## \`\`\`
 pub fn chunk[A](list: List[A], size: Int) List[List[A]] do
@@ -4028,7 +4028,7 @@ end
 
 ## Reduces \`list\` to one value: calls \`f\` with the accumulator, which starts as \`first\`, and each item.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## [1, 2, 3] |> lists.reduce(10, (sum, n) -> sum + n)  # => 16
 ## \`\`\`
 pub fn reduce[A, B](list: List[A], first: B, f: fn(B, A) B) B, do: reduce_from(list, first, f, 0)
@@ -4050,7 +4050,7 @@ end
 
 ## Returns a list of tuples, each with the index of an item and the item.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## lists.enumerate(["a", "b"])  # => [(0, "a"), (1, "b")]
 ## \`\`\`
 pub fn enumerate[A](list: List[A]) List[(Int, A)], do: enumerate_from(list, 0, [])
@@ -4065,7 +4065,7 @@ end
 
 ## Returns a list of tuples with the items at the same index in both lists. It is as long as the shorter list.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## lists.zip(["tea", "jam"], [3, 5])  # => [("tea", 3), ("jam", 5)]
 ## \`\`\`
 pub fn zip[A, B](list: List[A], other: List[B]) List[(A, B)] do
@@ -4083,7 +4083,7 @@ end
 
   log: `# Structured logging, for people and for other programs.
 #
-# \`\`\`swarm
+# \`\`\`amerta
 # #| struct SlowAnswer do
 # #|   url: String
 # #|   took: Int
@@ -4122,7 +4122,7 @@ pub extern fn error[A](message: String, values: A)
 
   mail: `# Sends mail over SMTP, through the mail server of any provider.
 #
-# \`\`\`swarm
+# \`\`\`amerta
 # #| import html
 # #| import mail
 # #| import results
@@ -4311,7 +4311,7 @@ fn log_in(connection: Address[OpenConnection], through: MailServer, offers: List
     ask(connection, through, base64(through.user), 334)?
     ask(connection, through, base64(through.password), 235)?
   else
-    return Err(NotNow("#{through.host} offers no way to log in that swarm knows: PLAIN or LOGIN"))
+    return Err(NotNow("#{through.host} offers no way to log in that Amerta knows: PLAIN or LOGIN"))
   end
   Ok()
 end
@@ -4512,7 +4512,7 @@ end
 
 ## Creates a map from a list of key-value pairs.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## maps.from([("a", 1), ("b", 2)])  # => {"a": 1, "b": 2}
 ## \`\`\`
 pub fn from[K, V](pairs: List[(K, V)]) Map[K, V], do: add_from(pairs, 0, {})
@@ -4534,14 +4534,14 @@ pub extern fn is_empty[K, V](map: Map[K, V]) Bool
 
 ## Returns the value for \`key\`, or \`None\` if the key does not exist. Takes constant time.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## maps.get({"a": 1}, "b")  # => None
 ## \`\`\`
 pub extern fn get[K, V](map: Map[K, V], key: K) Option[V]
 
 ## Returns \`map\` with \`value\` stored under \`key\`. An existing value is replaced.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## maps.put({"a": 1}, "b", 2)  # => {"a": 1, "b": 2}
 ## \`\`\`
 pub extern fn put[K, V](map: Map[K, V], key: K, value: V) Map[K, V]
@@ -4549,7 +4549,7 @@ pub extern fn put[K, V](map: Map[K, V], key: K, value: V) Map[K, V]
 ## Returns \`map\` with the value for \`key\` replaced by the result of \`f\`, which gets the current value. If the
 ## key does not exist, \`first\` is stored.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## {"tea": 1} |> maps.update("tea", 1, n -> n + 1)  # => {"tea": 2}
 ## {"tea": 1} |> maps.update("jam", 1, n -> n + 1)  # => {"tea": 1, "jam": 1}
 ## \`\`\`
@@ -4564,56 +4564,56 @@ end
 
 ## Returns \`map\` without \`key\`.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## maps.remove({"a": 1, "b": 2}, "a")  # => {"b": 2}
 ## \`\`\`
 pub extern fn remove[K, V](map: Map[K, V], key: K) Map[K, V]
 
 ## Returns \`true\` if \`key\` exists in \`map\`. Takes constant time.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## maps.has_key({"a": 1}, "a")  # => true
 ## \`\`\`
 pub extern fn has_key[K, V](map: Map[K, V], key: K) Bool
 
 ## Returns all keys, in insertion order.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## maps.keys({"a": 1, "b": 2})  # => ["a", "b"]
 ## \`\`\`
 pub extern fn keys[K, V](map: Map[K, V]) List[K]
 
 ## Returns all values, in insertion order.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## maps.values({"a": 1, "b": 2})  # => [1, 2]
 ## \`\`\`
 pub extern fn values[K, V](map: Map[K, V]) List[V]
 
 ## Returns all entries as key-value tuples, in insertion order. \`maps.from\` is the inverse.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## maps.entries({"a": 1, "b": 2})  # => [("a", 1), ("b", 2)]
 ## \`\`\`
 pub fn entries[K, V](map: Map[K, V]) List[(K, V)], do: lists.zip(keys(map), values(map))
 
 ## Merges two maps. If a key is in both, the value of \`other\` wins.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## maps.merge({"port": 80, "size": 1}, {"port": 8080})  # => {"port": 8080, "size": 1}
 ## \`\`\`
 pub fn merge[K, V](map: Map[K, V], other: Map[K, V]) Map[K, V], do: add_from(entries(other), 0, map)
 
 ## Applies \`f\` to every value. The keys stay the same.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## maps.map_values({"tea": 3, "jam": 5}, n -> n * 2)  # => {"tea": 6, "jam": 10}
 ## \`\`\`
 pub fn map_values[K, V, W](map: Map[K, V], f: fn(V) W) Map[K, W], do: from(lists.zip(keys(map), lists.map(values(map), f)))
 
 ## Returns the entries for which \`f\` returns \`true\`. It is called with the key and the value.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## maps.filter({"tea": 3, "jam": 0}, (_, n) -> n > 0)  # => {"tea": 3}
 ## \`\`\`
 pub fn filter[K, V](map: Map[K, V], f: fn(K, V) Bool) Map[K, V] do
@@ -4625,49 +4625,49 @@ end
 
 ## Converts a number to a \`Float\`.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## math.to_float(3)  # => 3.0
 ## \`\`\`
 pub extern fn to_float[A: Num](number: A) Float
 
 ## Converts a number to an \`Int\`, and truncates the fractional part.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## math.to_int(2.7)  # => 2
 ## \`\`\`
 pub extern fn to_int[A: Num](number: A) Int
 
 ## Rounds to the nearest integer. Halves are rounded up.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## math.round(2.7)  # => 3
 ## \`\`\`
 pub extern fn round[A: Num](number: A) Int
 
 ## Returns the square root.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## math.sqrt(9.0)  # => 3.0
 ## \`\`\`
 pub extern fn sqrt(number: Float) Float
 
 ## Returns the absolute value.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## math.abs(-3)  # => 3
 ## \`\`\`
 pub extern fn abs[A: Num](number: A) A
 
 ## Returns the smaller of two values.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## math.min(3, 5)  # => 3
 ## \`\`\`
 pub extern fn min[A: Ord](a: A, b: A) A
 
 ## Returns the larger of two values.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## math.max(3, 5)  # => 5
 ## \`\`\`
 pub extern fn max[A: Ord](a: A, b: A) A
@@ -4676,14 +4676,14 @@ pub extern fn max[A: Ord](a: A, b: A) A
   metrics: `# Metrics of a running program: counters for events, gauges for current values, and histograms for
 # distributions, like durations.
 #
-# \`\`\`swarm
+# \`\`\`amerta
 # metrics.count("orders")
 # metrics.count("orders.items", 3, {"shop": "berlin"})
 # metrics.gauge("temperature", 21.5)
 # metrics.record("order.price", 12.5)
 # \`\`\`
 #
-# swarm itself records actors, messages, crashes, memory, and requests to and from other servers.
+# Amerta itself records actors, messages, crashes, memory, and requests to and from other servers.
 # With \`OTEL_EXPORTER_OTLP_ENDPOINT\` all metrics are exported to an OpenTelemetry collector once a
 # minute, and \`metrics.text\` returns them for Prometheus.
 #
@@ -4739,7 +4739,7 @@ fn no_labels() Map[String, String], do: {}
 # examples, from which the schema is derived: the fields, their types, their rules from \`validations\`, and
 # their \`##\` comments.
 #
-# \`\`\`swarm
+# \`\`\`amerta
 # #| import http
 # #| import openapi
 # #| import strings
@@ -5080,7 +5080,7 @@ end
 
 ## Returns \`true\` if \`option\` is \`Some\`.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## options.is_some(Some(1))  # => true
 ## \`\`\`
 pub fn is_some[A](option: Option[A]) Bool
@@ -5099,7 +5099,7 @@ pub fn unwrap(None), do: panic("called unwrap on None")
 
 ## Returns the value in \`Some\`, or the default \`other\` on \`None\`.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## options.unwrap_or(None, 3)  # => 3
 ## \`\`\`
 pub fn unwrap_or[A](option: Option[A], other: A) A
@@ -5108,7 +5108,7 @@ pub fn unwrap_or(None, other), do: other
 
 ## Converts an \`Option\` to a \`Result\`: \`Some(value)\` to \`Ok(value)\`, and \`None\` to \`Err(error)\`.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## strings.parse_int("x") |> options.ok_or("no number")  # => Err("no number")
 ## \`\`\`
 pub fn ok_or[A, B](option: Option[A], error: B) Result[A, B]
@@ -5117,7 +5117,7 @@ pub fn ok_or(None, error), do: Err(error)
 
 ## Applies \`f\` to the value in \`Some\`. \`None\` stays \`None\`.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## Some(3) |> options.map(n -> n * 2)  # => Some(6)
 ## \`\`\`
 pub fn map[A, B](option: Option[A], f: fn(A) B) Option[B]
@@ -5126,7 +5126,7 @@ pub fn map(None, _), do: None
 
 ## Applies \`f\`, which returns an \`Option\` itself, to the value in \`Some\`. \`None\` stays \`None\`.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## Some("3") |> options.then(strings.parse_int)  # => Some(3)
 ## \`\`\`
 pub fn then[A, B](option: Option[A], f: fn(A) Option[B]) Option[B]
@@ -5135,7 +5135,7 @@ pub fn then(None, _), do: None
 
 ## Returns \`Some\` with all values, or \`None\` if at least one item is \`None\`.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## ["1", "2"] |> lists.map(strings.parse_int) |> options.all  # => Some([1, 2])
 ## \`\`\`
 pub fn all[A](list: List[Option[A]]) Option[List[A]], do: gather(list, 0, [])
@@ -5183,7 +5183,7 @@ end
   reflection: `# Reflection: inspects the types of a program at runtime: their fields, their annotations, and
 # their documentation comments. For libraries that work with any type.
 #
-# \`\`\`swarm
+# \`\`\`amerta
 # #| annotation Column(name: String)
 # #| struct User do
 # #|   @Column("n")
@@ -5217,7 +5217,7 @@ end
 ## library can take a field and a value for it, and a type mismatch is a compile-time
 ## error.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## #| struct User do
 ## #|   name: String
 ## #|   age: Option[Int]
@@ -5273,7 +5273,7 @@ pub extern fn build[A](of: Type[A], fields: Map[String, Json]) Result[A, String]
   regex: `# Regular expressions. A pattern is written as \`r"..."\`, where a
 # backslash needs no escaping. A literal pattern is checked at compile time.
 #
-# \`\`\`swarm
+# \`\`\`amerta
 # regex.contains("order 66", r"\\d+")                  # => true
 # regex.replace("2026-12-24", r"(\\d+)-(\\d+)-(\\d+)", "$3.$2.$1")  # => "24.12.2026"
 # \`\`\`
@@ -5309,7 +5309,7 @@ end
 
 ## Returns \`true\` if \`pattern\` matches the whole string.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## regex.matches("ada_1", r"\\w+")  # => true
 ## regex.matches("ada 1", r"\\w+")  # => false
 ## \`\`\`
@@ -5320,7 +5320,7 @@ pub extern fn contains(text: String, pattern: String) Bool
 
 ## Returns the first match, or \`None\` if there is none.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## month = match regex.find("on 2026-12-24", r"(\\d+)-(\\d+)") do
 ##   Some(regex.Match(groups: [Some(year), Some(month)], ..)) -> "#{month}/#{year}"
 ##   _ -> "no date"
@@ -5331,7 +5331,7 @@ pub extern fn find(text: String, pattern: String) Option[Match]
 
 ## Returns all matches that do not overlap, from left to right.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## regex.find_all("1 and 22", r"\\d+") |> lists.map(m -> m.text)  # => ["1", "22"]
 ## \`\`\`
 pub extern fn find_all(text: String, pattern: String) List[Match]
@@ -5344,7 +5344,7 @@ extern fn parts(text: String, pattern: String) (List[(String, Match)], String)
 
 ## Replaces every match with the string that \`f\` returns for it.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## regex.replace_with("ada and bob", r"\\b[a-z]", m -> strings.upper(m.text))  # => "Ada And Bob"
 ## \`\`\`
 pub fn replace_with(text: String, pattern: String, f: fn(Match) String) String do
@@ -5359,7 +5359,7 @@ end
 
 ## Splits a string at every match.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## regex.split("a, b;c", r"[,;]\\s*")  # => ["a", "b", "c"]
 ## \`\`\`
 pub extern fn split(text: String, pattern: String) List[String]
@@ -5369,7 +5369,7 @@ pub extern fn escape(text: String) String
 
 ## Checks if a string is a valid pattern. An \`Err\` says what is wrong with it, and where.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## regex.check("a(b")  # => Err("\`a(b\` is no pattern, at character 2: this group has no \`)\`")
 ## \`\`\`
 pub extern fn check(text: String) Result[Void, String]
@@ -5379,7 +5379,7 @@ pub extern fn check(text: String) Result[Void, String]
 
 ## Returns \`true\` if \`result\` is \`Ok\`.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## json.parse("[1]") |> results.is_ok  # => true
 ## \`\`\`
 pub fn is_ok[A, B](result: Result[A, B]) Bool
@@ -5398,7 +5398,7 @@ pub fn unwrap(other), do: panic("called unwrap on #{other}")
 
 ## Returns the value in \`Ok\`, or the default \`other\` on \`Err\`.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## files.read("not there") |> results.unwrap_or("")  # => ""
 ## \`\`\`
 pub fn unwrap_or[A, B](result: Result[A, B], other: A) A
@@ -5412,7 +5412,7 @@ pub fn unwrap_err(other), do: panic("called unwrap_err on #{other}")
 
 ## Applies \`f\` to the value in \`Ok\`. An \`Err\` stays as it is.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## strings.from_bytes(b"tea") |> results.map(strings.upper)  # => Ok("TEA")
 ## \`\`\`
 pub fn map[A, B, V](result: Result[A, B], f: fn(A) V) Result[V, B]
@@ -5421,7 +5421,7 @@ pub fn map(Err(error), _), do: Err(error)
 
 ## Applies \`f\`, which returns a \`Result\` itself, to the value in \`Ok\`. The first \`Err\` is the result.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## strings.from_bytes(b"/home") |> results.then(files.read) |> results.is_ok  # => false
 ## \`\`\`
 pub fn then[A, B, V](result: Result[A, B], f: fn(A) Result[V, B]) Result[V, B]
@@ -5430,7 +5430,7 @@ pub fn then(Err(error), _), do: Err(error)
 
 ## Converts a \`Result\` to an \`Option\`: \`Ok(value)\` to \`Some(value)\`, and \`Err\` to \`None\`. The error is lost.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## files.read("not there") |> results.ok  # => None
 ## \`\`\`
 pub fn ok[A, B](result: Result[A, B]) Option[A]
@@ -5439,7 +5439,7 @@ pub fn ok(Err(_)), do: None
 
 ## Applies \`f\` to the error in \`Err\`, for example to convert its type. An \`Ok\` stays as it is.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## files.read("not there") |> results.map_err(why -> strings.length(why) > 0)  # => Err(true)
 ## \`\`\`
 pub fn map_err[A, B, V](result: Result[A, B], f: fn(B) V) Result[A, V]
@@ -5460,7 +5460,7 @@ end
   sessions: `# Sessions for logged-in users. The browser stores a token in a cookie, and a database the data of the session: the user,
 # a cart, anything that can be serialized as JSON.
 #
-# \`\`\`swarm
+# \`\`\`amerta
 # #| import http
 # #| import results
 # #| import sessions
@@ -5575,7 +5575,7 @@ fn hashed(token: String) String, do: strings.bytes(token) |> crypto.sha256 |> by
 
   sqlite: `# SQLite databases: a whole database in one file, with nothing to install.
 #
-# \`\`\`swarm
+# \`\`\`amerta
 # #| struct User do
 # #|   id: Int
 # #|   name: String
@@ -5728,14 +5728,14 @@ end
 
 ## Converts any value to a string.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## strings.from(3) + "!"  # => "3!"
 ## \`\`\`
 pub extern fn from[A](value: A) String
 
 ## Returns the number of characters, in linear time.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## strings.length("Zoë")  # => 3
 ## \`\`\`
 pub extern fn length(text: String) Int
@@ -5745,28 +5745,28 @@ pub extern fn is_empty(text: String) Bool
 
 ## Returns \`true\` if \`part\` is a substring of \`text\`.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## strings.contains("teapot", "pot")  # => true
 ## \`\`\`
 pub extern fn contains(text: String, part: String) Bool
 
 ## Returns \`true\` if \`text\` starts with the prefix \`start\`.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## strings.starts_with("teapot", "tea")  # => true
 ## \`\`\`
 pub extern fn starts_with(text: String, start: String) Bool
 
 ## Returns \`true\` if \`text\` ends with the suffix \`part\`.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## strings.ends_with("teapot", "pot")  # => true
 ## \`\`\`
 pub extern fn ends_with(text: String, part: String) Bool
 
 ## Returns the index of the first occurrence of \`part\`, or \`None\` if there is none.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## strings.find("teapot", "pot")  # => Some(3)
 ## \`\`\`
 pub extern fn find(text: String, part: String) Option[Int]
@@ -5775,14 +5775,14 @@ pub extern fn find(text: String, part: String) Option[Int]
 ## clamped. It counts characters from the start each time, so to iterate over all characters,
 ## use \`chars\`.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## strings.slice("teapot", 1, 4)  # => "eap"
 ## \`\`\`
 pub extern fn slice(text: String, from: Int, to: Int) String
 
 ## Splits \`text\` at the first occurrence of \`separator\`, or returns \`None\` if there is none.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## strings.split_once("path=a=b", "=")  # => Some(("path", "a=b"))
 ## \`\`\`
 pub fn split_once(text: String, separator: String) Option[(String, String)] do
@@ -5792,35 +5792,35 @@ end
 
 ## Splits \`text\` at every occurrence of \`separator\`.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## strings.split("a,b", ",")  # => ["a", "b"]
 ## \`\`\`
 pub extern fn split(text: String, separator: String) List[String]
 
 ## Splits \`text\` into lines, at \`\\n\` or \`\\r\\n\`. A trailing line break adds no empty line.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## strings.lines("tea\\r\\njam\\n")  # => ["tea", "jam"]
 ## \`\`\`
 pub extern fn lines(text: String) List[String]
 
 ## Removes leading and trailing whitespace.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## strings.trim("  tea ")  # => "tea"
 ## \`\`\`
 pub extern fn trim(text: String) String
 
 ## Removes leading whitespace.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## strings.trim_start("  tea ")  # => "tea "
 ## \`\`\`
 pub extern fn trim_start(text: String) String
 
 ## Removes trailing whitespace.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## strings.trim_end("  tea ")  # => "  tea"
 ## \`\`\`
 pub extern fn trim_end(text: String) String
@@ -5828,35 +5828,35 @@ pub extern fn trim_end(text: String) String
 ## Pads \`text\` at the start with \`by\` until it has \`width\` characters. A longer string is not
 ## truncated.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## strings.pad_start("7", 3, "0")  # => "007"
 ## \`\`\`
 pub extern fn pad_start(text: String, width: Int, by: String) String
 
 ## Pads \`text\` at the end with \`by\` until it has \`width\` characters.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## strings.pad_end("tea", 6, ".") + "3"  # => "tea...3"
 ## \`\`\`
 pub extern fn pad_end(text: String, width: Int, by: String) String
 
 ## Repeats \`text\` as often as \`times\` says. A result of more than 4 GB is a crash.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## strings.repeat("ab", 3)  # => "ababab"
 ## \`\`\`
 pub extern fn repeat(text: String, times: Int) String
 
 ## Replaces every occurrence of \`old\` with \`by\`.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## strings.replace("a-b-c", "-", "+")  # => "a+b+c"
 ## \`\`\`
 pub extern fn replace(text: String, old: String, by: String) String
 
 ## Converts \`text\` to upper case.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## strings.upper("tea")  # => "TEA"
 ## \`\`\`
 pub extern fn upper(text: String) String
@@ -5866,14 +5866,14 @@ pub extern fn lower(text: String) String
 
 ## Parses an integer. Returns \`None\` if \`text\` is not one, or on overflow of \`Int\`.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## strings.parse_int("42")  # => Some(42)
 ## \`\`\`
 pub extern fn parse_int(text: String) Option[Int]
 
 ## Parses a floating-point number like \`3\`, \`-0.5\` or \`1e6\`. Returns \`None\` if \`text\` is not one, or on overflow.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## strings.parse_float("2.50")  # => Some(2.5)
 ## \`\`\`
 pub extern fn parse_float(text: String) Option[Float]
@@ -5881,21 +5881,21 @@ pub extern fn parse_float(text: String) Option[Float]
 ## Parses an exact decimal number like \`3\` or \`-0.50\`. Returns \`None\` if \`text\` is not one. \`Decimal(text)\` is
 ## for string constants of the program itself, and crashes if they are invalid.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## strings.parse_decimal("0.10")  # => Some(0.10)
 ## \`\`\`
 pub extern fn parse_decimal(text: String) Option[Decimal]
 
 ## Returns the characters of \`text\` as a list of strings.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## strings.chars("Zoë")  # => ["Z", "o", "ë"]
 ## \`\`\`
 pub extern fn chars(text: String) List[String]
 
 ## Returns the UTF-8 encoding of \`text\`.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## strings.bytes("ë") |> bytes.length  # => 2
 ## \`\`\`
 pub extern fn bytes(text: String) Bytes
@@ -5907,7 +5907,7 @@ pub extern fn from_bytes(data: Bytes) Result[String, String]
   system: `# Command-line arguments, environment variables, and the exit code of a program.
 
 ## Returns the command-line arguments: \`["add", "milk"]\` for
-## \`swarm run notes.swr add milk\`.
+## \`amerta run notes.amt add milk\`.
 pub extern fn args() List[String]
 
 ## Returns the value of an environment variable, like \`PORT\`, or \`None\` if it is not set.
@@ -5921,7 +5921,7 @@ pub extern fn exit(code: Int)
   tables: `# Shared in-memory tables, which many actors read concurrently without sending messages. A map belongs to one actor,
 # and others have to ask it. A table is accessible to all actors that have a reference to it.
 #
-# \`\`\`swarm
+# \`\`\`amerta
 # rates: Table[String, Float] = tables.new()
 # tables.put(rates, "USD", 16_500.0)
 # tables.get(rates, "USD")               # => Some(16500.0)
@@ -6163,7 +6163,7 @@ end
 ## A connection that is read on demand, like an open file: for request-response protocols, where one side asks and
 ## the other answers. It is closed along with the actor that opened it.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## #| import tcp
 ## #| fn work() Result[Void, String] do
 ## connection = tcp.open("example.com", 7)?
@@ -6288,21 +6288,21 @@ pub extern fn date(moment: Int) Date
 ## Converts a date in UTC to a timestamp. Fields out of range overflow into the next one, so the 32nd of January is
 ## the first of February: \`date with (day: date.day + 30)\` is 30 days later.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## time.moment(time.Date(year: 1970, day: 2))  # => 86400000
 ## \`\`\`
 pub extern fn moment(date: Date) Int
 
 ## Returns the day of the week, from 1 for Monday to 7 for Sunday.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## time.weekday(0)  # => 4
 ## \`\`\`
 pub extern fn weekday(moment: Int) Int
 
 ## Formats a timestamp as ISO 8601 in UTC: \`2026-12-24T07:27:35.599Z\`.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## time.to_iso(0)  # => "1970-01-01T00:00:00.000Z"
 ## \`\`\`
 pub extern fn to_iso(moment: Int) String
@@ -6310,7 +6310,7 @@ pub extern fn to_iso(moment: Int) String
 ## Parses an ISO 8601 string like \`2026-12-24\` or \`2026-12-24T07:27:35+07:00\`, or returns \`None\` if it is
 ## invalid. Without an offset it is UTC.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## time.parse_iso("1970-01-02")  # => Some(86400000)
 ## \`\`\`
 pub extern fn parse_iso(text: String) Option[Int]
@@ -6323,7 +6323,7 @@ end
 ## Returns the time zone with a name like \`Asia/Jakarta\` or \`UTC\`, or an \`Err\` if it is unknown. The time zone database
 ## comes from the system, and in a small container the package \`tzdata\` may be missing.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## time.zone("Asia/Jakarta")  # => Ok(Zone(name: "Asia/Jakarta"))
 ## time.zone("WIB")           # => Err("there is no time zone \`WIB\`. They are called like \`Asia/Jakarta\`")
 ## \`\`\`
@@ -6338,7 +6338,7 @@ extern fn iso_in_zone(moment: Int, zone: Zone) String
 
 ## Returns the offset of a time zone from UTC at a moment, in milliseconds.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## time.offset(0, results.unwrap(time.zone("Asia/Tokyo"))) / 3_600_000  # => 9
 ## \`\`\`
 pub extern fn offset(moment: Int, zone: Zone) Int
@@ -6349,7 +6349,7 @@ pub fn date(moment: Int, zone: Zone) Date, do: date(moment + offset(moment, zone
 ## Converts a local date and time in a zone to a timestamp. When clocks are set back, some times occur twice, and
 ## the first one is used. When they are set forward, some times are skipped, and then the result is as much later.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## berlin = results.unwrap(time.zone("Europe/Berlin"))
 ## time.moment(time.Date(year: 2026, month: 7, day: 1, hour: 12), berlin) |> time.to_iso  # => "2026-07-01T10:00:00.000Z"
 ## \`\`\`
@@ -6360,7 +6360,7 @@ pub fn weekday(moment: Int, zone: Zone) Int, do: weekday(moment + offset(moment,
 
 ## Formats a timestamp as ISO 8601, with the local time and the offset of a zone.
 ##
-## \`\`\`swarm
+## \`\`\`amerta
 ## time.to_iso(0, results.unwrap(time.zone("Asia/Tokyo")))  # => "1970-01-01T09:00:00.000+09:00"
 ## \`\`\`
 pub fn to_iso(moment: Int, zone: Zone) String, do: iso_in_zone(moment, zone)
@@ -6369,7 +6369,7 @@ pub fn to_iso(moment: Int, zone: Zone) String, do: iso_in_zone(moment, zone)
   topics: `# Publish/subscribe (pub/sub). The publisher does not know the subscribers, and nobody has
 # to keep a list: a page shows an order as soon as it changes, a cache invalidates its entries.
 #
-# \`\`\`swarm
+# \`\`\`amerta
 # ORDERS: Topic[Order] = topics.topic("orders")
 #
 # #| struct Order do
@@ -6475,7 +6475,7 @@ end
 
   traces: `# Distributed tracing: follows one request through all actors that take part in it, and into other servers.
 #
-# \`\`\`swarm
+# \`\`\`amerta
 # #| fn charge(order: Int) Int, do: order
 # #| order = 7
 # receipt = traces.span("charge card", {"order": order}, () -> charge(order))
@@ -6521,7 +6521,7 @@ extern fn finish(number: Int)
 
   validations: `# Validation rules for the values of a type, as annotations in its declaration.
 #
-# \`\`\`swarm
+# \`\`\`amerta
 # struct SignUp do
 #   @validations.Min(Fixed(3))
 #   @validations.Max(Config("MAX_NAME_LENGTH"))
@@ -6538,7 +6538,7 @@ extern fn finish(number: Int)
 #
 # For rules that no annotation can express, implement the trait \`Rules\`. All of these functions evaluate it too:
 #
-# \`\`\`swarm
+# \`\`\`amerta
 # struct Trip do
 #   from: Int
 #   to: Int

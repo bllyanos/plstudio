@@ -39,7 +39,7 @@ test('a field on its own is a value that knows its type', () => {
   prints(cfg, main('io.print(is(reflection.Field.name, "a"))'), '[]');
   prints(cfg, `import io\nimport reflection\nannotation Column(name: String)\nstruct User do\n  ## What to call them.\n  @Column("n")\n  name: String = "x"\nend\nfn main() do\n  io.print(User.name.docs, User.name.default, reflection.note(User.name, Column))\nend\n`, 'What to call them. Some("x") Some("n")');
   // From another module, with its name in front.
-  prints({ ...cfg, resolution: 'search' }, '# file: src/users.swr\npub struct User do\n  name: String\nend\n# file: src/main.swr\nimport io\nimport users\nfn main() do\n  io.print(users.User.name.kind)\nend\n', 'String');
+  prints({ ...cfg, resolution: 'search' }, '# file: src/users.amt\npub struct User do\n  name: String\nend\n# file: src/main.amt\nimport io\nimport users\nfn main() do\n  io.print(users.User.name.kind)\nend\n', 'String');
 });
 
 test('what is no field is explained', () => {

@@ -1342,7 +1342,7 @@ export const STEPS = [
       {
         key: 'ffi', label: 'Foreign function interface (C)', options: [
           opt('extern', 'Declared with extern', 'Then a C function is called like any other. Rust, Zig.'),
-          opt('library', 'Blocks for each library', 'A block names the library, its functions and its opaque pointer types. Out parameters become part of the return value. Swarm.'),
+          opt('library', 'Blocks for each library', 'A block names the library, its functions and its opaque pointer types. Out parameters become part of the return value. Amerta.'),
           opt('none', 'Not possible', 'Safe and portable, but everything has to be written again.'),
         ],
       },

@@ -79,12 +79,12 @@ test('the checker knows what C can take', () => {
   wrong('fn f(a: Int, a: Int)', /^two parameters are called `a`$/);
   wrong('fn f(a: List[Int])', /^List\[Int\] does not go over to C\. What does is/);
   wrong('fn f(a: Void)', /^Void is only what a function gives/);
-  wrong('fn f(a: Out[String])', /swarm does not know how.* take `Out\[Option\[Text\]\]`$/);
+  wrong('fn f(a: Out[String])', /Amerta does not know how.* take `Out\[Option\[Text\]\]`$/);
   wrong('type S\nfn f(a: InOut[S])', /^C may leave NULL there.*write `Option\[S\]` in it$/);
   wrong('fn f(a: Option[Int])', /^Int is never NULL for C, so it cannot be missing/);
   wrong('fn f(a: Out[Option[Bytes]])', /but there has to be room for what C writes$/);
   wrong('fn f(a: Option[Out[Int]])', /there is no type called `Out`/);
-  wrong('fn say(text: String) I32 as "printf"', /^`printf` takes any number of values at its end, and swarm cannot/);
+  wrong('fn say(text: String) I32 as "printf"', /^`printf` takes any number of values at its end, and Amerta cannot/);
   wrong('fn f() as ""', /^`` is no name of a function in C$/);
   wrong('fn f()', /^`lib\/x\.so` is no name of a C library/, 'lib/x.so');
   wrong('fn crc32(before: U64, data: Bytes, size: U32) U64', /^the simulator has no `crc32` of `libz\.so\.1`\. It loads no C library, and only knows cos, .* of `libm\.so\.6`, and strlen/, 'libz.so.1');
@@ -113,7 +113,7 @@ test('functions stay in their file, and a public type goes further', () => {
   const file = (name, text) => `# file: ${name}\n${text}\n`;
   const notes = `extern "libc.so.6" do\n  pub type Stream\n  type Hidden\n  fn tmpfile() Option[Stream]\n  fn getpid() I32\nend\n\npub fn open() Option[Stream], do: tmpfile()\n`;
   const main = (body, sign) => `import io\nimport app.notes\n\nfn look(${sign}) Bool, do: x == x\n\nfn main(), do: io.print(${body})\n`;
-  const both = (body, sign = 'x: Option[notes.Stream]') => file('src/main.swr', main(body, sign)) + file('src/notes.swr', notes);
+  const both = (body, sign = 'x: Option[notes.Stream]') => file('src/main.amt', main(body, sign)) + file('src/notes.amt', notes);
   prints(cfg, both('look(notes.open())'), 'true');
   fails(cfg, both('notes.getpid()'), 'link', /`getpid` is private to module `notes`/);
   fails(cfg, both('look(None)', 'x: Option[notes.Hidden]'), 'link', /`Hidden` is private to module `notes`/);
