@@ -9,21 +9,21 @@ import { configurations, fails, preset, prints } from './helpers.js';
 /** Which values a name can get, and what happens to those nobody uses. */
 const a = (over = {}) => preset('aether', { callStyle: 'positional', interpolation: 'none', ...over });
 /** Like Elixir: no word for declaring, and nothing ever changes. */
-const swarm = (over = {}) => preset('relay', { typing: 'static', typeSyntax: 'colon_suffix', nullSafety: 'option', loops: 'for_in', matching: 'match', ...over });
+const amerta = (over = {}) => preset('relay', { typing: 'static', typeSyntax: 'colon_suffix', nullSafety: 'option', loops: 'for_in', matching: 'match', ...over });
 const warnings = (code, cfg) => { const { error, warnings: found } = run(code, cfg); assert.equal(error, null, error?.message); return found.map((w) => `${w.line}: ${w.message}`); };
 const TOTAL = 'total = 0\nfor n in 1..3 do\n  total = total + n\nend\nprint(total)';
 
 test('hiding a name anywhere, in its block, or nowhere', () => {
-  prints(swarm({ rebinding: 'shadow' }), TOTAL, '0');
-  fails(swarm({ rebinding: 'block' }), TOTAL, 'check', /`total` is bound outside this block/, 3);
-  fails(swarm({ rebinding: 'forbid' }), TOTAL, 'check', /cannot reassign `total`/, 3);
+  prints(amerta({ rebinding: 'shadow' }), TOTAL, '0');
+  fails(amerta({ rebinding: 'block' }), TOTAL, 'check', /`total` is bound outside this block/, 3);
+  fails(amerta({ rebinding: 'forbid' }), TOTAL, 'check', /cannot reassign `total`/, 3);
   const steps = 'def grow(n: Int) do\n  n = n + 1\n  n = n * 2\n  n\nend\nprint(grow(1))';
-  prints(swarm({ rebinding: 'block' }), steps, '4');
-  fails(swarm({ rebinding: 'forbid' }), steps, 'check', /`n`/, 2);
+  prints(amerta({ rebinding: 'block' }), steps, '4');
+  fails(amerta({ rebinding: 'forbid' }), steps, 'check', /`n`/, 2);
 });
 
 test('a comment can allow a value nobody uses', () => {
-  const c = swarm({ unusedName: 'error', unusedMark: 'comment' });
+  const c = amerta({ unusedName: 'error', unusedMark: 'comment' });
   const bad = (code, line = 1) => fails(c, code, 'check', /is never used/, line);
   bad('x = 1');
   fails(c, 'x = 1', 'check', /end the line with `# --ignore`/);
@@ -35,7 +35,7 @@ test('a comment can allow a value nobody uses', () => {
   bad('x = "# --ignore"');
   bad('# --ignore\nx = 1', 2);
   // The other way knows no such comment.
-  fails(swarm({ unusedName: 'error' }), 'x = 1 # --ignore', 'check', /start the name with it/);
+  fails(amerta({ unusedName: 'error' }), 'x = 1 # --ignore', 'check', /start the name with it/);
 });
 
 test('every kind of block counts', () => {
@@ -52,11 +52,11 @@ test('every kind of block counts', () => {
 });
 
 test('a value nobody uses', () => {
-  const [hidden, ...others] = warnings(TOTAL, swarm());
+  const [hidden, ...others] = warnings(TOTAL, amerta());
   assert.equal(hidden, '3: `total` is never used. It shadows the `total` of line 1, which keeps its value');
   assert.deepEqual(others, []);
-  fails(swarm({ unusedName: 'error' }), TOTAL, 'check', /`total` is never used/, 3);
-  assert.deepEqual(warnings(TOTAL, swarm({ unusedName: 'allow' })), []);
+  fails(amerta({ unusedName: 'error' }), TOTAL, 'check', /`total` is never used/, 3);
+  assert.deepEqual(warnings(TOTAL, amerta({ unusedName: 'allow' })), []);
   assert.equal(warnings(TOTAL, preset('relay', { loops: 'for_in' })).length, 1, 'also without types');
   // The program runs all the same.
   prints(a(), 'let spare = 1\nprint("runs")', 'runs');
@@ -94,7 +94,7 @@ test('no sample leaves a value unused', () => {
 
 // ---- waiting forever ------------------------------------------------------
 const LOG = 'registry logs: Log\nserver Log do\n  state n: Int = 0\n  cast Add(k: Int) do\n    print("got", k)\n    next n = n + k\n  end\n  call Total() Int, do: n\nend\n';
-const actors = (over = {}) => swarm({ actorForm: 'server', handlers: 'split', actorState: 'next', replyStyle: 'value', actorAddress: 'registry', addressForm: 'call', protocol: 'checked', messageSyntax: 'operator', returnArrow: 'space', programEnd: 'exit', ...over });
+const actors = (over = {}) => amerta({ actorForm: 'server', handlers: 'split', actorState: 'next', replyStyle: 'value', actorAddress: 'registry', addressForm: 'call', protocol: 'checked', messageSyntax: 'operator', returnArrow: 'space', programEnd: 'exit', ...over });
 
 test('a program that sleeps forever keeps its actors running', () => {
   const ends = `${LOG}spawn Log() as logs("a")\nlogs("a") ! Add(1)`;

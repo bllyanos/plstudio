@@ -287,7 +287,7 @@ end
 });
 
 test('tests run with the library too', () => {
-  const code = `# file: main.swr\n${main('io.print(1)')}\n# file: tests/main_test.swr\nimport assert\nimport yaml\n\ntest "a" do\n  assert.is_true(yaml.write(1) == "1\\n")\nend\n`;
+  const code = `# file: main.amt\n${main('io.print(1)')}\n# file: tests/main_test.amt\nimport assert\nimport yaml\n\ntest "a" do\n  assert.is_true(yaml.write(1) == "1\\n")\nend\n`;
   assert.deepEqual(runTests(code, cfg).results.map((r) => r.error), [null]);
 });
 

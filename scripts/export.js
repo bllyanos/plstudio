@@ -1,5 +1,5 @@
 // Writes the specification and the blueprint of a saved design into a folder:
-//   npm run export -- swarm ../swarmlang
+//   npm run export -- Amerta ../amerta-lang
 // PL Studio does not have to run. The database is only read.
 import fs from 'node:fs';
 import path from 'node:path';

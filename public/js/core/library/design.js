@@ -1,10 +1,10 @@
 /**
- * The design that the library in `sources.js` is written in, which is that of swarm. Every other design
+ * The design that the library in `sources.js` is written in, which is that of Amerta. Every other design
  * that can use it has the same meaning, and may be spelled in another way.
  */
 export const LIBRARY_DESIGN = Object.freeze({
-  name: 'swarm',
-  ext: 'swr',
+  name: 'Amerta',
+  ext: 'amt',
   paradigm: 'functional',
   execution: 'transpiled',
   backend: 'cranelift',

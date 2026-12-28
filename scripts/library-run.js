@@ -8,7 +8,7 @@ import { Bytes } from '../public/js/core/values.js';
 /** Without `STEPS=…` a program may take as many as in the page. */
 const STEPS = Number(process.env.STEPS) || undefined;
 const cfg = { ...LIBRARY_DESIGN, services: 'built', ffi: 'library' };
-const sources = (dir) => fs.readdirSync(dir, { recursive: true }).filter((f) => f.endsWith('.swr')).sort();
+const sources = (dir) => fs.readdirSync(dir, { recursive: true }).filter((f) => f.endsWith('.amt')).sort();
 /** A text, or bytes that are none. */
 const contentOf = (data) => { try { return new TextDecoder('utf-8', { fatal: true }).decode(data); } catch { return new Bytes([...data]); } };
 /** All files of a project, as the simulator takes them. */
@@ -48,14 +48,14 @@ export function runAll(folder, names) {
   for (const name of Object.keys(FILES)) delete FILES[name];
   // A project finds its own files too, as they can become a part of the program. There is one disk for it and its packages.
   const withFiles = (dir) => {
-    for (const f of fs.readdirSync(dir, { recursive: true })) if (!f.endsWith('.swr') && fs.statSync(path.join(dir, f)).isFile()) FILES[f.replace(/^packages\/[^/]+\//, '')] = contentOf(fs.readFileSync(path.join(dir, f)));
+    for (const f of fs.readdirSync(dir, { recursive: true })) if (!f.endsWith('.amt') && fs.statSync(path.join(dir, f)).isFile()) FILES[f.replace(/^packages\/[^/]+\//, '')] = contentOf(fs.readFileSync(path.join(dir, f)));
     return project(dir);
   };
   for (const f of fs.readdirSync(path.join(programs, 'files'))) FILES[`programs/files/${f}`] = contentOf(fs.readFileSync(path.join(programs, 'files', f)));
   for (const f of fs.readdirSync(programs).sort()) {
-    const full = path.join(programs, f), name = path.basename(f, '.swr');
+    const full = path.join(programs, f), name = path.basename(f, '.amt');
     if (!wanted(name)) continue;
-    if (f.endsWith('.swr')) compare(name, fs.readFileSync(full, 'utf8'));
+    if (f.endsWith('.amt')) compare(name, fs.readFileSync(full, 'utf8'));
     else if (fs.statSync(full).isDirectory() && sources(full).length) compare(name, withFiles(full));
   }
   const examples = path.join(folder, 'examples');
