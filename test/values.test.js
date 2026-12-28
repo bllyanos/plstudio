@@ -9,7 +9,7 @@ import { fails, preset, prints } from './helpers.js';
 const a = (over = {}) => preset('aether', { callStyle: 'positional', interpolation: 'none', textUnit: 'codepoint', maps: 'call', ...over });
 const MAX = '9223372036854775807';
 
-test('whole numbers and decimals', () => {
+test('integers and decimals', () => {
   prints(a(), 'print(1 + 2.5, 1 == 1.0, 3 - 0.5, 2.0 * 2, -1.5)\nprint(0xff, 0b101, 1e3, 1_000)', '3.5 true 2.5 4.0 -1.5', '255 5 1000.0 1000');
   prints(a(), 'let x: Float = 2\nfn half(n: Float) -> Float { n / 2 }\nprint(x, half(3))', '2.0 1.5');
   fails(a(), 'fn half(n: Int) -> Int { n / 2 }', 'check', /`half` expects Int, got Float/);
@@ -18,7 +18,7 @@ test('whole numbers and decimals', () => {
   fails(a(), 'print(1 / 0)', 'runtime', /division by zero/);
 });
 
-test('when a whole number gets too big', () => {
+test('when an integer gets too big', () => {
   fails(a({ intOverflow: 'checked' }), `let n = ${MAX}\nprint(n + 1)`, 'runtime', /does not fit in an Int/);
   prints(a({ intOverflow: 'wrap' }), `let n = ${MAX}\nprint(n + 1)`, `-${BigInt(MAX) + 1n}`);
   prints(a({ intOverflow: 'big' }), `let n = ${MAX}\nprint(n + 1, n * n)`, `${BigInt(MAX) + 1n} ${BigInt(MAX) ** 2n}`);

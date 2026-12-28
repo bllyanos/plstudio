@@ -48,7 +48,7 @@ export function declarationsOf(node, cfg) {
 // ---- types ------------------------------------------------------------------
 /** What stands for a type in C, one letter each: a whole number, a double, a float, a bool, a pointer, nothing. */
 const LETTERS = { Float: 'd', Bool: 'b', String: 'p', Bytes: 'p', Unit: 'v' };
-const SAID = { n: 'a whole number', d: 'a Float', f: 'a F32', b: 'a Bool', p: 'a pointer', v: 'nothing' };
+const SAID = { n: 'an integer', d: 'a Float', f: 'a F32', b: 'a Bool', p: 'a pointer', v: 'nothing' };
 
 /** A type without what may be missing and without a new name around it. */
 function insideOf(ann, types) {
@@ -64,10 +64,10 @@ function insideOf(ann, types) {
 /** Why a type cannot go over to C or come from there, or null. */
 function wrongType({ ann, way }, isResult, types, cfg, say) {
   const { inner, isMissing, isPointer, letter } = insideOf(ann, types);
-  if (!letter) return `${say(inner)} does not go over to C. What does is a whole number, Float, F32, Bool, String, Bytes, and a \`type\` from an \`extern\``;
+  if (!letter) return `${say(inner)} does not go over to C. What does is an integer, Float, F32, Bool, String, Bytes, and a \`type\` from an \`extern\``;
   const none = (t) => (cfg.nullSafety === 'option' ? type('Option', t) : { ...t, nullable: cfg.nullSafety === 'nullable' });
   if (letter === 'v') return isResult && !isMissing ? null : `${say(UNIT)} is only what a function gives that gives nothing`;
-  if (inner.name === 'String' && way) return `a text that C hands out this way has to be given back to C, and ${cfg.name} does not know how. Declare a type for it, like \`type Text\`, and take \`${say(type(way, none(type('Text'))))}\``;
+  if (inner.name === 'String' && way) return `a string that C hands out this way has to be given back to C, and ${cfg.name} does not know how. Declare a type for it, like \`type Text\`, and take \`${say(type(way, none(type('Text'))))}\``;
   if (isPointer && way && !isMissing && cfg.nullSafety !== 'classic_null') return `C may leave NULL there, above all if something went wrong: write \`${say(none(ann))}\` in it`;
   if (isMissing && (letter !== 'p' || (way && !isPointer))) return `${say(inner)} is never NULL for C, so it cannot be missing. A String, Bytes and a \`type\` from an \`extern\` can, as they are pointers${inner.name === 'Bytes' ? ', but there has to be room for what C writes' : ''}`;
   return null;
@@ -147,7 +147,7 @@ function toC(value, { inner, around, isOption, isMissing, letter }, what, fail) 
   if (letter === 'd') return Number(plainNumber(value));
   if (letter === 'f') return Math.fround(Number(plainNumber(value)));
   if (inner.name === 'Bytes') return value.data;
-  if (inner.name === 'String' && value.includes('\0')) fail(`${what} has a \`\\0\` in it, which is the end of a text for C`);
+  if (inner.name === 'String' && value.includes('\0')) fail(`${what} has a \`\\0\` in it, which is the end of a string for C`);
   return value ?? fail(`${what} is NULL. If that can happen, it has to say so`);
 }
 
@@ -161,7 +161,7 @@ function fromC(value, { inner, around, isOption, isMissing, isPointer, letter },
   else if (isPointer) value.type ??= shortName(inner.name);
   else if (letter === 'p') {
     out = new Bytes(upToEnd(value));
-    if (inner.name === 'String') try { out = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(new Uint8Array(out.data)); } catch { fail(`\`${name}\` gave a text that is no UTF-8. If that can happen, it has to give Bytes`); }
+    if (inner.name === 'String') try { out = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(new Uint8Array(out.data)); } catch { fail(`\`${name}\` gave a string that is no UTF-8. If that can happen, it has to give Bytes`); }
   }
   for (const decl of [...around].reverse()) out = struct(decl.name, [['value', out]], decl.name);
   return isOption ? variant('Some', out) : out;

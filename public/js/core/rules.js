@@ -180,7 +180,7 @@ const RULES = [
   ]],
   ['Data as text', [
     [readsTypes, 'The type that `json.read` gives has to be known where it is called: from a type that is written there, or from what the function around it gives back. A type parameter is not enough.'],
-    [readsTypes, 'What does not fit is an `Err` and never a crash. It starts with the place, as in `tags[1]: expected a text, got 2`.'],
+    [readsTypes, 'What does not fit is an `Err` and never a crash. It starts with the place, as in `tags[1]: expected a string, got 2`.'],
     [readsTypes, 'Of two fields with the same name in the text, the last one counts.'],
     [(c) => readsTypes(c) && c.missingField === 'option', 'A default value of a field is used where the field is missing, and has to be written out for that. `null` is None, and nothing else.'],
     [readsTypes, (c) => `Whole numbers have to fit in their type.${c.decimals === 'builtin' ? ' A Decimal keeps every digit of the text.' : ''} The keys of a Map are texts or whole numbers.`],

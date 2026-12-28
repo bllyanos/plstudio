@@ -15,7 +15,7 @@ const asked = (rows, calls, type = 'String') => `fn f(x: ${type}) -> String\n${r
 /** What one pattern makes of some bytes. */
 const took = (pattern, value, bytes, over) => [cfg(over), `match ${bytes} {\n  ${pattern} -> print(${value})\n  _ -> print("no")\n}`];
 
-test('a text is taken apart around what is known', () => {
+test('a string is taken apart around what is known', () => {
   prints(cfg(), asked([['"/users/" + id + ".json"', '"user " + id'], ['"GET " + path', 'path'], ['name + ".md"', '"file " + name'], ['other', '"else " + other']],
     ['"/users/7.json"', '"GET /a"', '"GET "', '"a.md"', '"GET"', '"/users/.jso"']), 'user 7 /a  file a else GET else /users/.jso');
   prints(cfg({ concat: 'angle' }), 'match "ab" {\n  "a" <> rest -> print(rest)\n  _ -> print("no")\n}', 'b');
@@ -61,7 +61,7 @@ test('the same form makes them', () => {
   fails(cfg(), 'let n = 4\nprint(<<n: Bits(2), 0: Bits(6)>>)', 'runtime', /4 does not fit in 2 bits/);
   fails(cfg(), 'print(<<300: U8>>)', 'check', /does not fit in a U8/);
   fails(cfg(), 'print(<<4: Bits(2), 0: Bits(6)>>)', 'check', /does not fit in 2 bits/);
-  fails(cfg(), 'print(<<"a": U8>>)', 'check', /a whole number, stored as U8/);
+  fails(cfg(), 'print(<<"a": U8>>)', 'check', /an integer, stored as U8/);
   fails(cfg(), 'print(<<"a": Bytes>>)', 'check', /expects Bytes, got String/);
 });
 
@@ -79,7 +79,7 @@ test('parts of bytes say what is wrong', () => {
   wrong('<<a: U8, a: U8>>', /stands for two parts/);
   wrong('<<_: U8', /close the bytes/);
   wrong('<<300: U8>>', /does not fit in a U8/, 'check');
-  wrong('<<a: Bytes(1), _: Bytes(a)>>', /a size is a whole number/, 'check');
+  wrong('<<a: Bytes(1), _: Bytes(a)>>', /a size is an integer/, 'check');
   fails(cfg(), 'match b"a" {\n  <<_: U8 | _>> -> print(1)\n  <<_: U8 | _>> -> print(3)\n  _ -> print(2)\n}', 'check', /never runs/);
   fails(cfg(), 'match "a" {\n  <<_: U8>> -> print(1)\n  _ -> print(2)\n}', 'check', /never Bytes/);
   fails(cfg(), 'match b"a" {\n  <<_: U8>> -> print(1)\n}', 'check', /not exhaustive/);
