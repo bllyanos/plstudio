@@ -28,7 +28,7 @@ test('a message is checked where it is sent', () => {
   wrong('"user:1@users" ! "Ada"', /write the message to User where it is sent/);
 });
 
-test('an address is a text whose registry the compiler can see', () => {
+test('an address is a string whose registry the compiler can see', () => {
   const rename = ' ! Rename("Ada")\nprint("user:1@users" !? Name())';
   prints(servers(), `${USERS}let id = 1\n"user:" + str(id) + "@users"${rename}`.replace('"user:" + str(id) + "@users" !', 'let who = "user:" + str(id) + "@users"\nwho !'), 'Ada');
   prints(servers({ interpolation: 'dollar' }), `${USERS}let id = 1\nlet who = "user:\${id}@users"\nwho${rename}`, 'Ada');

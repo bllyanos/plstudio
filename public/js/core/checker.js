@@ -941,7 +941,7 @@ class Checker {
           if (isLiteral(x) && unit && unit.name !== 'Bytes') { this.fitsUnit(x, unit); return; }
           const got = this.infer(x, scope);
           if (!unit || unit.name === 'Bytes') this.expect(BYTES, got, x.loc ?? loc, 'this part');
-          else if (got && !this.isWhole(got)) this.report(`this part is a whole number, stored as ${unit.name}, and not ${this.say(got)}`, x.loc ?? loc);
+          else if (got && !this.isWhole(got)) this.report(`this part is an integer, stored as ${unit.name}, and not ${this.say(got)}`, x.loc ?? loc);
           this.fitsUnit(x, unit);
         });
         if (node.rest) this.expect(BYTES, this.infer(node.rest, scope), node.rest.loc ?? loc, 'the rest');
@@ -1868,7 +1868,7 @@ class Checker {
       if ((key === 'min' || key === 'max') && able.every(Boolean) && able[0].name !== able[1].name) return this.report(`cannot compare ${this.say(able[0])} with ${this.say(able[1])}`, loc);
     }
     if (key === 'div') {
-      if (types.some((t) => t && !/^(Int|[IU]\d+)$/.test(t.name))) return this.report(`\`${name}\` needs two whole numbers`, loc);
+      if (types.some((t) => t && !/^(Int|[IU]\d+)$/.test(t.name))) return this.report(`\`${name}\` needs two integers`, loc);
       const [a, b] = [isLiteral(args.at(-2)) ? types[1] : types[0], isLiteral(args.at(-1)) ? types[0] : types[1]];
       return this.apart(a, b, loc) ? null : settled(a) ?? INT;
     }
@@ -2038,7 +2038,7 @@ class Checker {
       p.items.forEach((x, i) => {
         const unit = p.units?.[i];
         if (x.type === 'PLiteral') { if (unit) this.fitsUnit({ type: 'Num', value: x.value, loc: x.loc }, unit); return; }
-        const sizes = (n) => { if (n.type === 'Binary') { sizes(n.left); sizes(n.right); } else if (n.type === 'Ident') { const t = this.infer(n, scope); if (t && !this.isWhole(t)) this.report(`a size is a whole number, and \`${n.name}\` is ${this.say(t)}`, n.loc); } };
+        const sizes = (n) => { if (n.type === 'Binary') { sizes(n.left); sizes(n.right); } else if (n.type === 'Ident') { const t = this.infer(n, scope); if (t && !this.isWhole(t)) this.report(`a size is an integer, and \`${n.name}\` is ${this.say(t)}`, n.loc); } };
         if (unit?.size?.type) sizes(unit.size);
         this.bind(x, !unit || unit.name === 'Bytes' ? own : this.numbers.has(unit.name) ? T(unit.name) : INT, scope);
       });

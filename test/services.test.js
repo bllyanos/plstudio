@@ -57,8 +57,8 @@ test('the specification says what the library says about itself', () => {
     assert.ok([...g.rows, ...g.types].some((r) => r.about.startsWith(n.docs.trim()) && r.text.includes(n.name ?? n.names[0])), `${name}.${n.name}`);
   }
   const text = markdownSpec(cfg);
-  assert.match(text, /### kv\n\nValues that stay on the disk/);
-  assert.match(text, /`fn within\[K, V\]\(store: Store\[K, V\], tx: Address\[Database\]\) Store\[K, V\]` \| The same store as a part of a transaction/);
+  assert.match(text, /### kv\n\nA persistent key-value store/);
+  assert.match(text, /`fn within\[K, V\]\(store: Store\[K, V\], tx: Address\[Database\]\) Store\[K, V\]` \| Returns the store as part of a transaction/);
   assert.match(text, /server Listener\(port: Int, .*\n {2}on Port Int\n/);
   assert.ok(!text.includes('#|'), 'lines that only help an example to run stay out');
   assert.ok(fixedRules(cfg).some((g) => g.title === 'The library for services'));

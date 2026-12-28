@@ -40,18 +40,18 @@ test('JSON is read right into a type, and written again', () => {
 test('what does not fit is an error that says where', () => {
   const says = (json, message, type) => prints(...read(json, {}, type), message);
   says('{"id": 7}', '`userName` is missing');
-  says('{"id": 7, "userName": 5}', 'userName: expected a text, got 5');
+  says('{"id": 7, "userName": 5}', 'userName: expected a string, got 5');
   says('{"id": 7, "userName": "x", "home": {}}', 'home: `street` is missing');
   says('{"id": 7, "userName": "x", "small": 256}', 'small: 256 does not fit in U8, which goes from 0 to 255');
-  says('{"id": 7, "userName": "x", "tags": ["a", 2]}', 'tags[1]: expected a text, got 2');
-  says('{"id": 7, "userName": "x", "role": "Guest"}', 'role: "Guest" is no shape of Role, which has Admin, member');
+  says('{"id": 7, "userName": "x", "tags": ["a", 2]}', 'tags[1]: expected a string, got 2');
+  says('{"id": 7, "userName": "x", "role": "Guest"}', 'role: "Guest" is no variant of Role, which has Admin, member');
   says('{"id": 7, "userName": "x", "role": "member"}', 'role: expected an object with the fields of member, got "member"');
-  says('{"id": 7, "userName": "x", "role": {"since": 1}}', 'role: `type` is missing, which says the shape of Role');
+  says('{"id": 7, "userName": "x", "role": {"since": 1}}', 'role: `type` is missing, which says the variant of Role');
   says('[]', 'expected User, got a list');
   says('{', 'line 1, column 2: expected a key in double quotes, but the text ends here');
   says('[1,]', 'line 1, column 4: there is a comma too many before this', 'List<Int>');
   says('[1] 2', 'line 1, column 5: nothing more can stand here', 'List<Int>');
-  says('1.5', 'expected a whole number, got 1.5', 'Int');
+  says('1.5', 'expected an integer, got 1.5', 'Int');
   says('9223372036854775808', '9223372036854775808 does not fit in an Int, which has 64 bits', 'Int');
   says(`${'['.repeat(200)}`, 'line 1, column 129: this goes deeper than 128 levels', 'List<Int>');
 });
@@ -70,11 +70,11 @@ test('the type comes from wherever it is known', () => {
   prints(cfg(), `${type}fn load(t: String) -> Result<P, String> { json.read(t) }\nfn twice(t: String) -> Result<Int, String> {\n  let p: P = json.read(t)?\n  Ok(p.x * 2)\n}\nfn show(r: Result<P, String>) { io.print(r) }\nio.print(load("""{"x": 1}"""), twice("""{"x": 2}"""))\nshow("""{"x": 3}""" |> json.read())\nio.print(json.write((1, Some("a"), 'b')))`,
     'Ok(P { x: 1 }) Ok(4)', 'Ok(P { x: 3 })', '[1,"a","b"]');
   prints(cfg(), 'fn pick(n: Int) -> Result<Int, String> {\n  if n == 1 { json.read("1") } else if n == 2 { json.read("2") } else { match n {\n    3 => json.read("[]")\n    _ => Err("none")\n  } }\n}\nio.print(pick(1), pick(2), pick(3), pick(4))',
-    'Ok(1) Ok(2) Err("expected a whole number, got a list") Err("none")');
+    'Ok(1) Ok(2) Err("expected an integer, got a list") Err("none")');
   fails(cfg(), 'let x = json.read("1")\nio.print(x)', 'check', /nothing says what to read here/);
   fails(cfg(), 'fn load<T>(t: String) -> Result<T, String> { json.read(t) }\nio.print(1)', 'check', /T cannot be read from data/);
   fails(cfg(), 'struct F { f: fn(Int) -> Int }\nlet x: Result<F, String> = json.read("1")\nio.print(x)', 'check', /cannot be read from data/);
-  fails(cfg(), 'let x: Result<Map<Bool, Int>, String> = json.read("1")\nio.print(x)', 'check', /keys are neither texts nor whole numbers/);
+  fails(cfg(), 'let x: Result<Map<Bool, Int>, String> = json.read("1")\nio.print(x)', 'check', /keys are neither strings nor integers/);
   fails(cfg(), 'fn now() -> Int { 1 }\nstruct F { at: Int = now() }\nlet x: Result<F, String> = json.read("1")\nio.print(x)', 'check', /worked out each time/);
 });
 

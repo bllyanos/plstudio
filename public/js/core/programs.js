@@ -892,7 +892,7 @@ function formatsOutput(cfg) {
   const level = `"${key('level')}":3`, member = notes ? 'member' : 'Member';
   const role = !several ? '' : `,"${key('role')}":${cfg.shapeTag === 'outer' ? `{"${member}":{${level}}}` : `{"type":"${member}",${level}}`}`;
   return [
-    `{"${name}":"Ada","${key('tags')}":["math","code"]${role}}`, `${key('tags')}[0]: expected a text, got 1`,
+    `{"${name}":"Ada","${key('tags')}":["math","code"]${role}}`, `${key('tags')}[0]: expected a string, got 1`,
     cfg.extraField === 'error' ? '`nobody` is no field of User' : `\`${name}\` is missing`,
   ];
 }

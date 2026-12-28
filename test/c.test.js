@@ -64,7 +64,7 @@ end
 });
 
 test('what goes over is looked at on its way', () => {
-  refuses(LIBC, 'io.print(strlen("a\\0b"))', 'runtime', /^`text` for `strlen` has a `\\0` in it, which is the end of a text for C$/);
+  refuses(LIBC, 'io.print(strlen("a\\0b"))', 'runtime', /^`text` for `strlen` has a `\\0` in it, which is the end of a string for C$/);
   refuses(LIBC, 'match realpath("/x", None) do\n  Some(t) -> io.print(copy(-1, t, 0))\n  None -> io.print("none")\nend', 'runtime', /^`to` for `copy` cannot have room for -1 bytes$/);
   refuses(LIBC, 'match realpath("/x", None) do\n  Some(t) -> io.print(copy(1, t, 2))\n  None -> io.print("none")\nend', 'runtime', /`copy` writes 2 bytes, and there is room for 1/);
   refuses(LIBC, 'match realpath("/x", None) do\n  Some(t) -> io.print(copy(1_000_000_000, t, 2))\n  None -> io.print("none")\nend', 'runtime', /the simulator only has 10 MB for that/);
@@ -89,8 +89,8 @@ test('the checker knows what C can take', () => {
   wrong('fn f()', /^`lib\/x\.so` is no name of a C library/, 'lib/x.so');
   wrong('fn crc32(before: U64, data: Bytes, size: U32) U64', /^the simulator has no `crc32` of `libz\.so\.1`\. It loads no C library, and only knows cos, .* of `libm\.so\.6`, and strlen/, 'libz.so.1');
   wrong('fn cos(x: Float) Float', /has no `cos` of `libc\.so\.6`/);
-  wrong('fn getpid(x: Int) I32', /^`getpid` is another function in C: it takes nothing, and gives a whole number$/);
-  wrong('fn frexp(x: Float) Float', /takes a Float, a place for a whole number, and gives a Float$/, 'libm.so.6');
+  wrong('fn getpid(x: Int) I32', /^`getpid` is another function in C: it takes nothing, and gives an integer$/);
+  wrong('fn frexp(x: Float) Float', /takes a Float, a place for an integer, and gives a Float$/, 'libm.so.6');
   wrong('fn abs(n: I32) I32\nfn abs(n: I64) I64', /`abs` is defined twice/);
   refuses('fn f(x: F32) Float, do: x\n', 'io.print(1)', 'check', /there is no type called `F32`/);
 });

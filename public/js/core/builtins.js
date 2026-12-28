@@ -137,7 +137,7 @@ export const BUILTINS = {
 
   // ---- numbers
   div: { group: 'Numbers', name: 'div', alike: true, about: 'Divides and drops the rest', min: 2, max: 2, only: ['division', 'float'], t: [[INT, INT], INT], fn: (rt, [a, b], loc) => {
-    need(isWhole(a) && isWhole(b), 'div needs two whole numbers', loc);
+    need(isWhole(a) && isWhole(b), 'div needs two integers', loc);
     need(typeName(a) === typeName(b), rt.mixes(a, b), loc);
     need(Number(plainNumber(b)) !== 0, 'division by zero', loc);
     return isInt(a) ? rt.whole('/', a, b, loc) : rt.sized(a.type, rt.exact('/', BigInt(a.v), BigInt(b.v)), loc);
@@ -153,7 +153,7 @@ export const BUILTINS = {
   range: {
     group: 'Lists', name: 'range', about: 'Whole numbers from the first up to, but without, the second', only: ['rangeSyntax', 'call'], min: 1, max: 2, t: [[INT, INT], List(INT)], fn: (rt, args, loc) => {
       const [from, to] = args.length === 1 ? [0, args[0]] : args;
-      need(Number.isInteger(from) && Number.isInteger(to), 'range needs whole numbers', loc);
+      need(Number.isInteger(from) && Number.isInteger(to), 'range needs integers', loc);
       need(to - from <= 1_000_000, 'range is limited to 1,000,000 items here', loc);
       return Array.from({ length: Math.max(0, to - from) }, (_, i) => from + i);
     },
@@ -176,7 +176,7 @@ export const BUILTINS = {
   sortby: { group: 'Lists', name: 'sortBy', about: 'Sorts by what the function returns for each item', min: 2, max: 2, t: [[List(A), Fn(A, B)], List(A)], fn: function* (rt, [xs, f], loc) { const keyed = []; for (const x of listArg(xs, 'sortBy', loc)) keyed.push([yield* rt.call(f, [x], loc), x]); return keyed.sort((a, b) => rt.compare(a[0], b[0], loc)).map(([, x]) => x); } },
   reverse: { group: 'Lists', name: 'reverse', about: 'The other way round', min: 1, max: 1, t: [[List(A)], List(A)], fn: (rt, [xs], loc) => [...listArg(xs, 'reverse', loc)].reverse() },
   append: { group: 'Lists', name: 'append', about: 'A new list with one more item', min: 2, max: 2, t: [[List(A), A], List(A)], fn: (rt, [xs, x], loc) => [...listArg(xs, 'append', loc), rt.own(x)] },
-  contains: { group: 'Lists', name: 'contains', about: 'Whether an item is in a list. Also finds a text in a text', shown: () => [[List(A), A], BOOL], min: 2, max: 2, t: [[A, B], BOOL], fn: (rt, [xs, x], loc) => { need(Array.isArray(xs) || typeof xs === 'string' || xs?.k === 'set', `cannot search in ${typeName(xs)}`, loc); return Array.isArray(xs) ? xs.some((y) => equal(x, y, rt.how)) : xs.k === 'set' ? xs.entries.has(keyOf(x, rt.how)) : xs.includes(x instanceof Char ? x.v : textArg(x, 'contains', loc)); } },
+  contains: { group: 'Lists', name: 'contains', about: 'Whether an item is in a list. Also finds a string in a string', shown: () => [[List(A), A], BOOL], min: 2, max: 2, t: [[A, B], BOOL], fn: (rt, [xs, x], loc) => { need(Array.isArray(xs) || typeof xs === 'string' || xs?.k === 'set', `cannot search in ${typeName(xs)}`, loc); return Array.isArray(xs) ? xs.some((y) => equal(x, y, rt.how)) : xs.k === 'set' ? xs.entries.has(keyOf(x, rt.how)) : xs.includes(x instanceof Char ? x.v : textArg(x, 'contains', loc)); } },
 
   // ---- maps
   dict: { group: 'Maps', name: 'dict', about: 'A map made from a list of pairs', min: 0, max: 1, t: [[List(T('Tuple', K, V))], Dict], fn: (rt, [pairs = []], loc) => dict(listArg(pairs, 'dict', loc).map((p) => { need(p?.k === 'tuple' && p.items.length === 2, `dict needs pairs of a key and a value, not ${typeName(p)}`, loc); return p.items; }), rt.how) },
@@ -204,9 +204,9 @@ export const BUILTINS = {
   upper: { group: 'Text', name: 'upper', about: 'In capital letters', min: 1, max: 1, t: [[STRING], STRING], fn: (rt, [s], loc) => textArg(s, 'upper', loc).toUpperCase() },
   lower: { group: 'Text', name: 'lower', about: 'In small letters', min: 1, max: 1, t: [[STRING], STRING], fn: (rt, [s], loc) => textArg(s, 'lower', loc).toLowerCase() },
 
-  chars: { group: 'Text', name: 'chars', about: (cfg) => `The ${cfg.textUnit === 'byte' ? 'bytes' : 'characters'} of a text as a list`, min: 1, max: 1, t: (cfg) => [[STRING], List(characterType(cfg))], fn: (rt, [s], loc) => rt.characters(textArg(s, 'chars', loc)) },
+  chars: { group: 'Text', name: 'chars', about: (cfg) => `The ${cfg.textUnit === 'byte' ? 'bytes' : 'characters'} of a string as a list`, min: 1, max: 1, t: (cfg) => [[STRING], List(characterType(cfg))], fn: (rt, [s], loc) => rt.characters(textArg(s, 'chars', loc)) },
   char: { group: 'Text', name: 'char', about: 'The character with this code point', only: ['charType', 'char'], min: 1, max: 1, t: [[INT], CHAR], fn: (rt, [n], loc) => { need(isInt(n) && n >= 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff), `there is no character ${format(n)}`, loc); return new Char(String.fromCodePoint(Number(n))); } },
-  bytes: { group: 'Bytes', name: 'bytes', about: 'The bytes of a text in UTF-8', min: 1, max: 1, t: (cfg) => [[STRING], bytesOf(cfg)], fn: (rt, [s], loc) => { const data = [...new TextEncoder().encode(textArg(s, 'bytes', loc))]; return rt.cfg.bytesType === 'own' ? new Bytes(data) : rt.octets(data); } },
+  bytes: { group: 'Bytes', name: 'bytes', about: 'The bytes of a string in UTF-8', min: 1, max: 1, t: (cfg) => [[STRING], bytesOf(cfg)], fn: (rt, [s], loc) => { const data = [...new TextEncoder().encode(textArg(s, 'bytes', loc))]; return rt.cfg.bytesType === 'own' ? new Bytes(data) : rt.octets(data); } },
   frombytes: {
     group: 'Bytes', name: 'fromBytes', about: (cfg) => `The text in some bytes. ${cfg.bytesType === 'own' ? 'Fails' : 'Crashes'} if they are no text`, min: 1, max: 1, t: (cfg) => [[bytesOf(cfg)], cfg.bytesType === 'own' ? Fallible(STRING) : STRING], fn: (rt, [b], loc) => {
       const data = b instanceof Bytes ? b.data : listArg(b, 'fromBytes', loc);
@@ -402,13 +402,13 @@ export const BUILTINS = {
 // ---- types that make a value of themselves
 const parsed = (rt, v, loc) => { const n = parseDecimal(v); need(n, `${JSON.stringify(v)} is no decimal number`, loc); return n; };
 BUILTINS.decimal = {
-  group: 'Numbers', name: 'Decimal', about: 'An exact decimal number from a text like "1.10", or from a whole number', only: ['decimals', 'builtin'], min: 1, max: 1, t: [[STRING], DECIMAL], from: (cfg) => ['String', 'Int', ...sizedTypes(cfg)],
-  fn: (rt, [v], loc) => { need(typeof v === 'string' || isWhole(v), `Decimal takes a text or a whole number, not ${typeName(v)}`, loc); return typeof v === 'string' ? parsed(rt, v, loc) : toDecimal(v); },
+  group: 'Numbers', name: 'Decimal', about: 'An exact decimal number from a string like "1.10", or from an integer', only: ['decimals', 'builtin'], min: 1, max: 1, t: [[STRING], DECIMAL], from: (cfg) => ['String', 'Int', ...sizedTypes(cfg)],
+  fn: (rt, [v], loc) => { need(typeof v === 'string' || isWhole(v), `Decimal takes a string or an integer, not ${typeName(v)}`, loc); return typeof v === 'string' ? parsed(rt, v, loc) : toDecimal(v); },
 };
 for (const type of sizedTypes({ intSizes: 'sized' })) {
   BUILTINS[type.toLowerCase()] = {
     ...(type === 'U8' && { group: 'Numbers', shown: () => [[INT], T('U8')] }), name: type, about: 'The same number in another size. Crashes if it does not fit. There is one for every size', only: ['intSizes', 'sized'], min: 1, max: 1, t: [[INT], T(type)], from: (cfg) => ['Int', ...sizedTypes(cfg)],
-    fn: (rt, [n], loc) => { need(isWhole(n), `${type} takes a whole number, not ${typeName(n)}`, loc); return rt.sized(type, plainNumber(n), loc, true); },
+    fn: (rt, [n], loc) => { need(isWhole(n), `${type} takes an integer, not ${typeName(n)}`, loc); return rt.sized(type, plainNumber(n), loc, true); },
   };
 }
 

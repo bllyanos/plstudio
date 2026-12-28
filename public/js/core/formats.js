@@ -71,7 +71,7 @@ export function unreadable(type, decls, sizes, seen = new Set()) {
     if (seen.has(said)) return null;
     seen.add(said);
     const key = t.name === 'Map' ? plainOf(t.args?.[0], decls)?.name : null;
-    if (t.name === 'Map' && !['String', 'Int'].includes(key) && !sizes.has(key)) return `${said}, whose keys are neither texts nor whole numbers,`;
+    if (t.name === 'Map' && !['String', 'Int'].includes(key) && !sizes.has(key)) return `${said}, whose keys are neither strings nor integers,`;
     if (HELD[t.name] || t.name === 'Tuple') return (t.args ?? []).length ? t.args.map(look).find(Boolean) ?? null : said;
     if (PLAIN.has(t.name) || sizes.has(t.name)) return null;
     const decl = decls.get(t.name);
@@ -115,7 +115,7 @@ export function parseJson(text, checksNumbers = false) {
       out += text.slice(from, i);
       if (i >= text.length) bad('this text has no closing quote', open);
       if (text[i] === '"') { i++; return out; }
-      if (text[i] !== '\\') bad('a line break or another control character in a text is written with a backslash, like `\\n`');
+      if (text[i] !== '\\') bad('a line break or another control character in a string is written with a backslash, like `\\n`');
       const plain = { '"': '"', '\\': '\\', '/': '/', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t' }[text[i + 1]];
       if (plain) { out += plain; i += 2; continue; }
       if (text[i + 1] !== 'u') bad('a backslash stands before one of " \\ / b f n r t u');
@@ -171,7 +171,7 @@ export function parseJson(text, checksNumbers = false) {
 }
 
 /** Data in a few words. */
-const seen = (d) => (d instanceof Digits ? d.text : Array.isArray(d) ? 'a list' : d instanceof Map ? 'an object' : typeof d === 'string' ? (d.length > 30 ? `a text that starts with ${JSON.stringify(d.slice(0, 30))}` : JSON.stringify(d)) : String(d));
+const seen = (d) => (d instanceof Digits ? d.text : Array.isArray(d) ? 'a list' : d instanceof Map ? 'an object' : typeof d === 'string' ? (d.length > 30 ? `a string that starts with ${JSON.stringify(d.slice(0, 30))}` : JSON.stringify(d)) : String(d));
 
 /** What `make` gives as a Result, where everything that does not fit goes through `say`. */
 export function* asResult(make, say = (e) => e.message) {
@@ -227,12 +227,12 @@ export function* fit(rt, d, t, path, loc, as = 'json') {
   const [first, second] = t.args ?? [];
   switch (t.name) {
     case 'Unit': return d === null ? undefined : wanted('null');
-    case 'String': return typeof d === 'string' ? d : wanted('a text');
-    case 'Char': return typeof d === 'string' && [...d].length === 1 ? new Char(d) : wanted('a text with one character');
+    case 'String': return typeof d === 'string' ? d : wanted('a string');
+    case 'Char': return typeof d === 'string' && [...d].length === 1 ? new Char(d) : wanted('a string with one character');
     case 'Bytes': return (typeof d === 'string' ? fromBase64(d) : null) ?? wanted('bytes in base64');
     case 'Bool': return typeof d === 'boolean' ? d : wanted('true or false');
     case 'Int': {
-      if (!isInt) return wanted('a whole number');
+      if (!isInt) return wanted('an integer');
       const n = BigInt(d.text);
       return rt.cfg.intOverflow !== 'big' && !fitsInt(n) ? fail(tooBig(n)) : smallest(n);
     }
@@ -252,14 +252,14 @@ export function* fit(rt, d, t, path, loc, as = 'json') {
       if (!(d instanceof Map)) return wanted('an object');
       return dict(yield* everyOne([...d].entries(), function* ([key, x]) {
         const isText = plainOf(first, rt.decls).name === 'String';
-        if (!isText && !/^-?\d+$/.test(key)) fail(`expected a whole number as a key, got ${JSON.stringify(key)}`);
+        if (!isText && !/^-?\d+$/.test(key)) fail(`expected an integer as a key, got ${JSON.stringify(key)}`);
         return [yield* fit(rt, isText ? key : new Digits(key), first, path, loc), yield* fit(rt, x, second, `${path}[${seen(key)}]`, loc, as)];
       }), rt.how);
     }
     default:
   }
   if (rt.sizes.has(t.name)) {
-    if (!isInt) return wanted('a whole number');
+    if (!isInt) return wanted('an integer');
     const [low, high] = sizeLimits(t.name), n = BigInt(d.text);
     return n < low || n > high ? fail(`${n} does not fit in ${t.name}, which goes from ${low} to ${high}`) : new Sized(t.name, smallest(n));
   }
@@ -276,17 +276,17 @@ export function* fit(rt, d, t, path, loc, as = 'json') {
   if (typeof d === 'string') called = d;
   else if (!(d instanceof Map)) return wanted(shortName(t.name));
   else if (outer) {
-    if (d.size !== 1) return fail(`expected an object with one key, which says the shape of ${shortName(t.name)}`);
+    if (d.size !== 1) return fail(`expected an object with one key, which says the variant of ${shortName(t.name)}`);
     [[called, data]] = d;
     path += `.${called}`;
   } else {
-    if (!d.has('type')) return fail(`\`type\` is missing, which says the shape of ${shortName(t.name)}`);
+    if (!d.has('type')) return fail(`\`type\` is missing, which says the variant of ${shortName(t.name)}`);
     called = d.get('type');
     if (typeof called !== 'string') { path += '.type'; return fail(`expected the name of a shape, got ${seen(called)}`); }
     data = d;
   }
   const shape = shapes.find((s) => shapeKey(s, as) === called);
-  if (!shape) return fail(`${JSON.stringify(called)} is no shape of ${shortName(t.name)}, which has ${shapes.map((s) => shapeKey(s, as)).join(', ')}`);
+  if (!shape) return fail(`${JSON.stringify(called)} is no variant of ${shortName(t.name)}, which has ${shapes.map((s) => shapeKey(s, as)).join(', ')}`);
   if (data === null && !shape.fields.length) return yield* filled(shape, new Map());
   if (!(data instanceof Map)) return fail(`expected an object with the fields of ${called}, got ${seen(data ?? d)}`);
   return yield* filled(shape, data, outer ? [] : ['type']);
