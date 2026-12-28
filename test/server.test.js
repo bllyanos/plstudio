@@ -113,3 +113,23 @@ test('only public files are served, and only to this machine', async () => {
   const res = await fetch(`http://127.0.0.1:${port}/`);
   assert.match(res.headers.get('content-security-policy'), /default-src 'self'/);
 });
+
+test('with a login everybody who knows it gets in, and nobody else', async () => {
+  const guarded = createApp({ store, publicDir, login: { user: 'swarm', password: 'pässwort:7' } });
+  await new Promise((r) => guarded.listen(0, '127.0.0.1', r));
+  const get = (path, login, method = 'GET') => new Promise((resolve, reject) => {
+    const headers = { Host: 'studio.example', ...(login !== undefined && { Authorization: login }) };
+    request({ port: guarded.address().port, host: '127.0.0.1', path, headers, method, agent: false }, (res) => { res.resume(); resolve(res); }).on('error', reject).end();
+  });
+  const basic = (text) => `Basic ${Buffer.from(text).toString('base64')}`;
+  try {
+    for (const login of [undefined, '', 'Basic', 'Basic !', basic('swarm:'), basic('swarm:passwort:7'), basic('other:pässwort:7'), 'Bearer x']) {
+      for (const [path, method] of [['/'], ['/js/core/lexer.js'], ['/api/languages'], ['/api/languages/x', 'DELETE']]) {
+        const res = await get(path, login, method);
+        assert.equal(res.statusCode, 401, `${login} ${path}`);
+        assert.match(res.headers['www-authenticate'], /^Basic /);
+      }
+    }
+    for (const path of ['/', '/api/languages']) assert.equal((await get(path, basic('swarm:pässwort:7'))).statusCode, 200);
+  } finally { guarded.close(); guarded.closeAllConnections(); }
+});
