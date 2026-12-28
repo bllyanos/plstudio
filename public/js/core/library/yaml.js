@@ -312,7 +312,7 @@ export function parseYaml(text) {
     return all;
   }
   function asKey(v, start) {
-    if (Array.isArray(v) || v instanceof Map) bad('a key has to be a text or another simple value', start);
+    if (Array.isArray(v) || v instanceof Map) bad('a key has to be a string or another simple value', start);
     return v instanceof Digits ? { nan: 'NaN' }[v.text] ?? v.text : String(v);
   }
   /** Reads a key on one line. Says also whether it is `<<`. The way it is written counts, so `1.0` stays "1.0". */
@@ -323,7 +323,7 @@ export function parseYaml(text) {
       if (at > start) bad('an alias has no anchor or tag of its own');
       return [asKey(alias(), start), false];
     }
-    if (isIn(src[at], '[{')) bad('a key has to be a text or another simple value');
+    if (isIn(src[at], '[{')) bad('a key has to be a string or another simple value');
     const isPlain = !isIn(src[at], '"\'');
     const s = !isPlain ? quoted(indent) : src[at] === ':' && isBlank(src[at + 1]) ? '' : plain(indent, inFlow);
     if (hasProps) finish(props, s, isPlain, own);
@@ -407,7 +407,7 @@ export function parseYaml(text) {
       spaces();
       if (src[at] !== ':' || !(isJson || endsPlain(at + 1))) { all.push(v); continue; }
       if (src.slice(start, end).includes('\n')) bad('a key in a list stands on one line');
-      if (Array.isArray(v) || v instanceof Map) bad('a key has to be a text or another simple value', start);
+      if (Array.isArray(v) || v instanceof Map) bad('a key has to be a string or another simple value', start);
       at = start;
       all.push(single());
     }
@@ -455,7 +455,7 @@ export function parseYaml(text) {
     while (src[at] === '\n') {
       lines++;
       at++;
-      if (isMarker(at)) bad('a text is not closed before the document ends');
+      if (isMarker(at)) bad('a string is not closed before the document ends');
       spaces();
     }
     if (at < src.length && lead(at) <= indent) bad('this has to stand further right, as the text goes on');
@@ -491,7 +491,7 @@ export function parseYaml(text) {
     const simple = { 0: '\0', a: '\x07', b: '\b', t: '\t', '\t': '\t', n: '\n', v: '\v', f: '\f', r: '\r', e: '\x1b', ' ': ' ', '"': '"', '/': '/', '\\': '\\', N: '\x85', _: '\xa0', L: '\u2028', P: '\u2029' };
     if (c !== undefined && Object.hasOwn(simple, c)) { at += 2; return simple[c]; }
     const digits = { x: 2, u: 4, U: 8 }[c];
-    if (!digits) bad('this is not known after a backslash in a text');
+    if (!digits) bad('this is not known after a backslash in a string');
     const code = (i) => { const s = src.slice(i, i + digits); return s.length === digits && /^[\da-fA-F]+$/.test(s) ? parseInt(s, 16) : null; };
     const second = at + 2 + digits, first = code(at + 2);
     if (first === null) bad(`\`\\${c}\` needs ${digits} digits from 0 to f`);
@@ -507,7 +507,7 @@ export function parseYaml(text) {
   function plain(indent, inFlow) {
     const c = String.fromCodePoint(src.codePointAt(at));
     const isText = isIn(c, '-?:') ? !(isBlank(src[at + 1]) || (inFlow && endsPlain(at + 1))) : !isIn(c, ',[]{}#&*!|>\'"%@`');
-    if (!isText) bad(`a text that starts with \`${c}\` needs quotes`);
+    if (!isText) bad(`a string that starts with \`${c}\` needs quotes`);
     for (let out = ''; ;) {
       const start = at;
       for (; at < src.length && src[at] !== '\n'; at++) {

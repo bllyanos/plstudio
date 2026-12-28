@@ -60,6 +60,6 @@ test('only a design that asks for it has them', () => {
   assert.equal(normalizeConfig(old).fieldValues, 'none');
   assert.ok(run(main('io.print(User.name)'), { ...cfg, fieldValues: 'none' }).error);
   assert.ok(!applies('fieldValues', { ...cfg, services: 'none' }));
-  assert.match(markdownSpec(cfg), /`User\.age` is the field itself, a `FieldOf\[User, Int\]`/);
-  assert.doesNotMatch(markdownSpec({ ...cfg, fieldValues: 'none' }), /is the field itself/);
+  assert.match(markdownSpec(cfg), /`User\.age` is a reference to the field, a `FieldOf\[User, Int\]`/);
+  assert.doesNotMatch(markdownSpec({ ...cfg, fieldValues: 'none' }), /is a reference to the field/);
 });

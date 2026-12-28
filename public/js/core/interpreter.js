@@ -316,7 +316,7 @@ class Interpreter {
 
   /** Work for the running task, which can wait for what comes out. */
   startWork(f, args, loc) {
-    if (this.compiling) throw new PLError('code that runs while compiling cannot start tasks', loc);
+    if (this.compiling) throw new PLError('code that runs at compile time cannot start tasks', loc);
     const rt = this;
     const future = { k: 'future', done: false, value: undefined, error: null };
     const task = this.spawn(function* () { return yield* rt.call(f, args, loc); }, WORK, future);
@@ -339,7 +339,7 @@ class Interpreter {
   }
 
   *wait(ready, loc) {
-    if (this.compiling) throw new PLError('code that runs while compiling cannot wait', loc);
+    if (this.compiling) throw new PLError('code that runs at compile time cannot wait', loc);
     while (!ready()) { this.current.waitLoc = loc; yield ready; }
   }
 
@@ -362,7 +362,7 @@ class Interpreter {
   *milliseconds(node, env) {
     const ms = yield* this.ev(node, env);
     if (ms === INFINITY) return Infinity;
-    if (!isNumeric(ms)) throw new PLError(`a time is a number of milliseconds, not ${typeName(ms)}`, node.loc);
+    if (!isNumeric(ms)) throw new PLError(`a time is an integer, in milliseconds, not ${typeName(ms)}`, node.loc);
     return Number(plainNumber(ms));
   }
 
@@ -376,14 +376,14 @@ class Interpreter {
 
   // ---- services used by builtins
   print(text) {
-    if (this.compiling) throw new PLError('code that runs while compiling cannot print', this.lastLoc);
+    if (this.compiling) throw new PLError('code that runs at compile time cannot print', this.lastLoc);
     this.write(`${text}\n`);
     if (this.output.length > MAX_LINES) throw new LimitError(`stopped after ${MAX_LINES} lines of output`, this.lastLoc);
   }
 
   /** Adds to the output, which is kept in lines. */
   write(text) {
-    if (this.compiling) throw new PLError('code that runs while compiling cannot print', this.lastLoc);
+    if (this.compiling) throw new PLError('code that runs at compile time cannot print', this.lastLoc);
     text.split('\n').forEach((part, i) => {
       if (i > 0 && !this.half) this.output.push('');
       if (i > 0) this.half = false;
@@ -569,7 +569,7 @@ class Interpreter {
 
   // ---- files
   open(path, content, loc) {
-    if (this.compiling) throw new PLError('code that runs while compiling cannot open files', loc);
+    if (this.compiling) throw new PLError('code that runs at compile time cannot open files', loc);
     const file = { k: 'file', name: path, path, content, closed: false, owner: this.current };
     this.files.push(file);
     return file;
@@ -869,7 +869,7 @@ class Interpreter {
     const found = env.find(name);
     if (found?.moved) throw new PLError(movedMessage(name, found.moved), loc);
     if (found) return found.value;
-    if (this.compiling && !builtin(canonicalName(name), this.cfg)) throw new PLError(`\`${name}\` is not known while compiling: \`comptime\` can only use functions`, loc);
+    if (this.compiling && !builtin(canonicalName(name), this.cfg)) throw new PLError(`\`${name}\` is not known at compile time: \`comptime\` can only use functions`, loc);
     const spec = builtin(canonicalName(name), this.cfg);
     if (spec) return spec.constant ? spec.constant.value : { k: 'native', name, spec };
     if (name === 'self' && this.cfg.concurrency === 'actors') { const own = this.current.worksFor ?? this.current; return this.cfg.actorAddress === 'pid' ? own : own.ref ?? own; }
@@ -987,7 +987,7 @@ class Interpreter {
       case 'Versions': {
         const values = node.arms[0].patterns.map((_, i) => env.find(slot(null, i)).value);
         const found = yield* this.choose(node.arms, values, env);
-        if (!found) throw new PLError(`no version of \`${node.name}\` takes (${values.map((v) => format(v, this.nil, true)).join(', ')})`, loc);
+        if (!found) throw new PLError(`no clause of \`${node.name}\` takes (${values.map((v) => format(v, this.nil, true)).join(', ')})`, loc);
         return yield* this.block(found.arm.body, found.inner);
       }
       case 'TypeDecl': case 'AliasDecl': case 'TraitDecl': case 'ImplDecl': case 'ActorDecl': case 'ServerDecl': case 'SupervisorDecl': case 'ProtocolDecl': case 'RegistryDecl': case 'ExternDecl': case 'AnnotationDecl': return undefined;
@@ -1118,7 +1118,7 @@ class Interpreter {
       case 'Borrow': return yield* this.ev(node.value, env);
       case 'Propagate': {
         const v = yield* this.ev(node.value, env);
-        if (v?.k !== 'variant' || !['Ok', 'Err', 'Some', 'None'].includes(v.name)) throw new PLError(`\`?\` needs a Result or Option, not ${typeName(v)}`, loc);
+        if (v?.k !== 'variant' || !['Ok', 'Err', 'Some', 'None'].includes(v.name)) throw new PLError(`\`?\` needs a Result or Option, got ${typeName(v)}`, loc);
         if (v.name === 'Ok' || v.name === 'Some') return v.args[0];
         throw new Signal('return', v, loc);
       }
@@ -1299,7 +1299,7 @@ class Interpreter {
     if (object instanceof Bytes && this.cfg.textAccess !== 'direct') throw new PLError(noBytes(this.cfg), loc);
     const items = typeof object === 'string' ? this.characters(object) : object instanceof Bytes ? this.octets(object.data) : object;
     if (!Array.isArray(items)) throw new PLError(`cannot index ${typeName(object)}`, loc);
-    if (!isInt(i)) throw new PLError(`an index must be Int, not ${typeName(i)}`, loc);
+    if (!isInt(i)) throw new PLError(`an index must be Int, got ${typeName(i)}`, loc);
     return { found: i >= 0 && i < items.length, value: items[Number(i)], problem: `index ${format(i)} is out of range (length ${items.length})` };
   }
 
@@ -1853,7 +1853,7 @@ export function conversion(from, to, spell) {
 export function joinHint(op, a, b, cfg) {
   const sign = concatSign(cfg);
   const joins = (t) => ['String', 'List', 'Bytes'].includes(t);
-  if (op === '+' && sign !== '+' && (joins(a) || joins(b))) return `. \`+\` only adds numbers: \`${sign}\` joins texts and lists`;
+  if (op === '+' && sign !== '+' && (joins(a) || joins(b))) return `. \`+\` only adds numbers: \`${sign}\` joins strings and lists`;
   return (op === '+' || op === '<>') && (a === 'String' || b === 'String') ? '; convert with str(...)' : '';
 }
 
@@ -1866,13 +1866,13 @@ const always = () => true;
 const isData = (v) => Array.isArray(v) || ['struct', 'map', 'tuple', 'file'].includes(v?.k);
 const holds = (v, file) => v === file || (Array.isArray(v) ? v : v?.items ?? v?.args ?? (v?.fields instanceof Map ? [...v.fields.values()] : [])).some((x) => holds(x, file));
 
-export const movedMessage = (name, at) => `\`${name}\` was handed over on line ${at?.line ?? '?'} and cannot be used here anymore`;
+export const movedMessage = (name, at) => `\`${name}\` was moved on line ${at?.line ?? '?'} and cannot be used here anymore`;
 
 export const externMessage = (name) => `the simulator has no C function called \`${name}\`. It knows ${Object.keys(C_LIBRARY).join(', ')}`;
 
 export function rebindMessage(name, cfg) {
-  if (cfg.rebinding === 'block') return `\`${name}\` has a value outside this block. A new one in here would hide it and be gone at the end of the block, so it needs a name of its own`;
-  return cfg.varKeyword === 'none' && cfg.mutability !== 'mutable_default' ? immutableMessage(name, cfg) : `\`${name}\` already has a value here, and ${cfg.name} uses every name once`;
+  if (cfg.rebinding === 'block') return `\`${name}\` is bound outside this block. A new binding in here would shadow it, and ${cfg.name} does not allow that, so it needs a name of its own`;
+  return cfg.varKeyword === 'none' && cfg.mutability !== 'mutable_default' ? immutableMessage(name, cfg) : `\`${name}\` is already bound here, and ${cfg.name} has no shadowing`;
 }
 
 export const stateMessage = (name, cfg) => `state is never reassigned in ${cfg.name}: write \`${endsWithState(cfg) ? { sexpr: `(next :${name} ...)`, braces: `next with { ${name}: ... }` }[cfg.blocks] ?? `next with (${name}: ...)` : cfg.blocks === 'sexpr' ? `(next ${name} ...)` : `next ${name} ${cfg.assignOp} ...`}\``;

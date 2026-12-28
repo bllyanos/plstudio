@@ -140,5 +140,5 @@ let on = spawn Box()
 `;
   prints(c, `${box}cast Save(2) on on\nio.print(call Save(3) on on, call Saved on on)\ncall Clear on on\non |> cast Save(1) |> cast Saved |> call Saved |> io.print\nio.print(on !? Saved)`, '6 5', '1', '1');
   fails(c, 'server Box {\n  call Saved -> Int { 1 }\n}', 'syntax', /declared with `on Saved`/);
-  assert.match(markdownSpec(c), /Whoever sends a message decides/);
+  assert.match(markdownSpec(c), /The sender of a message decides/);
 });

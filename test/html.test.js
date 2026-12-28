@@ -41,7 +41,7 @@ const PAGES = [
   ["<p id='a#{Some(text)}'>", "only a whole attribute can be missing"],
   ["<title>#{page}</title>", "in `<title>` there are no other elements"],
   ["#{Some(text)}", "say what stands in the page for `None`"],
-  ["#{[text]}", "a page would show this like `[1, 2]`. Make List[String] a text"],
+  ["#{[text]}", "a page would show this like `[1, 2]`. Make List[String] a string"],
   ["#{{text: 1}}", "Map[String, Int] is no text for a page"],
   ["#{Id(1)}", "a page would show this like `Id(...)`"],
   ["<a href='javascript:#{text}'>", "a value cannot stand in an address with `javascript:`"],
@@ -132,6 +132,6 @@ test('only a design that asks for it has pages', () => {
   const { htmlText, ...old } = cfg;
   assert.equal(normalizeConfig(old).htmlText, 'none');
   assert.ok(run(main('  io.print(html"a")'), { ...cfg, htmlText: 'none' }).error);
-  assert.match(markdownSpec(cfg), /`html"\.\.\."` and `html"""\.\.\."""` are a piece of a page/);
-  assert.doesNotMatch(markdownSpec({ ...cfg, htmlText: 'none' }), /are a piece of a page/);
+  assert.match(markdownSpec(cfg), /`html"\.\.\."` and `html"""\.\.\."""` are HTML templates/);
+  assert.doesNotMatch(markdownSpec({ ...cfg, htmlText: 'none' }), /are HTML templates/);
 });

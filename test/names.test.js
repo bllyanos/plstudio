@@ -15,7 +15,7 @@ const TOTAL = 'total = 0\nfor n in 1..3 do\n  total = total + n\nend\nprint(tota
 
 test('hiding a name anywhere, in its block, or nowhere', () => {
   prints(swarm({ rebinding: 'shadow' }), TOTAL, '0');
-  fails(swarm({ rebinding: 'block' }), TOTAL, 'check', /`total` has a value outside this block/, 3);
+  fails(swarm({ rebinding: 'block' }), TOTAL, 'check', /`total` is bound outside this block/, 3);
   fails(swarm({ rebinding: 'forbid' }), TOTAL, 'check', /cannot reassign `total`/, 3);
   const steps = 'def grow(n: Int) do\n  n = n + 1\n  n = n * 2\n  n\nend\nprint(grow(1))';
   prints(swarm({ rebinding: 'block' }), steps, '4');
@@ -53,7 +53,7 @@ test('every kind of block counts', () => {
 
 test('a value nobody uses', () => {
   const [hidden, ...others] = warnings(TOTAL, swarm());
-  assert.equal(hidden, '3: `total` is never used. It hides the `total` of line 1, which keeps its value');
+  assert.equal(hidden, '3: `total` is never used. It shadows the `total` of line 1, which keeps its value');
   assert.deepEqual(others, []);
   fails(swarm({ unusedName: 'error' }), TOTAL, 'check', /`total` is never used/, 3);
   assert.deepEqual(warnings(TOTAL, swarm({ unusedName: 'allow' })), []);

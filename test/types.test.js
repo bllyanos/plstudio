@@ -20,7 +20,7 @@ test('shapes can go without the names of their fields, and structs cannot', () =
   fails(c(), `${type}print(area(Rect(3)))`, 'check', /Rect/);
   fails(c(), `${type.replace('Rect(w, h) => w * h', 'Rect(w) => w')}print(area(Dot))`, 'check', /`Rect` has 2 fields, got 1/);
   fails(c(), 'struct One { x: Int }\nprint(One(1).x)', 'check', /the fields of `One` are given by name/);
-  fails(c({ fieldNames: 'always' }), `${type}print(1)`, 'check', /`Rect` is taken apart by name/);
+  fails(c({ fieldNames: 'always' }), `${type}print(1)`, 'check', /`Rect` is destructured by name/);
 });
 
 test('Int and Float in one calculation', () => {
@@ -135,14 +135,14 @@ test('another name, and a type of its own', () => {
   fails(both, 'newtype UserId = Int\nprint(UserId(5) + 1)', 'check', /cannot apply `\+` to UserId and Int/);
   fails(both, 'newtype UserId = Int\nprint(UserId("a"))', 'check', /expects Int, got String/);
   fails(both, 'alias A = B\nalias B = A\nlet x: A = 1', 'check', /`[AB]` stands for itself/);
-  fails(a({ typeAlias: 'alias' }), 'newtype UserId = Int', 'syntax', /`newtype` is not a word in Aether. A new name for a type is set to/);
+  fails(a({ typeAlias: 'alias' }), 'newtype UserId = Int', 'syntax', /`newtype` is not a word in Aether. Type aliases and newtypes is set to/);
 });
 
 test('a type is no shape by mistake', () => {
   const type = (over) => a({ dataModel: 'adt', productForm: 'struct', ...over });
-  fails(type({ typeAlias: 'both' }), 'type UserId = Int', 'check', /`Int` is a type, and not a shape of `UserId`. To give it another name, write `alias UserId = Int` or `newtype UserId = Int`/);
+  fails(type({ typeAlias: 'both' }), 'type UserId = Int', 'check', /`Int` is a type, and not a variant of `UserId`. To give it another name, write `alias UserId = Int` or `newtype UserId = Int`/);
   fails(type({ typeAlias: 'none' }), 'type UserId = Int', 'check', /Every type in Aether has one name/);
-  fails(type(), 'type Id = Int | String', 'check', /`Int`, `String` are types, and not shapes/);
+  fails(type(), 'type Id = Int | String', 'check', /`Int`, `String` are types, and not variants/);
 });
 
 // ---- declaring ------------------------------------------------------------
@@ -152,18 +152,18 @@ test('a type with one shape', () => {
   prints(adt('variant'), `type Point = Point(x: Int, y: Int)\n${use}`, '1 true');
   prints(adt('short'), `type Point(x: Int, y: Int)\n${use}`, '1 true');
   prints(adt('struct'), `${POINT}${use}`, '1 true');
-  fails(adt('short'), 'type Point = Point(x: Int, y: Int)', 'syntax', /only one shape: write `type Point\(...\)`/);
-  fails(adt('struct'), 'type Point = Point(x: Int, y: Int)', 'syntax', /only one shape: write `struct Point`/);
+  fails(adt('short'), 'type Point = Point(x: Int, y: Int)', 'syntax', /only one variant: write `type Point\(...\)`/);
+  fails(adt('struct'), 'type Point = Point(x: Int, y: Int)', 'syntax', /only one variant: write `struct Point`/);
 });
 
 test('a type with several shapes', () => {
   const area = 'fn area(s: Shape) -> Int\nfn area(Circle { r }) { r * r * 3 }\nfn area(Rect { w, h }) { w * h }\nfn area(Dot) { 0 }\nprint(area(Circle { r: 2 }), area(Rect { w: 2, h: 3 }), area(Dot))';
   prints(a(), SHAPE + area, '12 6 0');
   prints(a({ variants: 'type' }), `type Shape =\n  | Circle(r: Int)\n  | Rect(w: Int, h: Int)\n  | Dot\n${area}`, '12 6 0');
-  fails(a({ variants: 'none' }), SHAPE, 'syntax', /`enum` is not a word in Aether. Types with several shapes is set to/);
+  fails(a({ variants: 'none' }), SHAPE, 'syntax', /`enum` is not a word in Aether. Sum types is set to/);
   fails(a(), `${SHAPE}fn area(s: Shape) -> Int\nfn area(Circle { r }) { r }\nfn area(Dot) { 0 }`, 'check', /`area\(Rect \{ \.\. \}\)` not covered/);
-  fails(a(), 'enum A {\n  X\n  X\n}', 'check', /two shapes called `X`/);
-  fails(a(), 'enum A {\n  X\n}\nenum B {\n  X\n}', 'check', /`X` is the name of a shape of `A` already/);
+  fails(a(), 'enum A {\n  X\n  X\n}', 'check', /two variants called `X`/);
+  fails(a(), 'enum A {\n  X\n}\nenum B {\n  X\n}', 'check', /`X` is the name of a variant of `A` already/);
 });
 
 test('a shape can be a type that exists', () => {
@@ -178,9 +178,9 @@ test('a shape can be a type that exists', () => {
   fails(union, `${types}fn w(s: Square) -> Int { s.w }\nfn f(s: Shape) -> Int { w(s) }`, 'check', /expects Square, got Shape/);
   fails(union, `${types}struct Tri {\n  a: Int\n}\n${area}print(area(Tri { a: 1 }))`, 'check', /expects Shape, got Tri/);
   fails(union, `${types}fn f(s: Shape) -> Int {\n  let Circle { r } = s\n  r\n}`, 'check', /this may not fit, because it could be `Square/);
-  fails(union, `${types}type More = Shape | Other`, 'check', /`Shape` has several shapes itself. List those in `More`/);
-  fails(union, 'type Id = Int | Name', 'check', /only types you declare can be shapes/);
-  fails(a({ dataModel: 'adt', productForm: 'struct' }), types.replace(' | Dot', ''), 'check', /are types, and not shapes of `Shape`/);
+  fails(union, `${types}type More = Shape | Other`, 'check', /`Shape` has several variants itself. List those in `More`/);
+  fails(union, 'type Id = Int | Name', 'check', /only types you declare can be variants/);
+  fails(a({ dataModel: 'adt', productForm: 'struct' }), types.replace(' | Dot', ''), 'check', /are types, and not variants of `Shape`/);
   // Classes, and a language without types.
   prints(preset('apex'), 'class Circle { r: Int; }\nclass Square { w: Int; }\ntype Shape = Circle | Square;\nfunction area(s: Shape): Int { switch s { case Circle(r): return r; case Square(w): return w * w; } }\nprint(area(new Circle(4)), area(new Square(3)));', '4 9');
   prints(preset('sema', { shapeForm: 'types', matching: 'match' }), '(deftype Circle [r])\n(deftype Square [w])\n(deftype Shape Circle Square)\n(defn area [s] (match s [(Circle :r) r] [(Square :w) (* w w)]))\n(print (area (Square :w 3)))', '9');
@@ -209,7 +209,7 @@ test('classes', () => {
   fails(c(), `${animals}print(Dog("Rex", 3).age)`, 'check', /objects of `Dog` are made with `new Dog\(..., ...\)`/);
   fails(c({ inheritance: 'marked' }), animals, 'check', /`Animal` cannot be extended: it is not marked `open`/);
   prints(c({ inheritance: 'marked' }), `open ${animals}print(new Dog("Rex", 3).age)`, '3');
-  fails(c({ inheritance: 'none' }), animals, 'syntax', /`extends` is not a word in Apex. Which classes can be extended is set to/);
+  fails(c({ inheritance: 'none' }), animals, 'syntax', /`extends` is not a word in Apex. Inheritance is set to/);
   const named = 'interface Named { function title(): String }\nclass Cat implements Named {\n  n: String\n  function title(): String { return this.n }\n}\nfunction show(x: Named): String { return x.title() }\n';
   prints(c({ inheritance: 'none' }), `${named}print(show(new Cat("Tom")))`, 'Tom');
   fails(c(), 'class A extends B { x: Int }', 'check', /extends `B`, which is not declared/);
@@ -228,7 +228,7 @@ test('making a value and taking it apart', () => {
   fails(a({ construct: 'names' }), `${POINT}let p = Point(x: 1)`, 'check', /`y`/);
   fails(a({ construct: 'names' }), `${POINT}let p = Point(x: 1, y: 2, z: 3)`, 'check', /has no field `z`/);
   fails(a(), `${POINT}let Point { z, .. } = Point { x: 1, y: 2 }`, 'check', /Point has no field `z`/);
-  fails(a(), `${SHAPE}let Circle { r } = Circle { r: 1 }`, 'check', /`Circle` is one of 3 shapes of `Shape`, so this may not fit/);
+  fails(a(), `${SHAPE}let Circle { r } = Circle { r: 1 }`, 'check', /`Circle` is one of 3 variants of `Shape`, so this may not fit/);
   fails(a(), 'let Some(n) = Some(1)', 'check', /this may not fit/);
 });
 

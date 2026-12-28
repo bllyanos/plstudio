@@ -123,14 +123,14 @@ export function received(arms) {
 /** The character between single quotes, where it has a type of its own. */
 export function charValue(tok, cfg) {
   const value = stringValue(tok);
-  if (characters(value, cfg).length !== 1) throw new PLError(`single quotes hold one character. A text is written \`${JSON.stringify(value)}\``, tok, 'syntax');
+  if (characters(value, cfg).length !== 1) throw new PLError(`single quotes hold one character. A string is written \`${JSON.stringify(value)}\``, tok, 'syntax');
   return new Char(value);
 }
 
 /** What a declaration says about a field, apart from its name and type. Throws where the language has no place for it. */
 export function checkedField(field, cfg, fail) {
   const { vis, mutable, default: value } = field;
-  if (vis && !(cfg.fieldPrivacy === 'each' && ['pub_keyword', 'access_modifiers'].includes(cfg.visibility))) fail(cfg.fieldPrivacy === 'each' ? `the name of a field says who can see it in ${cfg.name}` : `fields in ${cfg.name} have no visibility of their own${cfg.fieldPrivacy === 'type' ? `. An \`opaque\` type hides them all` : ''}`);
+  if (vis && !(cfg.fieldPrivacy === 'each' && ['pub_keyword', 'access_modifiers'].includes(cfg.visibility))) fail(cfg.fieldPrivacy === 'each' ? `the name of a field sets its visibility in ${cfg.name}` : `fields in ${cfg.name} have no visibility of their own${cfg.fieldPrivacy === 'type' ? `. An \`opaque\` type hides them all` : ''}`);
   if (mutable && !marksFields(cfg)) fail(`in ${cfg.name} the variable decides whether fields can change, and not the field`);
   if (value && cfg.fieldDefaults !== 'on') fail(`fields in ${cfg.name} have no default values`);
   return { name: field.name, ann: field.ann, ...(vis && { vis }), ...(mutable && { mutable }), ...(value && { default: value }), ...(field.notes && { notes: field.notes }) };
@@ -373,7 +373,7 @@ class Parser {
     if (this.at('@')) {
       const notes = this.notes();
       const node = this.declaration();
-      if (node.type !== 'TypeDecl') this.fail('an annotation stands before a type, a shape or a field', t);
+      if (node.type !== 'TypeDecl') this.fail('an annotation stands before a type, a variant or a field', t);
       node.notes = notes;
       return node;
     }
@@ -475,7 +475,7 @@ class Parser {
     const target = this.expression();
     if (this.at('=', ':=', '<-') && (this.at(cfg.assignOp) || !this.at('<-') || cfg.concurrency !== 'csp_channels')) {
       if (!this.at(cfg.assignOp)) this.fail(`${cfg.name} assigns with \`${cfg.assignOp}\`, not \`${this.tok.value}\``);
-      if (!['Ident', 'Field', 'Index'].includes(target.type)) this.fail(this.isUpper(t) && hasPatterns(cfg) && cfg.varKeyword !== 'none' ? `only names, fields and elements can be assigned to. To take a value apart, start with \`${cfg.varKeyword}\`` : 'only names, fields and elements can be assigned to', t);
+      if (!['Ident', 'Field', 'Index'].includes(target.type)) this.fail(this.isUpper(t) && hasPatterns(cfg) && cfg.varKeyword !== 'none' ? `only names, fields and elements can be assigned to. To destructure a value, start with \`${cfg.varKeyword}\`` : 'only names, fields and elements can be assigned to', t);
       this.next();
       const value = this.expression();
       if (target.type === 'Ident' && cfg.varKeyword === 'none') return this.node('Let', t, { names: [target.name], mutable: false, implicit: true, ann: null, value });
@@ -701,7 +701,7 @@ class Parser {
     }
     let { name, parts } = this.loopVariable('a loop variable'), index = null;
     if (this.eat(',')) {
-      if (parts.length) this.fail('only the last loop variable is taken apart: for i, (a, b) in ...');
+      if (parts.length) this.fail('only the last loop variable is destructured: for i, (a, b) in ...');
       index = name;
       ({ name, parts } = this.loopVariable('a second loop variable'));
     }
@@ -808,7 +808,7 @@ class Parser {
   whole(pattern) {
     const { loc } = pattern;
     const sign = wholeSign(this.cfg);
-    if (!this.at(sign)) this.fail(sign ? `a name for the whole value stands after \`${sign}\` in ${this.cfg.name}` : `patterns in ${this.cfg.name} have no name for the whole value. Name it first, and take it apart inside`);
+    if (!this.at(sign)) this.fail(sign ? `a name for the whole value stands after \`${sign}\` in ${this.cfg.name}` : `patterns in ${this.cfg.name} have no name for the whole value. Bind it first, and destructure it inside`);
     if (pattern.type === 'PWild' || pattern.type === 'PBind') this.fail('this stands for the whole value already, so one name is enough', { ...loc });
     this.next();
     const t = this.tok;
@@ -821,18 +821,18 @@ class Parser {
   joinedPattern(first) {
     const { cfg, sign } = this;
     const at = this.tok;
-    if (!joinsInPatterns(cfg)) this.fail(`patterns in ${cfg.name} cannot join. Look at the start of a text inside`);
+    if (!joinsInPatterns(cfg)) this.fail(`patterns in ${cfg.name} cannot join. Test the prefix of a string inside`);
     const parts = [first];
     while (this.eat(sign)) { const { line, col } = this.tok; parts.push({ ...this.anyPattern(), loc: { line, col } }); }
     const isOpen = (p) => p.type === 'PBind' || p.type === 'PWild';
     const known = (p) => p.type === 'PLiteral' && (typeof p.value === 'string' || p.value instanceof Bytes);
     const odd = parts.find((p) => !isOpen(p) && !known(p));
-    if (odd) this.fail(`a pattern joins texts or bytes with one name, like \`"GET " ${sign} path\``, { ...odd.loc });
+    if (odd) this.fail(`a pattern joins strings or bytes with one name, like \`"GET " ${sign} path\``, { ...odd.loc });
     const open = parts.filter(isOpen);
     if (!open.length) this.fail('everything here is known, so write it as one', at);
     if (open.length > 1) this.fail('only one part can be open, or nobody could say where it ends', { ...open[1].loc });
     const given = parts.filter(known);
-    if (given.some((p) => typeof p.value !== typeof given[0].value)) this.fail('this joins a text and bytes, which no value is', at);
+    if (given.some((p) => typeof p.value !== typeof given[0].value)) this.fail('this joins a string and bytes, which no value is', at);
     const all = (list) => (!list.length ? null : typeof list[0].value === 'string' ? list.map((p) => p.value).join('') : new Bytes(list.flatMap((p) => p.value.data)));
     const place = parts.indexOf(open[0]);
     const [before, after] = [parts.slice(0, place), parts.slice(place + 1)].map(all);
@@ -861,7 +861,7 @@ class Parser {
       const known = item.type === 'Bytes' || item.value instanceof Bytes;
       const unit = known && !this.at(':') ? null : this.unit(taking, names);
       if (unit?.name === 'Bits') bits += unit.size; else whole(t);
-      if (taking && !['PBind', 'PWild'].includes(item.type) && !(item.type === 'PLiteral' && (known ? !unit : unit?.name !== 'Bytes' && isWhole(item.value)))) this.fail('a part of bytes is a name, `_`, a whole number, or bytes as they are', t);
+      if (taking && !['PBind', 'PWild'].includes(item.type) && !(item.type === 'PLiteral' && (known ? !unit : unit?.name !== 'Bytes' && isWhole(item.value)))) this.fail('a part of bytes is a name, `_`, an integer, or bytes as they are', t);
       if (item.type === 'PBind') names.add(item.name);
       items.push(item);
       units.push(unit);
@@ -901,7 +901,7 @@ class Parser {
       if (n.type === 'Num' && isWhole(n.value)) return;
       if (n.type === 'Ident') { if (!names.has(n.name)) this.fail(`\`${n.name}\` is no part that stands before this one`, { ...n.loc }); return; }
       if (n.type === 'Binary' && ['+', '-', '*'].includes(n.op)) { check(n.left); check(n.right); return; }
-      this.fail('a size is made of whole numbers and parts that stand before it, with `+`, `-` and `*`', { ...(n.loc ?? t) });
+      this.fail('a size is made of integers and parts that stand before it, with `+`, `-` and `*`', { ...(n.loc ?? t) });
     };
     check(size);
     return { name: 'Bytes', size, little: false };
@@ -952,7 +952,7 @@ class Parser {
     if (t.value === '_') return { type: 'PWild' };
     if (!this.isUpper(t) && this.at('.') && this.isName(this.peek())) {
       this.next();
-      if (!this.isUpper(this.tok)) this.fail('a pattern has the name of a shape after the module');
+      if (!this.isUpper(this.tok)) this.fail('a pattern has the name of a variant after the module');
       return { ...this.anyPattern(), module: t.value };
     }
     if (this.isUpper(t) && this.at('{') && this.style === 'braces') return this.fieldPatterns(t.value, '}');
@@ -991,7 +991,7 @@ class Parser {
 
   leftOut() {
     const { cfg } = this;
-    if (cfg.construct === 'order') this.fail(`fields are taken apart in order in ${cfg.name}: write \`_\` for each one that does not matter, or only the name`);
+    if (cfg.construct === 'order') this.fail(`fields are destructured in order in ${cfg.name}: write \`_\` for each one that does not matter, or only the name`);
     if (cfg.fieldRest !== 'marked') this.fail(`patterns in ${cfg.name} simply leave out the other fields`);
     this.next();
   }
@@ -1058,7 +1058,7 @@ class Parser {
     if (kw === 'type' || kw === 'enum') {
       const short = kw === 'type' && this.cfg.dataModel === 'adt' && this.cfg.productForm === 'short' && this.at('(');
       const variants = short ? [{ name, fields: this.fieldList() }] : kw === 'enum' ? this.shapes() : this.variants();
-      if (!short && variants.length === 1 && variants[0].name === name && this.oneShape) this.fail(`\`${name}\` has only one shape: write \`${this.oneShape(name)}\``, t);
+      if (!short && variants.length === 1 && variants[0].name === name && this.oneShape) this.fail(`\`${name}\` has only one variant: write \`${this.oneShape(name)}\``, t);
       const node = this.node('TypeDecl', t, { kind: 'adt', name, vis, ...marks, ...generic, variants });
       return kw === 'enum' ? node : this.unclosed = node;
     }
@@ -1118,7 +1118,7 @@ class Parser {
         const { type: _, async: __, body: ___, ...f } = this.fn({ at, signatureOnly: true });
         const open = f.params.find((p) => p.default || p.name === 'self');
         if (open) this.fail(open.name === 'self' ? 'a function of C belongs to no value' : `\`${open.name}\` cannot have a default value: C knows none`, open.loc ?? at);
-        if (this.is(this.tok, 'as')) { this.next(); f.symbol = of('the name that a function has in C is a text: `as "compressBound"`'); }
+        if (this.is(this.tok, 'as')) { this.next(); f.symbol = of('the name that a function has in C is a string: `as "compressBound"`'); }
         if (this.at('do', '{', '=>', ',', this.cfg.assignOp)) this.fail('a function of C has its body in the library');
         functions.push({ ...f, symbol: f.symbol ?? f.name });
       } else this.fail(`a C library has \`${fnKeyword}\` and \`type\`, found ${this.describe(this.tok)}`);
@@ -1126,7 +1126,7 @@ class Parser {
       this.skipNewlines();
     }
     this.close(opener);
-    if (!functions.length) this.fail(`nothing is used of \`${library}\`: name at least one function`, t);
+    if (!functions.length) this.fail(`nothing of \`${library}\` is used here: this lists no functions`, t);
     return this.node('CLibraryDecl', t, { library, runs, types, functions });
   }
 
@@ -1193,13 +1193,13 @@ class Parser {
     this.skipNewlines();
     while (!this.atBlockEnd()) {
       const notes = this.notes();
-      const name = this.nameToken('the name of a shape').value;
+      const name = this.nameToken('a variant name').value;
       variants.push({ name, fields: this.at('(') ? this.fieldList() : [], ...(notes.length && { notes }) });
       if (!(this.eat(',') || this.eat(';') || this.tok.type === 'NEWLINE' || this.atBlockEnd())) this.fail(`unexpected ${this.describe(this.tok)}`);
       this.skipNewlines();
     }
     this.close(opener);
-    if (!variants.length) this.fail('an enum needs at least one shape', opener);
+    if (!variants.length) this.fail('an enum needs at least one variant', opener);
     return variants;
   }
 
@@ -1253,8 +1253,8 @@ class Parser {
   from() {
     if (!repliesLater(this.cfg) || this.tok.value !== 'from' || !['ident', 'keyword'].includes(this.tok.type) || this.peek().type === 'NEWLINE') return {};
     this.next();
-    const name = this.nameToken('a name for whoever waits for the reply, as in `from caller`');
-    if (this.isUpper(name)) this.fail('this is a name for whoever waits, as in `from caller`', name);
+    const name = this.nameToken('a name for the caller, as in `from caller`');
+    if (this.isUpper(name)) this.fail('this is a name for the caller, as in `from caller`', name);
     return { from: name.value };
   }
 
@@ -1341,7 +1341,7 @@ class Parser {
 
   wholeNumber() {
     const value = this.tok.type === 'number' ? numberValue(this.tok) : NaN;
-    if (!Number.isInteger(value)) this.fail(`expected a whole number, found ${this.describe(this.tok)}`);
+    if (!Number.isInteger(value)) this.fail(`expected an integer, found ${this.describe(this.tok)}`);
     this.next();
     return value;
   }
@@ -1406,7 +1406,7 @@ class Parser {
     const { armGuard, name } = this.cfg;
     const word = ['when', 'if'].find((w) => this.atKeyword(w) || (w === 'when' && this.at(w)));
     if (!word) return null;
-    if (armGuard === 'none') this.fail(`patterns in ${name} have no conditions: test the rest inside`);
+    if (armGuard === 'none') this.fail(`patterns in ${name} have no guards: test the rest inside`);
     if (word !== armGuard) this.fail(`conditions on a pattern start with \`${armGuard}\` in ${name}`);
     this.next();
     return this.withStructs(false, () => this.binary(0));
@@ -1461,7 +1461,7 @@ class Parser {
     const typed = this.types && this.cfg.typeSyntax === 'prefix' && this.attempt(() => { const p = named(); return p.ann ? p : null; });
     if (typed) return typed;
     const pattern = this.pattern();
-    if (this.at(':')) this.fail('types go in a line of their own above the versions, with a name for every parameter');
+    if (this.at(':')) this.fail('types go in a line of their own above the clauses, with a name for every parameter');
     return { pattern, loc };
   }
 

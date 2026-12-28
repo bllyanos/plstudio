@@ -33,7 +33,7 @@ function script(cfg, sample, result) {
       return lines;
     }
   }
-  lines.push({ kind: 'ok', text: `Types: ${labelOf('typing', cfg).toLowerCase()}, ${labelOf('compatibility', cfg).toLowerCase()}`, detail: cfg.typing === 'dynamic' ? 'checked as it runs' : 'OK' });
+  lines.push({ kind: 'ok', text: `Types: ${labelOf('typing', cfg).toLowerCase()}, ${labelOf('compatibility', cfg).toLowerCase()}`, detail: cfg.typing === 'dynamic' ? 'checked at runtime' : 'OK' });
   lines.push({ kind: 'ok', text: `Memory: ${labelOf('memory', cfg)}`, detail: 'OK' });
   lines.push({ kind: 'ok', text: `Null safety: ${labelOf('nullSafety', cfg)}`, detail: cfg.nullSafety === 'classic_null' ? 'unchecked by design' : 'OK' });
   lines.push(...result.warnings.map(warning));

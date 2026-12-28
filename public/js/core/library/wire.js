@@ -360,7 +360,7 @@ export class Frames {
       if (code >= CLOSE && (!isLast || n > 125)) wrong('a control frame is short, and comes in one piece');
       if (code === 0 && !this.isOpen) wrong('nothing has begun that could go on');
       if ((code === TEXT || code === 2) && this.isOpen) wrong('the last message is not complete');
-      if (code === 2) wrong('only texts are taken here', 1003);
+      if (code === 2) wrong('only text messages are taken here', 1003);
       if (![0, TEXT, CLOSE, PING, PONG].includes(code)) wrong('nobody knows this kind of frame');
       if (code < CLOSE && n > MOST_TEXT - this.message.length) wrong('the message is too long', 1009);
       const from = isMasked ? head + 4 : head;

@@ -5240,7 +5240,7 @@ pub struct FieldOf[A, B] do
 end
 
 ## A variant of a type. A struct has one.
-pub struct Shape do
+pub struct Variant do
   place: Place
   name: String
   docs: String
@@ -5253,11 +5253,11 @@ pub extern fn name[A](of: Type[A]) String
 ## Returns the \`##\` documentation comment of a type.
 pub extern fn docs[A](of: Type[A]) String
 
-## Returns the fields of a struct, in declaration order. For a type with several variants, use \`shapes\`.
+## Returns the fields of a struct, in declaration order. For a type with several variants, use \`variants\`.
 pub extern fn fields[A](of: Type[A]) List[Field]
 
 ## Returns the variants of a type, in declaration order.
-pub extern fn shapes[A](of: Type[A]) List[Shape]
+pub extern fn variants[A](of: Type[A]) List[Variant]
 
 ## Returns the arguments of an annotation on a field, a variant or a type: \`reflection.note(field, Column)\`.
 ## With one parameter it is that value, and with several a tuple of them, so this one returns an

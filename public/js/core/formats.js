@@ -282,7 +282,7 @@ export function* fit(rt, d, t, path, loc, as = 'json') {
   } else {
     if (!d.has('type')) return fail(`\`type\` is missing, which says the variant of ${shortName(t.name)}`);
     called = d.get('type');
-    if (typeof called !== 'string') { path += '.type'; return fail(`expected the name of a shape, got ${seen(called)}`); }
+    if (typeof called !== 'string') { path += '.type'; return fail(`expected the name of a variant, got ${seen(called)}`); }
     data = d;
   }
   const shape = shapes.find((s) => shapeKey(s, as) === called);

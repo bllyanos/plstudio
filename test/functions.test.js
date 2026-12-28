@@ -110,7 +110,7 @@ test('versions have to cover every case, and each has to be reachable', () => {
   bad('fn f(n: Int) -> Int\nfn f(0) { "a" }\nfn f(_) { 1 }', /`f` expects Int, got String/);
   bad('fn f(n: Int) -> Int\nfn f(n) when n { 1 }\nfn f(_) { 1 }', /condition must be Bool, got Int/);
   bad('fn f(p: (Bool, Bool)) -> Int\nfn f((true, _)) { 1 }\nfn f((_, true)) { 1 }', /`f\(\(false, false\)\)` not covered/);
-  bad('fn f(0) { 0 }\nfn f(n) { n }', /`f` needs its types in a line above its versions/);
+  bad('fn f(0) { 0 }\nfn f(n) { n }', /`f` needs its types in a line above its clauses/);
   bad('fn f(n) { n }', /`n` in `f` needs a type/);
   prints(aether({ inference: 'full' }), 'fn f(0) { 0 }\nfn f(n) { n }\nprint(f(3))', '3');
   // The same rules hold for match.
@@ -119,7 +119,7 @@ test('versions have to cover every case, and each has to be reachable', () => {
   prints(aether(), 'let a = match Ok(Some(1)) {\n  Ok(Some(n)) => n\n  Ok(None) => 0\n  Err(_) => 2\n}\nprint(a)', '1');
   // Without types the same mistakes show while running.
   fails(preset('relay'), 'def f(0), do: 0\nprint(f("a", 1))', 'runtime', /f takes 1 argument, got 2/);
-  fails(preset('relay'), 'def f(0), do: 0\nprint(f([1]))', 'runtime', /no version of `f` takes \(\[1\]\)/);
+  fails(preset('relay'), 'def f(0), do: 0\nprint(f([1]))', 'runtime', /no clause of `f` takes \(\[1\]\)/);
 });
 
 test('variants without fields are values, and names in a pattern are unique', () => {
@@ -136,17 +136,17 @@ test('variants without fields are values, and names in a pattern are unique', ()
 test('the types of versions are written once', () => {
   const bad = (code, message, over) => fails(aether(over), code, 'syntax', message);
   bad('fn f(0: Int) -> Int { 0 }', /types go in a line of their own above/);
-  bad('fn f(n: Int) -> Int { 0 }\nfn f(n: Int) -> Int { n }', /`f` has several versions, so its types go in a line of their own above/);
+  bad('fn f(n: Int) -> Int { 0 }\nfn f(n: Int) -> Int { n }', /`f` has several clauses, so its types go in a line of their own above/);
   bad('fn f(n: Int) -> Int\nfn f(0) { 0 }\nfn f(n: Int) { n }', /`f` has its types in the line above/);
-  bad('fn f(0) { 0 }\nfn f(n: Int) -> Int\nfn f(n) { n }', /goes above its first version/);
+  bad('fn f(0) { 0 }\nfn f(n: Int) -> Int\nfn f(n) { n }', /goes above its first clause/);
   bad('fn f(n: Int) -> Int\nprint(1)', /`f` only has a line with its types/);
-  bad('fn f(0) { 0 }\nfn g() { 1 }\nfn f(n) { n }', /the versions of `f` have to stand together/);
-  bad('pub fn f(0) { 0 }\nfn f(n) { n }', /every version of `f` has to start the same way/);
+  bad('fn f(0) { 0 }\nfn g() { 1 }\nfn f(n) { n }', /the clauses of `f` have to stand together/);
+  bad('pub fn f(0) { 0 }\nfn f(n) { n }', /every clause of `f` has to start the same way/);
   bad('fn f(n) if n > 0 { 0 }\nfn f(n) { n }', /conditions on a pattern start with `when`/);
   bad('fn f([a, ..b]) { 0 }\nfn f(_) { 1 }', /a list with a rest looks like `\[first \| rest\]`/);
   bad('fn f(0) { 0 }\nfn f(_) { 1 }', /parameters in Aether have names/, { fnClauses: 'one' });
   bad('fn f(n) when n > 0 { 0 }', /functions in Aether have one body/, { fnClauses: 'one' });
-  bad('let a = match 1 {\n  n when n > 0 => 1\n  _ => 0\n}', /patterns in Aether have no conditions/, { armGuard: 'none' });
+  bad('let a = match 1 {\n  n when n > 0 => 1\n  _ => 0\n}', /patterns in Aether have no guards/, { armGuard: 'none' });
 });
 
 test('a function fits on one line in the way of its language', () => {
@@ -183,7 +183,7 @@ test('versions with types in front, and with parentheses', () => {
   prints(lisp, '(defn sign [n] when (> n 0) "+")\n(defn sign [_] "-")\n(print (sign 1) (sign -1))', '+ -');
   prints(lisp, '(defn swap [(values a b)] (values b a))\n(print (swap (values 1 2)) [1 | [2]])', '(2, 1) [1, 2]');
   prints(preset('sema', { listPattern: 'spread', armGuard: 'if' }), '(print (match [1 2] [[a ..more] if (> a 0) more] [_ []]))', '[2]');
-  fails(lisp, '(defn f [0] 0)\n(print (f 1))', 'runtime', /no version of `f` takes \(1\)/);
+  fails(lisp, '(defn f [0] 0)\n(print (f 1))', 'runtime', /no clause of `f` takes \(1\)/);
 });
 
 test('modules share functions with versions', () => {

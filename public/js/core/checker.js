@@ -435,7 +435,7 @@ class Checker {
     // Which function a shared name means depends on how many arguments it will get.
     if (node.type === 'Ident' && want?.name === 'Function' && want.args.length && this.counted.get(node.name)?.length > 1 && !scope.find(node.name)) {
       const fn = this.functionFor(node.name, want.args.length - 1);
-      return fn ? this.functionType(fn) : this.report(`no version of \`${node.name}\` takes ${want.args.length - 1} argument${want.args.length === 2 ? '' : 's'}`, node.loc);
+      return fn ? this.functionType(fn) : this.report(`no clause of \`${node.name}\` takes ${want.args.length - 1} argument${want.args.length === 2 ? '' : 's'}`, node.loc);
     }
     return this.infer(node, scope);
   }
@@ -536,7 +536,7 @@ class Checker {
     const why = this.isOpen(type) ? null : this.generics.size && [...variables(type)].find((n) => this.generics.has(n)) || unreadable(type, this.types, this.numbers);
     if (why) return this.report(`${why === this.say(type) ? why : `${why} which is in ${this.say(type)},`.replace(',,', ',')} cannot be read from data`, loc);
     for (const decl of this.typesIn(type)) for (const f of shapesIn(decl, this.types).flatMap((s) => s.fields)) {
-      if (this.cfg.missingField === 'option' && f.default && !isWrittenOut(f.default)) this.report(`\`${f.name}\` in \`${decl.name}\` has a default value that is worked out each time, and \`read\` can only use one that is written out. An Option is None where it is missing`, loc);
+      if (this.cfg.missingField === 'option' && f.default && !isWrittenOut(f.default)) this.report(`\`${f.name}\` in \`${decl.name}\` has a default value that is worked out each time, and reading can only use one that is written out. An Option is None where it is missing`, loc);
     }
     callee.reads = type;
     return T('Result', type, STRING);
@@ -571,7 +571,7 @@ class Checker {
     for (const s of shapes) {
       apart(s.fields, (f) => fieldKey(f, this.cfg));
       const tag = this.cfg.shapeTag === 'type' && !isSingle(node) && s.fields.find((f) => f.notes && fieldKey(f, this.cfg) === 'type');
-      if (tag) this.report(`\`${tag.name}\` cannot be called \`type\` in JSON: that is where the name of the shape goes`, node.loc);
+      if (tag) this.report(`\`${tag.name}\` cannot be called \`type\` in JSON: that is where the name of the variant goes`, node.loc);
     }
   }
 
@@ -594,7 +594,7 @@ class Checker {
     const types = [...(falls ? [last] : []), ...own.returned];
     const type = types.length ? this.unify(types) : isBlock && !this.endsEarly(node.body.body) ? UNIT : null;
     const names = [...new Set(types.map((t) => t && this.say(bare(t))))];
-    if (!type && names.length > 1 && types.every((t) => t && t.name !== 'Any' && !this.generics.has(t.name))) return this.report(`a function gives back one type, and this one gives back ${names.join(' and ')}`, node.loc);
+    if (!type && names.length > 1 && types.every((t) => t && t.name !== 'Any' && !this.generics.has(t.name))) return this.report(`a function has one return type, and this one returns ${names.join(' and ')}`, node.loc);
     for (const { t, loc } of own.failed) this.leaves(t, type, 'this function', loc);
     return type;
   }
@@ -747,7 +747,7 @@ class Checker {
     if (!this.writesTypes) return;
     const bare = inputs(node).filter((p) => !p.ann);
     if (!bare.length) return;
-    if (versionsOf(node)) this.report(`\`${node.name}\` needs its types in a line above its versions`, node.loc);
+    if (versionsOf(node)) this.report(`\`${node.name}\` needs its types in a line above its clauses`, node.loc);
     else bare.forEach((p) => this.report(`\`${p.name}\` in \`${node.name}\` needs a type`, node.loc));
   }
 
@@ -1136,7 +1136,7 @@ class Checker {
 
   duration(node, scope) {
     const t = this.infer(node, scope);
-    if (t && !['Int', 'Float', 'Infinity'].includes(t.name)) this.report(`a time is a number of milliseconds, not ${this.say(t)}`, node.loc);
+    if (t && !['Int', 'Float', 'Infinity'].includes(t.name)) this.report(`a time is an integer, in milliseconds, not ${this.say(t)}`, node.loc);
   }
 
   /** What a call to a server gives, which may be an error if nobody answers. */
@@ -1273,7 +1273,7 @@ class Checker {
   repeated(run, scope) {
     const before = new Set(this.moved);
     run();
-    for (const v of this.moved) if (!before.has(v)) { for (let s = scope; s; s = s.parent) for (const [name, own] of s.vars) if (own === v) this.report(`\`${name}\` is handed over in a loop, so it is gone the second time`, v.moved); }
+    for (const v of this.moved) if (!before.has(v)) { for (let s = scope; s; s = s.parent) for (const [name, own] of s.vars) if (own === v) this.report(`\`${name}\` is moved in a loop, so it is gone in the second iteration`, v.moved); }
   }
 
   // ---- unused results
@@ -1469,7 +1469,7 @@ class Checker {
       this.fn = { node: m, returns: false };
       const news = m.name === 'Down' ? DOWN.map((what) => (what === 'who' ? this.anyAddress() : STRING)) : [];
       if (m.name === 'Down' && m.params.length !== DOWN.length) this.report(`Down carries ${DOWN.join(' and ')}, not ${m.params.length} value${m.params.length === 1 ? '' : 's'}`, m.loc);
-      if (m.name === 'Shutdown' && m.params.length) this.report('`Shutdown` takes nothing, as it is sent when the program is asked to end', m.loc);
+      if (m.name === 'Shutdown' && m.params.length) this.report(`\`Shutdown\` takes nothing, as ${this.cfg.name} sends it when the program is asked to end`, m.loc);
       if (this.isStart(m, node)) {
         if (m.params.length || m.ret) this.report('`on Start` takes nothing and replies nothing, as nobody sends it: it runs once when the server starts. Give it another name if it is a message', m.loc);
         else if (m.from) this.report('nobody waits for a reply to Start', m.loc);

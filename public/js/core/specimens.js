@@ -146,7 +146,7 @@ const SPECIMENS = {
   fieldRest: () => [takeApart(['x'], pFields('Point', { x: pBind('x'), y: pWild() }), id('start'))],
   fieldDefaults: (c, h) => [h.record('Point', pointFields({ default: num(0) }), { vis: 'plain' }), letb('start', point(c, num(1), c.fieldDefaults === 'on' ? null : num(0)))],
   fieldChange: (c, h) => [marksFields(c) && h.record('Point', pointFields({ mutable: true }), { vis: 'plain' }), letb('start', point(c), null, !marksFields(c)), N('Assign', { target: N('Field', { object: id('start'), name: 'y' }), value: num(5) })],
-  copying: (c) => [letb('b', id('a'), null, !marksFields(c)), N('Assign', { target: N('Field', { object: id('b'), name: 'x' }), value: num(5) }), comment(c.copying === 'copy' ? 'a.x is what it was' : 'a.x is 5 as well')],
+  copying: (c) => [letb('b', id('a'), null, !marksFields(c)), N('Assign', { target: N('Field', { object: id('b'), name: 'x' }), value: num(5) }), comment(c.copying === 'copy' ? 'a.x is unchanged' : 'a.x is 5 as well')],
   equality: (c) => gives(c, bin('==', point(c), point(c)), String(c.equality === 'content')),
   loopParts: (c, h) => [c.loopParts === 'tuple'
     ? N('ForIn', { name: LOOP_ITEM, iter: id('scores'), body: [N('Let', { names: ['name', 'score'], value: id(LOOP_ITEM) }), print(id('name'), id('score'))] })
@@ -214,14 +214,14 @@ const SPECIMENS = {
     c.actorAddress === 'registry' && N('RegistryDecl', { name: 'users', ann: T('User') }),
     c.actorForm === 'process' && c.protocol === 'checked' && N('ActorDecl', { name: 'User', vis: 'plain', messages: [{ name: 'Rename', params: [param('to', Str)] }], body: [N('Receive', { arms: [{ pattern: { type: 'PCtor', name: 'Rename', args: [{ type: 'PBind', name: 'to' }] }, body: [print(id('to'))] }] })] }),
     tell(c.actorAddress === 'registry' ? addressIn(c, 'users', 'user:1') : id('user'), call('Renam', str('Ada'))),
-    comment(c.protocol === 'checked' ? 'Does not compile: User accepts Rename' : 'Compiles, and goes wrong when it arrives'),
+    comment(c.protocol === 'checked' ? 'Does not compile: User accepts Rename' : 'Compiles, and fails at runtime'),
   ],
   messageTypes: (c) => [N('ProtocolDecl', { name: 'Store', vis: 'plain', messages: [
     { kind: c.handlers === 'split' ? 'call' : 'on', name: 'First', params: [param('of', T('List', c.messageTypes === 'generic' ? T('A') : Int))], ret: c.messageTypes === 'generic' ? T('A') : Int, ...(c.messageTypes === 'generic' ? { typeParams: [{ name: 'A', bounds: [] }] } : {}) },
   ] })],
   protocols: (c) => {
     const kind = c.handlers === 'split' ? 'cast' : 'on';
-    return c.protocols === 'none' ? [comment('An address leads to one kind of server')] : [
+    return c.protocols === 'none' ? [comment('An address has the type of one server')] : [
       N('ProtocolDecl', { name: 'Receiver', vis: 'plain', messages: [{ kind, name: 'Received', params: [param('data', Str)], ret: null }] }),
       fn('greet', [param('to', leadsTo(c, 'Receiver'))], null, [tell(id('to'), call('Received', str('hello')))]),
     ];
@@ -259,7 +259,7 @@ const SPECIMENS = {
   importStyle: (c) => { const users = importing(c, localRef(c, 'users'), 'users', 'find'); return [users.node, users.use('find', num(7))]; },
   resolution: (c) => [importing(c, localRef(c, 'users'), 'users', 'find').node],
 
-  programEnd: (c) => (c.programEnd === 'exit' && c.concurrency === 'actors' ? [comment('A service never ends'), call('sleep', id('infinity'))] : plain('')),
+  programEnd: (c) => (c.programEnd === 'exit' && c.concurrency === 'actors' ? [comment('A service runs forever'), call('sleep', id('infinity'))] : plain('')),
 
   entryPoint: (c) => (c.entryPoint === 'main' ? [fn('main', [], null, [print(str('Hi'))], { vis: 'plain' })] : [print(str('Hi'))]),
 
@@ -282,12 +282,12 @@ const SPECIMENS = {
   }[c.testing]),
   formatter: (c) => plain(formatFile(c)?.text ?? commands(c).format ?? ''),
   editor: (c) => plain(commands(c).editor ?? `${c.ext}.syntax.json`),
-  docComments: (c) => plain(described(c, 'How much fits inside')),
+  docComments: (c) => plain(described(c, 'The area of a shape')),
   docModule: (c) => plain(c.docModule === 'none' ? '' : printProgram(finishProgram([moduleDoc('Sizes of shapes'), areaOf()], c), c).split('\n').slice(0, 3).join('\n')),
   docFormat: (c) => plain(described(c, c.docFormat === 'markdown' ? 'The size, **never** below `0`' : 'The size, never below 0')),
   docParams: (c) => plain(described(c, 'The size', { params: [{ name: 'w', about: 'how wide it is' }], returns: 'the area' })),
   docExamples: (c) => plain(described(c, 'The size', { example: [call('area', num(3)), num(6)] })),
-  docMissing: (c) => plain({ allow: '', warn: 'warning: `area` has no description', error: 'error: `area` has no description' }[c.docMissing]),
+  docMissing: (c) => plain({ allow: '', warn: 'warning: `area` has no doc comment', error: 'error: `area` has no doc comment' }[c.docMissing]),
   docOutput: (c) => plain({ site: 'docs/index.html', markdown: 'docs/shapes.md', editor: '' }[c.docOutput]),
 
   decoding: (c) => plain({ types: '{"name": "Ada"}\nOk(User(name: "Ada"))', tree: '{"name": "Ada"}\nOk(Object({"name": Text("Ada")}))', none: '' }[c.decoding]),

@@ -5,6 +5,7 @@
   "private": true,
   "type": "module",
   "engines": { "node": ">=22.13" },
+  "license": "MIT OR Apache-2.0",
   "scripts": {
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",

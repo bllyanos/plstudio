@@ -77,17 +77,17 @@ function lexical(cfg) {
     ['number', 'digits , [ "." , digits ] , [ ( "e" | "E" ) , [ "+" | "-" ] , digits ]\n| "0x" , hex , { hex | "_" } | "0b" , bit , { bit | "_" }'],
     ['digits', 'digit , { digit | "_" }'],
     ['string', `'"' , ${mark ? '{ character | hole }' : '{ character }'} , '"'${hasChars(cfg) ? '' : ` | "'" , { character } , "'"`}\n| '"""' , ${mark ? '{ character | newline | hole }' : '{ character | newline }'} , '"""'   (* loses its indentation *)`],
-    ...(cfg.rawText === 'prefix' ? [['raw_string', `'r"' , { any , except '"' } , '"' | 'r"""' , { any | newline } , '"""'   (* a backslash stands for itself *)`]] : []),
+    ...(cfg.rawText === 'prefix' ? [['raw_string', `'r"' , { any , except '"' } , '"' | 'r"""' , { any | newline } , '"""'   (* no escape sequences *)`]] : []),
     ...(mark ? [['hole', `${q(mark)} , ${lisp ? 'form' : 'expression'} , "}"`]] : []),
     ...(hasChars(cfg) ? [['char', `"'" , character , "'"   (* one character *)`]] : []),
-    ...(writesHtml(cfg) ? [['html', '"html" , string   (* without a space between them. A value in it is only text *)']] : []),
+    ...(writesHtml(cfg) ? [['html', '"html" , string   (* without a space between them. Interpolated values are escaped *)']] : []),
     ...(cfg.bytesType === 'own' ? [['bytes', `'b"' , { character | "\\x" , hex , hex } , '"'`]] : []),
     ['character', `any , except quotes and "\\" | "\\" , ( "n" | "t" | "r" | "0" | "u{" , hex , { hex } , "}" | ${cfg.rawText === 'prefix' ? 'any , except letter and digit' : 'any'} )`],
     ['boolean', '"true" | "false"'],
     ['comment', `${q(commentPrefix(cfg))} , { any } , newline`],
-    ...(cfg.docComments === 'lines' ? [['doc_comment', `${q(docPrefix(cfg))} , { any } , newline   (* describes what follows *)`]] : []),
-    ...(cfg.docComments === 'block' ? [['doc_comment', `${q(docBlock(cfg).open)} , { any | newline } , ${q(docBlock(cfg).close)}   (* describes what follows *)`]] : []),
-    ...(cfg.docComments === 'attribute' ? [['doc_comment', `( "@doc"${cfg.docModule === 'top' ? ' | "@moduledoc"' : ''} ) , string   (* describes what follows; no values inside *)`]] : []),
+    ...(cfg.docComments === 'lines' ? [['doc_comment', `${q(docPrefix(cfg))} , { any } , newline   (* documents what follows *)`]] : []),
+    ...(cfg.docComments === 'block' ? [['doc_comment', `${q(docBlock(cfg).open)} , { any | newline } , ${q(docBlock(cfg).close)}   (* documents what follows *)`]] : []),
+    ...(cfg.docComments === 'attribute' ? [['doc_comment', `( "@doc"${cfg.docModule === 'top' ? ' | "@moduledoc"' : ''} ) , string   (* documents what follows; no interpolation *)`]] : []),
   ];
   if (cfg.visibility === 'capitalized') rules.push(['exported', 'uppercase , { letter | digit }   (* visible outside the module *)']);
   if (cfg.visibility === 'underscore') rules.push(['internal', '"_" , identifier   (* private by convention *)']);
@@ -150,11 +150,11 @@ function typeDecls(cfg, { pre, generic, enclose, sep }) {
   if (w.record) rules.push([w.record, `${noted}${pre}${w.opaque}${w.open}${q(w.record)} , type_name${generic}${w.parents} , ${enclose(`{ field_decl , ${sep}${methodsInside(cfg) ? ' | function' : ''} }`)}`]);
   if (w.variants === 'enum') rules.push(['variants', `${noted}${pre}${w.opaque}"enum" , type_name${generic} , ${enclose(`{ variant , ${sep} }`)}`]);
   if (w.variants === 'type') rules.push(['variants', `${noted}${pre}${w.opaque}"type" , type_name${generic} , ${cfg.dataModel === 'adt' && cfg.productForm === 'short' ? `( fields | ${variants} )` : variants} , terminator`]);
-  if (w.variants) rules.push(['variant', `${noted}type_name , [ fields ]${listsTypes(cfg) ? '   (* or a type with one shape that exists *)' : ''}`], ['fields', '"(" , [ field_decl , { "," , field_decl } ] , ")"']);
+  if (w.variants) rules.push(['variant', `${noted}type_name , [ fields ]${listsTypes(cfg) ? '   (* or an existing type with one variant *)' : ''}`], ['fields', '"(" , [ field_decl , { "," , field_decl } ] , ")"']);
   if (w.record || w.variants) rules.push(['field_decl', `${noted}${w.marks}typed_name${cfg.fieldDefaults === 'on' ? ` , [ ${q(cfg.assignOp)} , expression ]` : ''}`]);
-  if (noted) rules.push(['annotation', `${pre}"annotation" , type_name , [ "(" , params , ")" ] , terminator`], ['note', '"@" , [ identifier , "." ] , type_name , [ "(" , [ literal , { "," , literal } ] , ")" ] , [ NEWLINE ]   (* `literal` is any value that is written out *)']);
+  if (noted) rules.push(['annotation', `${pre}"annotation" , type_name , [ "(" , params , ")" ] , terminator`], ['note', '"@" , [ identifier , "." ] , type_name , [ "(" , [ literal , { "," , literal } ] , ")" ] , [ NEWLINE ]   (* `literal` is any value without a calculation *)']);
   if (w.alias) rules.push(['alias', `${pre}"alias" , type_name${generic} , "=" , type , terminator   (* the same type *)`]);
-  if (w.distinct) rules.push(['newtype', `${noted}${pre}${w.opaque}"newtype" , type_name${generic} , "=" , type , terminator   (* a type of its own *)`]);
+  if (w.distinct) rules.push(['newtype', `${noted}${pre}${w.opaque}"newtype" , type_name${generic} , "=" , type , terminator   (* a distinct type *)`]);
   if (w.trait) rules.push([w.trait, `${pre}${q(w.trait)} , type_name , ${enclose(`{ signature , ${sep} }`)}`]);
   if (w.apart) rules.push(['impl', `"impl" , ${w.whose} , type_name${generic} , ${enclose('{ function }')}`]);
   return rules;
@@ -213,7 +213,7 @@ function surfaceGrammar(cfg) {
     ['declaration', alt('function', cfg.ffi !== 'none' && 'extern', hasMacros(cfg) && 'macro', member, actors && (servers ? 'server' : 'actor'), hasProtocols(cfg) && 'protocol', hasSupervisors(cfg) && 'supervisor', hasRegistries(cfg) && 'registry')],
     ...(vis ? [['visibility', vis]] : []),
     ['signature', `${pre}${isAsync ? '[ "async" ] , ' : ''}${q(cfg.fnKeyword)} , identifier${generic} , "(" , [ params ] , ")"${ret}`],
-    ['function', versioned ? 'signature , body\n| [ signature , terminator ] , version , { version }   (* one name, one number of parameters *)' : 'signature , body'],
+    ['function', versioned ? 'signature , body\n| [ signature , terminator ] , version , { version }   (* one name, one arity *)' : 'signature , body'],
     ...(versioned ? [['version', `${pre}${isAsync ? '[ "async" ] , ' : ''}${q(cfg.fnKeyword)} , identifier , "(" , [ patterns ] , ")"${condition} , body`], ['patterns', 'pattern , { "," , pattern }']] : []),
     ['body', { none: 'block', equals: `block | ${q(cfg.assignOp)} , expression , terminator`, arrow: 'block | "=>" , expression , terminator', block: { braces: 'block', keywords: 'block | "," , "do" , ":" , statement', indent: 'block | ":" , statement' }[cfg.blocks] }[cfg.shortFn]],
     ...(hasExtern(cfg) ? [['extern', '"extern" , signature , terminator']] : []),
@@ -254,7 +254,7 @@ function surfaceGrammar(cfg) {
   }
   if (hasRegistries(cfg)) {
     decls.push(['registry', `"registry" , ${checksMessages(cfg) ? 'typed_name' : 'identifier'}${namesNodes(cfg) ? ' , [ "across" , "nodes" ]' : ''} , terminator`]);
-    decls.push(['address', callsRegistries(cfg) ? 'or   (* registry(name), or anything else that gives an address *)' : `or   (* a string like ${joinAddress('name', 'registry', cfg)} *)`]);
+    decls.push(['address', callsRegistries(cfg) ? 'or   (* registry(name), or any other expression with an address *)' : `or   (* a string like ${joinAddress('name', 'registry', cfg)} *)`]);
   }
 
   const op = q(cfg.assignOp);
@@ -316,7 +316,7 @@ function surfaceGrammar(cfg) {
     if (joinsInPatterns(cfg)) statements.push(['joined', `known , ${q(concatSign(cfg))} , part , [ ${q(concatSign(cfg))} , known ]\n| part , ${q(concatSign(cfg))} , known`], ['known', cfg.bytesType === 'own' ? 'string | bytes' : 'string'], ['part', '"_" | identifier']);
     if (packsBytes(cfg)) {
       const more = cfg.listPattern === 'bar' ? '[ "|" , sum ]' : '[ "," , ".." , sum ]';
-      statements.push(['packed', `"<<" , stored , { "," , stored } , ${more} , ">>"   (* parts are sums where bytes are made, and names, "_" or numbers in a pattern *)`], ['stored', 'bytes | sum , ":" , unit'], ['unit', 'number_type | "Little" , "(" , number_type , ")" | "Bits" , "(" , number , ")" | "Bytes" , [ "(" , sum , ")" ]'], ['number_type', '( "U" | "I" ) , ( "8" | "16" | "32" | "64" )']);
+      statements.push(['packed', `"<<" , stored , { "," , stored } , ${more} , ">>"   (* segments are sums in an expression, and names, "_" or numbers in a pattern *)`], ['stored', 'bytes | sum , ":" , unit'], ['unit', 'number_type | "Little" , "(" , number_type , ")" | "Bits" , "(" , number , ")" | "Bytes" , [ "(" , sum , ")" ]'], ['number_type', '( "U" | "I" ) , ( "8" | "16" | "32" | "64" )']);
     }
     if (condition) statements.push(['condition', `${q(cfg.armGuard)} , or`]);
   }
@@ -403,7 +403,7 @@ function sexprGrammar(cfg) {
     ['source', 'string | identifier , { "." , identifier }'],
     ...(cfg.testing === 'blocks' ? [['test', '"(" , "test" , string , { form } , ")"']] : []),
     ...(vis ? [['visibility', vis]] : []),
-    ['function', `"(" , ${pre}${isAsync ? '[ "async" ] , ' : ''}${q(cfg.fnKeyword)} , ${generic('identifier')} , params${ret} , { form } , ")"${cfg.fnClauses === 'clauses' ? '   (* without a form: the types of the versions below *)' : ''}`],
+    ['function', `"(" , ${pre}${isAsync ? '[ "async" ] , ' : ''}${q(cfg.fnKeyword)} , ${generic('identifier')} , params${ret} , { form } , ")"${cfg.fnClauses === 'clauses' ? '   (* without a form: the types of the clauses below *)' : ''}`],
     ...(cfg.fnClauses === 'clauses' ? [['version', `"(" , ${pre}${isAsync ? '[ "async" ] , ' : ''}${q(cfg.fnKeyword)} , identifier , patterns${condition} , form , { form } , ")"`], ['patterns', '"[" , { pattern } , "]"']] : []),
     ...(hasExtern(cfg) ? [['extern', `"(" , "extern" , identifier , params${ret} , ")"`]] : []),
     ...(hasMacros(cfg) ? [['macro', '"(" , "defmacro" , identifier , "[" , { identifier } , "]" , { form } , ")"']] : []),
@@ -421,7 +421,7 @@ function sexprGrammar(cfg) {
   const more = `${words.marks}${inField}${cfg.fieldDefaults === 'on' ? ' , [ "=" , form ]' : ''}`;
   special.push(['field_decl', more === inField ? 'typed_name' : `typed_name | "(" , ${more} , ")"`]);
   if (words.alias) special.push(['alias', `"(" , ${pre}"alias" , ${named} , type , ")"   (* the same type *)`]);
-  if (words.distinct) special.push(['newtype', `"(" , ${pre}${words.opaque}"newtype" , ${named} , type , ")"   (* a type of its own *)`]);
+  if (words.distinct) special.push(['newtype', `"(" , ${pre}${words.opaque}"newtype" , ${named} , type , ")"   (* a distinct type *)`]);
   if (words.trait) special.push([words.trait, `"(" , ${pre}"def${words.trait}" , type_name , { function } , ")"`]);
   if (words.apart) special.push(['impl', `"(" , "impl" , ${words.whose} , ${hasTraits(cfg) ? named : 'type_name'} , { function } , ")"`]);
   if (style !== 'order') special.push(['construct', `"(" , type_name , { ":" , identifier , ${cfg.fieldShorthand === 'on' ? '[ form ]' : 'form'} } , ")"`]);
@@ -447,7 +447,7 @@ function sexprGrammar(cfg) {
   }
   if (hasRegistries(cfg)) {
     special.push(['registry', `"(" , "registry" , ${checksMessages(cfg) ? 'typed_name' : 'identifier'} , ")"`]);
-    special.push(['address', callsRegistries(cfg) ? 'form   (* (registry name), or anything else that gives an address *)' : `form   (* a string like ${joinAddress('name', 'registry', cfg)} *)`]);
+    special.push(['address', callsRegistries(cfg) ? 'form   (* (registry name), or any other expression with an address *)' : `form   (* a string like ${joinAddress('name', 'registry', cfg)} *)`]);
   }
   if (typed) {
     const amp = cfg.memory === 'ownership' ? '[ "&" ] , ' : '';

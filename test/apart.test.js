@@ -37,7 +37,7 @@ test('names that do not fit are explained', () => {
   bad('io.print(lists.map([(1, "a")], (n, text) -> n + text))', /Int and String/);
   bad('for (a, b) in [1] do\n io.print(a, b)\n end', /^there are 2 names for one value of the type Int/);
   bad('io.print(lists.reduce([1], 0, (sum, (a)) -> sum + a))', /^a tuple has at least two parts, as in `\(a, b\)`/, 'syntax');
-  bad('for (a, b), c in [1] do\n io.print(a, b, c)\n end', /^only the last loop variable is taken apart/, 'syntax');
+  bad('for (a, b), c in [1] do\n io.print(a, b, c)\n end', /^only the last loop variable is destructured/, 'syntax');
 });
 
 test('a part that nobody uses is a mistake, and a parameter is not', () => {

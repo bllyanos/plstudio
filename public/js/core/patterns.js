@@ -28,8 +28,8 @@ export function joinVersions(nodes, fail, { counts = true, empty = false } = {})
   }
   out.filter(isFunction).forEach((node, i, all) => {
     const before = all.slice(0, i).find((other) => other.name === node.name);
-    if (before && same(before, node)) fail(`the versions of \`${node.name}\` have to stand together`, node.loc);
-    if (before && !counts) fail(`every version of \`${node.name}\` takes the same number of values`, node.loc);
+    if (before && same(before, node)) fail(`the clauses of \`${node.name}\` have to stand together`, node.loc);
+    if (before && !counts) fail(`every clause of \`${node.name}\` takes the same number of values`, node.loc);
   });
   return out;
 }
@@ -40,14 +40,14 @@ function join(group, fail, empty) {
   const head = first.body ? null : first;
   const versions = head ? group.slice(1) : group;
   if (!versions.length && empty) return { ...head, body: [] };
-  if (!versions.length) fail(`\`${name}\` only has a line with its types. Give it a body, or put its versions below`, head.loc);
+  if (!versions.length) fail(`\`${name}\` only has a line with its types. Give it a body, or put its clauses below`, head.loc);
   const { when, ...only } = first;
   if (!head && versions.length === 1 && !when && first.params.every((p) => !p.pattern)) return only;
   for (const v of versions) {
-    if (!v.body) fail(`the line with the types of \`${name}\` goes above its first version`, v.loc);
-    if (v.ret || v.typeParams || v.params.some((p) => p.ann || p.default)) fail(`${head ? `\`${name}\` has its types in the line above, so its versions only have patterns` : `\`${name}\` ${versions.length > 1 ? 'has several versions' : 'has a pattern'}, so its types go in a line of their own above`}`, v.loc);
-    if (v.from && (head || v !== first)) fail(`\`from\` stands once, in the line with the types of \`${name}\` above its versions`, v.loc);
-    if (head ? (v.vis && v.vis !== head.vis) || (v.async && !head.async) : v.vis !== first.vis || v.async !== first.async) fail(`every version of \`${name}\` has to start the same way`, v.loc);
+    if (!v.body) fail(`the line with the types of \`${name}\` goes above its first clause`, v.loc);
+    if (v.ret || v.typeParams || v.params.some((p) => p.ann || p.default)) fail(`${head ? `\`${name}\` has its types in the line above, so its clauses only have patterns` : `\`${name}\` ${versions.length > 1 ? 'has several clauses' : 'has a pattern'}, so its types go in a line of their own above`}`, v.loc);
+    if (v.from && (head || v !== first)) fail(`\`from\` stands once, in the line with the types of \`${name}\` above its clauses`, v.loc);
+    if (head ? (v.vis && v.vis !== head.vis) || (v.async && !head.async) : v.vis !== first.vis || v.async !== first.async) fail(`every clause of \`${name}\` has to start the same way`, v.loc);
   }
   const params = first.params.map((p, i) => {
     if (p.name === 'self' || head) return p;

@@ -100,17 +100,17 @@ export function shapesOf(nodes, cfg) {
     const others = node.distinct ? [] : node.variants.filter((v) => isType(node, v));
     for (const { name } of others) {
       const type = types.get(name);
-      if (!oneShape(type)) fail(`\`${name}\` has several shapes itself. List those in \`${node.name}\``, node.loc);
-      if (type.typeParams?.length) fail(`\`${name}\` holds a type that is not known here, so it cannot be a shape of \`${node.name}\``, node.loc);
+      if (!oneShape(type)) fail(`\`${name}\` has several variants itself. List those in \`${node.name}\``, node.loc);
+      if (type.typeParams?.length) fail(`\`${name}\` is generic, so it cannot be a variant of \`${node.name}\``, node.loc);
     }
     const number = !node.distinct && listsTypes(cfg) && node.variants.length > 1 && node.variants.find((v) => !v.fields.length && known.has(v.name) && !types.has(v.name));
-    if (number) fail(`only types you declare can be shapes, because a pattern has to tell them apart. Give \`${number.name}\` a name of its own, like \`Value(${cfg.typeSyntax === 'prefix' ? `${number.name} value` : `value: ${number.name}`})\``, node.loc);
+    if (number) fail(`only types you declare can be variants, because a pattern has to tell them apart. Wrap \`${number.name}\` in a variant of its own, like \`Value(${cfg.typeSyntax === 'prefix' ? `${number.name} value` : `value: ${number.name}`})\``, node.loc);
     if (!node.distinct && !node.fromC && !others.length && node.variants.every((v) => !v.fields.length && v.name !== node.name && (known.has(v.name) || types.has(v.name)))) notShapes(node);
     for (const [order, v] of node.variants.entries()) {
       if (others.includes(v)) continue;
       once(v.fields, v.name, node.loc);
       const other = ctors.get(v.name) ?? (types.get(v.name)?.kind !== 'adt' && types.has(v.name) ? { type: types.get(v.name) } : null);
-      if (other) fail(other.type === node ? `\`${node.name}\` has two shapes called \`${v.name}\`` : `\`${v.name}\` is the name of ${other.type.name === v.name ? 'a type' : `a shape of \`${other.type.name}\``} already`, node.loc);
+      if (other) fail(other.type === node ? `\`${node.name}\` has two variants called \`${v.name}\`` : `\`${v.name}\` is the name of ${other.type.name === v.name ? 'a type' : `a variant of \`${other.type.name}\``} already`, node.loc);
       ctors.set(v.name, { name: v.name, kind: 'adt', type: node, fields: v.fields, distinct: node.distinct, order });
     }
   }
@@ -118,10 +118,10 @@ export function shapesOf(nodes, cfg) {
   /** `type UserId = Int` looks like a second name for a type, and would be something else. */
   function notShapes(node) {
     const names = node.variants.map((v) => v.name);
-    if (names.length > 1) fail(`${listed(names)} are types, and not shapes of \`${node.name}\`. Give each shape a name of its own, with the type inside`, node.loc);
+    if (names.length > 1) fail(`${listed(names)} are types, and not variants of \`${node.name}\`. Give each variant a name of its own, with the type inside`, node.loc);
     const words = applies('typeAlias', cfg) ? { alias: ['alias'], distinct: ['newtype'], both: ['alias', 'newtype'], none: [] }[cfg.typeAlias] : [];
     const how = words.map((w) => (cfg.blocks === 'sexpr' ? `\`(${w} ${node.name} ${names[0]})\`` : `\`${w} ${node.name} = ${names[0]}\``)).join(' or ');
-    fail(`\`${names[0]}\` is a type, and not a shape of \`${node.name}\`. ${how ? `To give it another name, write ${how}` : `Every type in ${cfg.name} has one name`}`, node.loc);
+    fail(`\`${names[0]}\` is a type, and not a variant of \`${node.name}\`. ${how ? `To give it another name, write ${how}` : `Every type in ${cfg.name} has one name`}`, node.loc);
   }
 
   // ---- functions that types have in common
@@ -138,8 +138,8 @@ export function shapesOf(nodes, cfg) {
     methods.forEach((m, i) => {
       const what = `\`${name}.${m.name}\``;
       if (methods.findIndex((x) => x.name === m.name) < i) fail(`\`${name}\` lists \`${m.name}\` twice`, m.loc);
-      if (m.vis) fail(`everyone who sees \`${name}\` sees its functions, so \`${m.name}\` does not say who can`, m.loc);
-      if (m.typeParams?.length) fail(`${what} has no type parameters: \`Self\` is the only open type in a trait`, m.loc);
+      if (m.vis) fail(`the functions of a trait are as visible as \`${name}\`, so \`${m.name}\` has no visibility of its own`, m.loc);
+      if (m.typeParams?.length) fail(`${what} has no type parameters: a trait is only generic over \`Self\``, m.loc);
       for (const p of m.params) {
         if (p.name === 'self') fail(`values have no methods in ${cfg.name}. Give this parameter a name, and the type \`Self\``, m.loc);
         if (p.default) fail(`parameters of a trait have no default values`, m.loc);
@@ -168,8 +168,8 @@ export function shapesOf(nodes, cfg) {
     for (const m of methods) {
       const own = asked.methods.find((x) => x.name === m.name);
       if (!own) fail(`\`${trait}\` has no \`${m.name}\`. It lists ${listed(asked.methods.map((x) => x.name))}`, m.loc);
-      if (methods.find((x) => x.name === m.name) !== m) fail(`\`${m.name}\` is written twice`, m.loc);
-      if (m.vis) fail(`everyone who sees \`${trait}\` sees its functions, so \`${m.name}\` does not say who can`, m.loc);
+      if (methods.find((x) => x.name === m.name) !== m) fail(`\`${m.name}\` is defined twice`, m.loc);
+      if (m.vis) fail(`the functions of a trait are as visible as \`${trait}\`, so \`${m.name}\` has no visibility of its own`, m.loc);
       if (m.typeParams?.length) fail(`\`${m.name}\` has no type parameters in \`${trait}\``, m.loc);
       if (m.params.some((p) => p.default)) fail('parameters of a trait have no default values', m.loc);
       const [want, got] = [own.params.length, m.params.length];
@@ -188,7 +188,7 @@ export function shapesOf(nodes, cfg) {
       for (const v of node.variants) {
         if (!isType(node, v)) continue;
         const other = have.has(v.name) ? v.name : by.get(v.name);
-        if (other) fail(`\`${v.name}\` is a shape of \`${node.name}\`, and both \`${node.name}\` and \`${other}\` have an impl of \`${trait}\`. One of them is enough`, have.get(node.name).loc);
+        if (other) fail(`\`${v.name}\` is a variant of \`${node.name}\`, and both \`${node.name}\` and \`${other}\` have an impl of \`${trait}\`. One of them is enough`, have.get(node.name).loc);
         by.set(v.name, node.name);
       }
     }
@@ -250,7 +250,7 @@ export function shapesOf(nodes, cfg) {
     const places = named.length ? null : args.length;
     const missing = c.fields.filter((f, i) => (places === null ? !args.some((a) => a.name === f.name) : i >= places));
     const shut = missing.find((f) => !f.default && hiddenField(c.type, f, from, cfg)) ?? (places ? c.fields.slice(0, places).find((f) => hiddenField(c.type, f, from, cfg)) : null);
-    if (shut) fail(`only module \`${c.type.home}\` can make \`${c.name}\`, because \`${shut.name}\` is private there`, loc);
+    if (shut) fail(`only module \`${c.type.home}\` can construct \`${c.name}\`, because \`${shut.name}\` is private there`, loc);
     if (!missing.length || missing.some((f) => !f.default) || (!args.length && !c.fields.length)) return null;
     const all = places === null ? args : args.map((a, i) => ({ ...a, name: c.fields[i].name }));
     return { type: 'Construct', name: c.name, args: [...all, ...missing.map((f) => ({ name: f.name, value: { type: 'Default', value: f.default, loc } }))], loc };
@@ -270,14 +270,14 @@ export function shapesOf(nodes, cfg) {
     const c = ctors.get(x.name);
     const { fields, open, ...rest } = x;
     if (!c) {
-      if (fields) fail(`\`${x.name}\` is no type with fields that have names${/^(Some|Ok|Err)$/.test(x.name) ? '' : '. What a message carries is taken apart in order'}`, x.loc);
+      if (fields) fail(`\`${x.name}\` is no type with named fields${/^(Some|Ok|Err)$/.test(x.name) ? '' : '. The arguments of a message are destructured in order'}`, x.loc);
       return x;
     }
     reached(c, x.from, x.loc);
     const like = () => madeLike(c, cfg, true);
-    if (c.distinct ? fields : !byName && fields) fail(`\`${c.name}\` is taken apart in order, like \`${like()}\``, x.loc);
+    if (c.distinct ? fields : !byName && fields) fail(`\`${c.name}\` is destructured in order, like \`${like()}\``, x.loc);
     if (x.args?.length && inOrder(c, cfg) && x.args.length !== c.fields.length) fail(`\`${c.name}\` has ${c.fields.length} field${c.fields.length === 1 ? '' : 's'}, got ${x.args.length}`, x.loc);
-    if (!inOrder(c, cfg) && x.args?.length) fail(`\`${c.name}\` is taken apart by name, like \`${like()}\``, x.loc);
+    if (!inOrder(c, cfg) && x.args?.length) fail(`\`${c.name}\` is destructured by name, like \`${like()}\``, x.loc);
     const marked = byName && !c.distinct && cfg.fieldRest === 'marked';
     const rested = cfg.blocks === 'sexpr' ? `(${c.name} ..)` : style === 'braces' ? `${c.name} { .. }` : `${c.name}(..)`;
     if (marked && !fields && !x.args?.length && c.fields.length) fail(`\`${c.name}\` has fields: write \`${rested}\` if they do not matter`, x.loc);
@@ -298,8 +298,8 @@ export function shapesOf(nodes, cfg) {
     if (p.type === 'PWhole') { fitsAlways(p.pattern); return; }
     if (p.type === 'PTuple') { p.items.forEach(fitsAlways); return; }
     const c = p.type === 'PCtor' ? ctors.get(p.name) : null;
-    if (!c) fail(`this may not fit, and a binding has no other branch: use \`${cfg.matching === 'if_only' ? 'a function with versions' : cfg.matching === 'switch' && cfg.blocks !== 'sexpr' ? 'switch' : cfg.matching === 'switch' ? 'case' : 'match'}\``, p.loc);
-    if (c.kind === 'adt' && c.type.variants.length > 1) fail(`\`${p.name}\` is one of ${c.type.variants.length} shapes of \`${c.type.name}\`, so this may not fit. A binding has no other branch`, p.loc);
+    if (!c) fail(`this may not fit, and a binding has no other branch: use \`${cfg.matching === 'if_only' ? 'a function with multiple clauses' : cfg.matching === 'switch' && cfg.blocks !== 'sexpr' ? 'switch' : cfg.matching === 'switch' ? 'case' : 'match'}\``, p.loc);
+    if (c.kind === 'adt' && c.type.variants.length > 1) fail(`\`${p.name}\` is one of ${c.type.variants.length} variants of \`${c.type.name}\`, so this may not fit. A binding has no other branch`, p.loc);
     p.args.forEach(fitsAlways);
   }
 
