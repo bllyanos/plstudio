@@ -135,7 +135,7 @@ function blueprint(openExport) {
       h('header', null, h('h3', null, s.short), h('button.link', { type: 'button', onclick: () => goTo(i), 'aria-label': `Edit ${s.short}` }, 'Edit')),
       h('dl', null, s.fields.filter((f) => !f.options || applies(f.key, config)).map((f) => h('div', null, h('dt', null, f.label), h('dd', null, valueOf(f, config))))))),
     h('section.roadmap', null,
-      h('h3', null, 'Build it in this order'),
+      h('h3', null, 'Roadmap'),
       h('ol', null, roadmap(config).map((r) => h('li', null, h('div', null, h('h4', null, r.title, h('span', null, r.time)), h('p', null, r.text)))))),
     h('p.export-note', null, 'The export has all of this, plus the grammar, the sample programs and the scores. ', h('button.link', { type: 'button', onclick: openExport }, 'Export it')),
   ];

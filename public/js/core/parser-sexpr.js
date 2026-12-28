@@ -77,7 +77,7 @@ class SexprParser {
     const word = rest[0]?.atom;
     if (word !== 'when' && word !== 'if') return null;
     const { armGuard, name } = this.cfg;
-    if (armGuard === 'none') this.fail(`patterns in ${name} have no conditions: test the rest inside`, rest[0]);
+    if (armGuard === 'none') this.fail(`patterns in ${name} have no guards: test the rest inside`, rest[0]);
     if (word !== armGuard) this.fail(`conditions on a pattern start with \`${armGuard}\` in ${name}`, rest[0]);
     if (!rest[1]) this.fail(`\`${word}\` needs a condition`, rest[0]);
     return this.form(rest.splice(0, 2)[1]);
@@ -247,7 +247,7 @@ class SexprParser {
     for (let i = 0; i < args.length; i++) {
       const a = args[i];
       if (a.atom === '..') {
-        if (cfg.construct === 'order') this.fail(`fields are taken apart in order in ${cfg.name}: write \`_\` for each one that does not matter, or only the name`, a);
+        if (cfg.construct === 'order') this.fail(`fields are destructured in order in ${cfg.name}: write \`_\` for each one that does not matter, or only the name`, a);
         if (cfg.fieldRest !== 'marked') this.fail(`patterns in ${cfg.name} simply leave out the other fields`, a);
         if (i < args.length - 1) this.fail('`..` comes last', a);
         open = true;
@@ -549,7 +549,7 @@ class SexprParser {
         const variants = short ? [{ name, fields: this.fields(args[1]) }]
           : args.slice(1).map((v) => (v.list ? { name: this.symbol(v.items[0], 'a variant'), fields: v.items[1] ? this.fields(v.items[1]) : [] } : { name: this.symbol(v, 'a variant'), fields: [] }));
         if (!variants.length) this.fail('expected (deftype Name (Shape [fields]) ...)', form);
-        if (!short && variants.length === 1 && variants[0].name === name && !(dataModel === 'adt' && productForm === 'variant')) this.fail(`\`${name}\` has only one shape: write \`(${record ? `def${record}` : 'deftype'} ${name} [...])\``, form);
+        if (!short && variants.length === 1 && variants[0].name === name && !(dataModel === 'adt' && productForm === 'variant')) this.fail(`\`${name}\` has only one variant: write \`(${record ? `def${record}` : 'deftype'} ${name} [...])\``, form);
         return this.node('TypeDecl', form, { kind: 'adt', ...generic, vis: null, variants });
       }
       case 'alias': case 'newtype': {
@@ -641,7 +641,7 @@ class SexprParser {
 
   wholeNumber(form) {
     const value = form.tok?.type === 'number' ? numberValue(form.tok) : NaN;
-    return Number.isInteger(value) ? value : this.fail('expected a whole number', form);
+    return Number.isInteger(value) ? value : this.fail('expected an integer', form);
   }
 
   /** (import users), (import [a b] from users) or (import * from users) */

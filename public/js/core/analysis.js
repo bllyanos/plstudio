@@ -11,17 +11,17 @@ const TARGETS = {
 };
 /** Whether the language that comes out frees memory by itself. */
 const collects = (c) => c.execution === 'transpiled' && ['js', 'go', 'erlang'].includes(c.target);
-const DEEP = 'Turn functions that end by calling themselves into loops, and count how deep the others go: a stack overflow ends the whole program.';
+const DEEP = 'Turn tail recursion into loops, and count the call depth of the rest: a stack overflow ends the whole program.';
 /** What a target already has for tasks, as [choice, why]. C has nothing, so the general advice counts. */
 const HOSTED = {
-  js: () => ['Async functions on the event loop', 'Every function that can wait becomes async, and so does whoever calls it.'],
+  js: () => ['Async functions on the event loop', 'Every function that can wait becomes async, and so do its callers.'],
   go: (c) => ({
-    actors: [`A goroutine and a ${c.mailbox === 'bounded' ? 'channel with 16 places' : 'queue without a limit'} for every actor`, 'Recover from a panic in the loop of the actor, so only that one ends and whoever watches it is told. A goroutine cannot be stopped from outside: look for a stop between two messages, and wherever it waits.'],
-    csp_channels: ['Goroutines and channels', 'They are the same thing, so nothing has to be built.'],
+    actors: [`A goroutine and a ${c.mailbox === 'bounded' ? 'channel with a buffer of 16' : 'unbounded queue'} for every actor`, 'Recover from a panic in the loop of the actor, so only that one ends and its monitors are notified. A goroutine cannot be killed from outside: check for a stop signal between two messages, and wherever it blocks.'],
+    csp_channels: ['Goroutines and channels', 'They map one to one, so nothing has to be built.'],
     async_await: ['A goroutine for every call', 'A future is a channel that gets one value.'],
   }[c.concurrency]),
-  rust: (c) => ['Tasks on Tokio', c.concurrency === 'actors' ? 'A task and an mpsc channel for every actor. A panic ends only its own task, and its JoinHandle tells.' : 'Its channels and timers are ready to use.'],
-  erlang: (c) => ['Processes of the BEAM', c.concurrency === 'actors' ? `gen_server and supervisor do most of the work.${c.mailbox === 'bounded' ? ' Mailboxes there have no limit, so that part has to be built.' : ''}` : 'A process for every task, and one for every channel.'],
+  rust: (c) => ['Tasks on Tokio', c.concurrency === 'actors' ? 'A task and an mpsc channel for every actor. A panic ends only its own task, and its JoinHandle reports it.' : 'Its channels and timers are ready to use.'],
+  erlang: (c) => ['Processes of the BEAM', c.concurrency === 'actors' ? `gen_server and supervisor do most of the work.${c.mailbox === 'bounded' ? ' Mailboxes there are unbounded, so backpressure has to be built.' : ''}` : 'A process for every task, and one for every channel.'],
 };
 const pure = (c) => c.mutability === 'pure_immutable';
 
@@ -29,98 +29,98 @@ const pure = (c) => c.mutability === 'pure_immutable';
 /** Each rule looks at the whole design and says something only when it applies. */
 const RULES = [
   ['warn', (c) => c.blocks === 'indent' && c.semicolons === 'required', 'Redundant punctuation', 'Indentation already ends statements, so required semicolons add typing without adding information.', ['blocks', 'semicolons']],
-  ['warn', (c) => c.memory === 'manual' && c.typing === 'dynamic', 'Manual memory without types', 'Nothing tracks who owns a value. Expect leaks and use-after-free that only show up at run time.', ['memory', 'typing']],
+  ['warn', (c) => c.memory === 'manual' && c.typing === 'dynamic', 'Manual memory without types', 'Nothing tracks ownership. Expect leaks and use-after-free that only show up at runtime.', ['memory', 'typing']],
   ['warn', (c) => c.execution === 'interpreted' && c.domain === 'systems', 'Too slow for systems work', 'A tree-walk interpreter runs 50 to 100 times slower than native code. Consider AOT compilation.', ['execution', 'domain']],
   ['warn', (c) => c.memory === 'ownership' && c.typing === 'dynamic', 'Borrow checking needs static types', 'Ownership is proven at compile time. A dynamic language has no compile-time types to prove it with.', ['memory', 'typing']],
-  ['warn', (c) => c.memory === 'gc' && c.domain === 'systems', 'GC pauses in systems code', 'Kernels, drivers and audio code cannot wait for a collector. Look at ownership, ARC or manual memory.', ['memory', 'domain']],
+  ['warn', (c) => c.memory === 'gc' && c.domain === 'systems', 'GC pauses in systems code', 'Kernels, drivers and audio code cannot wait for a garbage collector. Look at ownership, ARC or manual memory.', ['memory', 'domain']],
   ['warn', (c) => c.assignOp === '<-' && c.concurrency === 'csp_channels' && c.blocks !== 'sexpr', '<- has two meanings', 'It cannot be both assignment and channel send, so channels fall back to .send() and .recv().', ['assignOp', 'concurrency']],
   ['warn', (c) => c.mutability === 'pure_immutable' && c.loops === 'c_for', 'Counter loops need mutation', 'i = i + 1 is illegal here, so the samples use higher-order functions instead.', ['mutability', 'loops']],
-  ['warn', (c) => c.typing === 'static' && c.typeSyntax === 'none' && c.inference !== 'full', 'Types with nowhere to go', 'Without annotations every signature must be inferred, which needs full global inference.', ['typeSyntax', 'inference']],
-  ['warn', (c) => c.dataModel === 'adt' && c.matching === 'if_only', 'Sum types without matching', 'Algebraic data types pay off through pattern matching. With if/else only, variants are awkward to take apart.', ['dataModel', 'matching']],
+  ['warn', (c) => c.typing === 'static' && c.typeSyntax === 'none' && c.inference !== 'full', 'Static types without annotations', 'Without annotations every signature must be inferred, which needs full global inference.', ['typeSyntax', 'inference']],
+  ['warn', (c) => c.dataModel === 'adt' && c.matching === 'if_only', 'Sum types without matching', 'Algebraic data types pay off through pattern matching. With if/else only, variants are awkward to destructure.', ['dataModel', 'matching']],
   ['warn', (c) => hasTypes(c) && c.generics === 'none' && (c.nullSafety === 'option' || c.errors === 'result'), 'Wrappers without generics', 'Option and Result carry other types. Without generics the compiler has to special-case both.', ['generics', 'nullSafety']],
   ['info', (c) => c.memory === 'ownership', 'Borrow checker ahead', 'The hardest part of this design. Plan for a control-flow graph, lifetimes and very good error messages.', ['memory']],
-  ['info', (c) => c.typing === 'gradual', 'Boundaries cost something', 'Values crossing from untyped to typed code need run-time checks, or the types are only documentation.', ['typing']],
-  ['info', (c) => c.naming === 'kebab' && c.blocks !== 'sexpr', 'a-b is a name', 'With kebab-case and infix operators, subtraction needs spaces: a - b.', ['naming']],
-  ['info', (c) => c.comments === 'semi' && c.semicolons === 'required' && c.blocks !== 'sexpr', 'Close neighbours', '; ends a statement and ;; starts a comment, so a doubled semicolon hides the rest of the line.', ['comments', 'semicolons']],
-  ['warn', (c) => isActors(c) && c.onCrash === 'restart' && c.actorAddress === 'pid', 'Restarts leave stale ids', 'A restarted actor gets a new process id, and everyone still holding the old one gets an error. Use references or names.', ['onCrash', 'actorAddress']],
-  ['warn', (c) => isActors(c) && c.onCrash === 'stop' && c.monitoring === 'none', 'Crashes go unnoticed', 'An actor that crashed stays gone and nobody is told. Others find out when a call fails.', ['onCrash', 'monitoring']],
-  ['info', (c) => hasSupervisors(c) && c.actorAddress === 'pid', 'Ids change with every restart', 'After a crash, the current id has to come from the supervisor. References and names keep working.', ['onCrash', 'actorAddress']],
-  ['info', (c) => hasRegistries(c) && checksMessages(c) && c.addressForm !== 'call', 'Texts hide where they lead', 'The compiler only knows an address if the registry is written next to it. users("user:1") always says so, whatever the name is made of.', ['addressForm', 'protocol']],
-  ['info', (c) => hasRegistries(c) && c.typing !== 'dynamic', 'An address can lead nowhere', 'The checker knows the registries, but not who is in them. Whether "user:7" is there only shows when the message is sent.', ['actorAddress', 'typing']],
-  ['warn', (c) => isActors(c) && c.typing === 'static' && c.protocol === 'open', 'Types stop at the mailbox', 'Function calls are checked, messages are not. A typo in one only shows when it arrives.', ['protocol', 'typing']],
-  ['good', (c) => checksMessages(c) && c.typing === 'static', 'No message without a handler', 'What an actor does not accept cannot be sent, and what it accepts has to be handled.', ['protocol', 'typing']],
-  ['info', (c) => canMonitor(c) && c.onCrash === 'escalate', 'Little left to watch', 'Any crash ends the program, so monitors only hear about actors that stop by themselves.', ['onCrash', 'monitoring']],
-  ['warn', (c) => c.lockfile === 'none' && c.versioning === 'newest', 'Builds change by themselves', 'The newest release wins and nothing records which one that was. Add a lockfile, or pick the lowest version that works.', ['lockfile', 'versioning']],
-  ['info', (c) => isActors(c) && c.mailbox === 'unbounded', 'Nothing slows a fast sender', 'If messages arrive faster than they are handled, the mailbox grows until memory runs out.', ['mailbox']],
-  ['info', (c) => isServerLanguage(c) && c.mailbox === 'bounded', 'Full mailboxes can block each other', 'Two servers that send to each other while both are full wait forever. The simulator reports it as a deadlock.', ['mailbox']],
-  ['info', (c) => isActors(c) && c.actorAddress === 'ref' && c.typing === 'dynamic', 'References without types', 'They survive restarts, but wrong messages are only found when they arrive.', ['actorAddress', 'typing']],
-  ['info', (c) => c.conditional === 'ternary' && c.errors === 'result' && c.blocks !== 'sexpr', '? has two jobs', 'load()? passes an error on, and c ? a : b picks a value. Here a space in front of the ? tells them apart.', ['conditional', 'errors']],
-  ['info', (c) => c.execution === 'aot' && c.backend === 'own', 'A code generator is a project of its own', 'Every processor needs instruction selection, register allocation and its own bug hunts. Go does this with a team behind it.', ['backend']],
+  ['info', (c) => c.typing === 'gradual', 'Runtime checks at the boundaries', 'Values crossing from untyped to typed code need runtime checks, or the types are only documentation.', ['typing']],
+  ['info', (c) => c.naming === 'kebab' && c.blocks !== 'sexpr', 'a-b is an identifier', 'With kebab-case and infix operators, subtraction needs spaces: a - b.', ['naming']],
+  ['info', (c) => c.comments === 'semi' && c.semicolons === 'required' && c.blocks !== 'sexpr', 'Similar tokens', '; ends a statement and ;; starts a comment, so a doubled semicolon hides the rest of the line.', ['comments', 'semicolons']],
+  ['warn', (c) => isActors(c) && c.onCrash === 'restart' && c.actorAddress === 'pid', 'Restarts leave stale IDs', 'A restarted actor gets a new process ID, and every reference to the old one fails. Use references or names.', ['onCrash', 'actorAddress']],
+  ['warn', (c) => isActors(c) && c.onCrash === 'stop' && c.monitoring === 'none', 'Crashes go unnoticed', 'A crashed actor is not restarted and nobody is notified. Others find out when a call fails.', ['onCrash', 'monitoring']],
+  ['info', (c) => hasSupervisors(c) && c.actorAddress === 'pid', 'IDs change with every restart', 'After a crash, the current ID has to come from the supervisor. References and names keep working.', ['onCrash', 'actorAddress']],
+  ['info', (c) => hasRegistries(c) && checksMessages(c) && c.addressForm !== 'call', 'String addresses hide their registry', 'The compiler only knows the type of an address if the registry is a literal in it. users("user:1") always names it, however the name is built.', ['addressForm', 'protocol']],
+  ['info', (c) => hasRegistries(c) && c.typing !== 'dynamic', 'Dangling addresses', 'The checker knows the registries, but not their entries. Whether "user:7" is registered only shows at runtime.', ['actorAddress', 'typing']],
+  ['warn', (c) => isActors(c) && c.typing === 'static' && c.protocol === 'open', 'Types stop at the mailbox', 'Function calls are type-checked, messages are not. A typo in one only shows when it arrives.', ['protocol', 'typing']],
+  ['good', (c) => checksMessages(c) && c.typing === 'static', 'No unhandled messages', 'A message that an actor does not accept does not compile, and every accepted one has a handler.', ['protocol', 'typing']],
+  ['info', (c) => canMonitor(c) && c.onCrash === 'escalate', 'Little left to monitor', 'Any crash ends the program, so monitors only report actors that stop normally.', ['onCrash', 'monitoring']],
+  ['warn', (c) => c.lockfile === 'none' && c.versioning === 'newest', 'Builds are not reproducible', 'The newest release wins and nothing records which one that was. Add a lockfile, or use minimal version selection.', ['lockfile', 'versioning']],
+  ['info', (c) => isActors(c) && c.mailbox === 'unbounded', 'No backpressure', 'If messages arrive faster than they are handled, the mailbox grows until memory runs out.', ['mailbox']],
+  ['info', (c) => isServerLanguage(c) && c.mailbox === 'bounded', 'Full mailboxes can deadlock', 'Two servers that send to each other while both mailboxes are full wait forever. The simulator reports it as a deadlock.', ['mailbox']],
+  ['info', (c) => isActors(c) && c.actorAddress === 'ref' && c.typing === 'dynamic', 'Untyped references', 'They survive restarts, but wrong messages are only found at runtime.', ['actorAddress', 'typing']],
+  ['info', (c) => c.conditional === 'ternary' && c.errors === 'result' && c.blocks !== 'sexpr', '? has two jobs', 'load()? propagates an error, and c ? a : b is a conditional expression. Here a space in front of the ? tells them apart.', ['conditional', 'errors']],
+  ['info', (c) => c.execution === 'aot' && c.backend === 'own', 'A code generator is a project of its own', 'Every architecture needs instruction selection, register allocation and its own bug hunts. Go does this with a team behind it.', ['backend']],
   ['info', (c) => c.execution === 'aot' && (c.backend === 'cranelift' || c.backend === 'qbe') && c.domain === 'systems', 'Less optimization than systems code expects', 'Builds are quick, but tight loops run slower than with LLVM. Many languages keep LLVM for releases.', ['backend', 'domain']],
   ['info', (c) => c.execution === 'aot' && c.backend === 'both', 'Two backends have to agree', 'A program must behave the same in debug and release builds, so the whole test suite runs twice.', ['backend']],
-  ['info', (c) => c.comprehension === 'bar' && c.assignOp === '<-' && c.blocks !== 'sexpr', '<- also draws from a list', 'The same arrow assigns a variable and names the items of a comprehension.', ['comprehension', 'assignOp']],
-  ['info', (c) => c.importStyle === 'open' && c.resolution === 'search', 'Hard to trace a name', 'An import adds every name of a file that could be in several places. Readers need an editor to find out which.', ['importStyle', 'resolution']],
+  ['info', (c) => c.comprehension === 'bar' && c.assignOp === '<-' && c.blocks !== 'sexpr', '<- is also the generator arrow', 'The same arrow assigns a variable and binds the items of a comprehension.', ['comprehension', 'assignOp']],
+  ['info', (c) => c.importStyle === 'open' && c.resolution === 'search', 'Names are hard to trace', 'A wildcard import adds every name of a file that could be in several places. Readers need an editor to find the definition.', ['importStyle', 'resolution']],
   ['info', (c) => c.manifest === 'code', 'Tools must run code to read it', 'The dependency list is only known after the build script ran, so tools cannot simply parse it.', ['manifest']],
   ['info', (c) => c.toolchain === 'separate' && c.formatter === 'configurable', 'Every project looks different', 'Teams pick their own tools and their own style, so each project needs some setup.', ['toolchain', 'formatter']],
-  ['good', (c) => c.fnClauses === 'clauses' && c.matching === 'match' && c.typing !== 'dynamic', 'One way to look at values', 'Functions, branches and messages take values apart with the same patterns, and the compiler finds the case that is missing.', ['fnClauses', 'matching']],
-  ['info', (c) => c.fnClauses === 'clauses' && c.matching === 'if_only', 'Patterns only in functions', 'Values can be taken apart in parameters but not in the middle of a function, so small helpers pile up.', ['fnClauses', 'matching']],
+  ['good', (c) => c.fnClauses === 'clauses' && c.matching === 'match' && c.typing !== 'dynamic', 'Pattern matching everywhere', 'Functions, match and message handlers destructure values with the same patterns, and the compiler checks that they are exhaustive.', ['fnClauses', 'matching']],
+  ['info', (c) => c.fnClauses === 'clauses' && c.matching === 'if_only', 'Patterns only in functions', 'Values can be destructured in parameters but not in the middle of a function, so small helpers pile up.', ['fnClauses', 'matching']],
   ['info', (c) => c.shortFn === 'equals' && c.fnKeyword === c.varKeyword && c.blocks !== 'sexpr', 'Values and functions look alike', 'Only the parentheses after the name tell them apart.', ['shortFn', 'fnKeyword', 'varKeyword']],
-  ['info', (c) => c.shortFn === 'arrow' && c.matching === 'match' && c.matchArrow === 'fat' && c.fnClauses === 'clauses' && c.blocks !== 'sexpr', 'Versions read like branches', 'One arrow stands before the result everywhere: in functions and in match.', ['shortFn', 'matchArrow']],
-  ['info', (c) => c.varKeyword === 'def' && c.fnKeyword === 'def', 'def does two jobs', 'The parser needs lookahead to tell a value from a function.', ['varKeyword', 'fnKeyword']],
+  ['info', (c) => c.shortFn === 'arrow' && c.matching === 'match' && c.matchArrow === 'fat' && c.fnClauses === 'clauses' && c.blocks !== 'sexpr', 'Clauses read like match arms', 'The same arrow stands before the result in functions and in match.', ['shortFn', 'matchArrow']],
+  ['info', (c) => c.varKeyword === 'def' && c.fnKeyword === 'def', 'def does two jobs', 'The parser needs lookahead to tell a variable from a function.', ['varKeyword', 'fnKeyword']],
   ['info', (c) => c.varKeyword === 'var' && c.mutability !== 'mutable_default', 'var that does not vary', 'Readers expect var to be reassignable. let or val says immutable more clearly.', ['varKeyword', 'mutability']],
-  ['info', (c) => c.varKeyword === 'none' && c.mutability === 'mutable_default', 'Typos create variables', 'Without a binding keyword, a misspelled assignment silently declares a new name.', ['varKeyword']],
+  ['info', (c) => c.varKeyword === 'none' && c.mutability === 'mutable_default', 'Typos create variables', 'Without a binding keyword, a misspelled assignment silently declares a new variable.', ['varKeyword']],
   ['info', (c) => c.errors === 'exceptions' && c.paradigm === 'functional', 'Hidden control flow', 'Exceptions bypass function types. Functional code usually returns errors as values.', ['errors', 'paradigm']],
   ['info', (c) => c.generics === 'angle' && hasTypes(c) && c.blocks !== 'sexpr', 'Angle bracket ambiguity', 'f<a>(b) can be a generic call or two comparisons. Square brackets avoid the question.', ['generics']],
-  ['info', (c) => collects(c) && c.memory !== 'gc', 'The target frees memory by itself', (c) => `${TARGETS[c.target].name} always runs on a garbage collector, so programs never see ${{ manual: 'memory being freed by hand', ownership: 'when an owner gives memory back', arc: 'references being counted' }[c.memory]}.`, ['target', 'memory']],
-  ['warn', (c) => applies('target', c) && c.target === 'js' && hasTasks(c) && c.scheduling !== 'cooperate', 'JavaScript has one thread', 'Every loop needs a pause built in, or the others stand still. Tasks never run at the same time.', ['target', 'scheduling']],
-  ['info', (c) => applies('target', c) && c.target === 'rust' && hasTasks(c) && c.scheduling === 'preempt', 'Tokio does not interrupt anybody', 'A task only stops where it waits, so every loop needs a check of its own.', ['target', 'scheduling']],
-  ['good', (c) => applies('target', c) && ['go', 'erlang'].includes(c.target) && hasTasks(c) && c.scheduling === 'preempt', 'The scheduler is already there', (c) => `${TARGETS[c.target].name} gives everyone a turn, also in the middle of a loop.`, ['target', 'scheduling']],
-  ['info', (c) => applies('target', c) && c.target === 'go' && c.concurrency === 'actors', 'A goroutine cannot be stopped from outside', 'Whoever stops an actor has to wait until it is done with its message.', ['target', 'concurrency']],
-  ['info', (c) => applies('target', c) && ['go', 'rust'].includes(c.target) && c.concurrency === 'actors', 'Too deep a call ends everything', (c) => `A stack overflow in ${TARGETS[c.target].name} ends the whole program, and no supervisor can help. The output has to count how deep calls go.`, ['target', 'concurrency']],
-  ['info', (c) => applies('target', c) && c.target === 'go' && c.ffi !== 'none', 'C goes through cgo', 'Such calls are slower, and building for another system needs a C compiler for it.', ['target', 'ffi']],
-  ['warn', (c) => applies('rebinding', c) && c.varKeyword === 'none' && c.rebinding === 'shadow' && c.unusedName === 'allow', 'Looks like assignment, but is not', 'n = 2 makes a new n. Inside an if or a loop it is gone at the end of the block, and the outer n still has its old value.', ['varKeyword', 'rebinding']],
-  ['info', (c) => applies('rebinding', c) && c.varKeyword === 'none' && c.rebinding === 'shadow' && c.unusedName !== 'allow', 'A name can be hidden by mistake', 'total = total + n inside a loop makes a new total. The compiler notices because nobody uses the new one, but not if the loop prints it as well.', ['rebinding', 'unusedName', 'varKeyword']],
-  ['info', (c) => hasSupervisors(c) && c.programEnd === 'exit', 'A service needs main to stay', 'Everything stops when main is done, supervisors included. End main with sleep(infinity).', ['programEnd', 'onCrash']],
-  ['warn', (c) => c.textUnit === 'byte' && c.domain === 'web', 'Names get cut in half', 'Text from people is full of characters that take several bytes. Taking the first ten bytes can leave a broken one.', ['textUnit', 'domain']],
-  ['warn', (c) => c.cleanup === 'scope' && c.memory === 'gc', 'Two ways for values to end', 'Memory goes when the collector comes by, files when their function ends. A file kept in a longer-lived value needs its own rule.', ['cleanup', 'memory']],
+  ['info', (c) => collects(c) && c.memory !== 'gc', 'The target is garbage collected', (c) => `${TARGETS[c.target].name} always runs on a garbage collector, so programs never see ${{ manual: 'manual deallocation', ownership: 'when an owner frees memory', arc: 'reference counting' }[c.memory]}.`, ['target', 'memory']],
+  ['warn', (c) => applies('target', c) && c.target === 'js' && hasTasks(c) && c.scheduling !== 'cooperate', 'JavaScript has one thread', 'Every loop needs a yield point, or it blocks the other tasks. Tasks never run in parallel.', ['target', 'scheduling']],
+  ['info', (c) => applies('target', c) && c.target === 'rust' && hasTasks(c) && c.scheduling === 'preempt', 'Tokio is not preemptive', 'A task only yields where it awaits, so every loop needs a yield point of its own.', ['target', 'scheduling']],
+  ['good', (c) => applies('target', c) && ['go', 'erlang'].includes(c.target) && hasTasks(c) && c.scheduling === 'preempt', 'The scheduler is already there', (c) => `${TARGETS[c.target].name} preempts tasks, also in the middle of a loop.`, ['target', 'scheduling']],
+  ['info', (c) => applies('target', c) && c.target === 'go' && c.concurrency === 'actors', 'A goroutine cannot be killed from outside', 'Stopping an actor has to wait until it has handled its message.', ['target', 'concurrency']],
+  ['info', (c) => applies('target', c) && ['go', 'rust'].includes(c.target) && c.concurrency === 'actors', 'A stack overflow ends everything', (c) => `A stack overflow in ${TARGETS[c.target].name} ends the whole program, and no supervisor can help. The output has to count the call depth.`, ['target', 'concurrency']],
+  ['info', (c) => applies('target', c) && c.target === 'go' && c.ffi !== 'none', 'C goes through cgo', 'Such calls are slower, and cross-compiling needs a C compiler for the target.', ['target', 'ffi']],
+  ['warn', (c) => applies('rebinding', c) && c.varKeyword === 'none' && c.rebinding === 'shadow' && c.unusedName === 'allow', 'Looks like assignment, but is not', 'n = 2 is a new binding. Inside an if or a loop it shadows the outer n until the end of the block, and the outer n keeps its value.', ['varKeyword', 'rebinding']],
+  ['info', (c) => applies('rebinding', c) && c.varKeyword === 'none' && c.rebinding === 'shadow' && c.unusedName !== 'allow', 'Accidental shadowing', 'total = total + n inside a loop is a new binding. The compiler notices because the new one is unused, but not if the loop prints it as well.', ['rebinding', 'unusedName', 'varKeyword']],
+  ['info', (c) => hasSupervisors(c) && c.programEnd === 'exit', 'A service needs main to stay', 'Everything stops when main returns, supervisors included. End main with sleep(infinity).', ['programEnd', 'onCrash']],
+  ['warn', (c) => c.textUnit === 'byte' && c.domain === 'web', 'Slicing breaks characters', 'User input is full of multi-byte characters. Slicing off the first ten bytes can cut one in half.', ['textUnit', 'domain']],
+  ['warn', (c) => c.cleanup === 'scope' && c.memory === 'gc', 'Two kinds of lifetimes', 'Memory is freed by the garbage collector, files are closed when their function returns. A file kept in a longer-lived value needs its own rule.', ['cleanup', 'memory']],
   ['warn', (c) => c.indexing === 'optional' && c.nullSafety === 'classic_null', 'Missing items go unnoticed', 'items[9] gives null, and nothing asks to check for it. The crash comes later, somewhere else.', ['indexing', 'nullSafety']],
-  ['warn', (c) => isServerLanguage(c) && c.askTimeout === 'none', 'Callers can wait forever', 'A server that hangs takes everyone along who calls it, and a supervisor only acts on crashes.', ['askTimeout']],
-  ['warn', (c) => isServerLanguage(c) && c.scheduling === 'cooperate', 'One busy server stops the others', 'Until its handler is done, no other server on that core gets a turn.', ['scheduling', 'actorForm']],
-  ['warn', (c) => isActors(c) && c.scheduling === 'threads', 'Actors are expensive here', 'A system thread takes about a hundred times the memory of a light one, so one actor per user is out of reach.', ['scheduling', 'concurrency']],
-  ['warn', (c) => hasTasks(c) && c.sharing === 'share' && c.mutability === 'mutable_default', 'Two tasks can change the same data', 'Without locks, results depend on who comes first. Copying or handing over rules that out.', ['sharing', 'mutability']],
-  ['info', (c) => hasTasks(c) && c.sharing === 'share' && c.memory === 'arc', 'Counts have to be atomic', 'Tasks on different cores count references to the same value, and atomic counting is several times slower.', ['sharing', 'memory']],
-  ['info', (c) => hasTasks(c) && c.sharing === 'copy' && pure(c), 'Copies buy independence, not safety', 'Values never change, so sharing would be safe too. With copies every task cleans up its own memory, without waiting for others.', ['sharing', 'mutability']],
-  ['info', (c) => applies('unknownMessage', c) && c.unknownMessage === 'crash', 'Any sender can crash an actor', 'One wrong message is enough, and the sender does not hear about it.', ['unknownMessage']],
-  ['info', (c) => c.ffi !== 'none' && hasTasks(c) && c.scheduling === 'preempt', 'C code does not take turns', (c) => `The compiler adds no checks to a C function, so a slow one holds its core. ${hasCLibraries(c) ? 'Say `on other threads` for those.' : 'Run those on threads of their own.'}`, ['ffi', 'scheduling']],
-  ['info', (c) => c.ffi !== 'none' && c.memory !== 'manual', 'C does not know your memory rules', 'A value that C holds on to has to be kept alive by hand.', ['ffi', 'memory']],
-  ['info', (c) => applies('bounds', c) && c.bounds === 'late', 'Mistakes show up at the caller', 'A generic function is only checked for the types it is used with, so its author may never see the error.', ['bounds']],
-  ['info', (c) => c.intOverflow === 'wrap' && c.domain !== 'systems', 'Wrong numbers instead of an error', 'A total that gets too big turns negative, and the program continues with it.', ['intOverflow']],
-  ['good', (c) => applies('unusedResult', c) && c.unusedResult === 'error' && c.cleanup !== 'manual', 'Nothing fails in silence', 'Every failure is looked at, and files close whichever way a function ends.', ['unusedResult', 'cleanup']],
+  ['warn', (c) => isServerLanguage(c) && c.askTimeout === 'none', 'Callers can wait forever', 'A server that hangs blocks all of its callers, and a supervisor only acts on crashes.', ['askTimeout']],
+  ['warn', (c) => isServerLanguage(c) && c.scheduling === 'cooperate', 'One busy server stops the others', 'Until its handler yields, no other server on that core runs.', ['scheduling', 'actorForm']],
+  ['warn', (c) => isActors(c) && c.scheduling === 'threads', 'Actors are expensive here', 'An OS thread takes about a hundred times the memory of a lightweight one, so one actor per user is out of reach.', ['scheduling', 'concurrency']],
+  ['warn', (c) => hasTasks(c) && c.sharing === 'share' && c.mutability === 'mutable_default', 'Data races', 'Two tasks can mutate the same data, and without locks the result depends on timing. Copying or moving rules that out.', ['sharing', 'mutability']],
+  ['info', (c) => hasTasks(c) && c.sharing === 'share' && c.memory === 'arc', 'Reference counts have to be atomic', 'Tasks on different cores count references to the same value, and atomic operations are several times slower.', ['sharing', 'memory']],
+  ['info', (c) => hasTasks(c) && c.sharing === 'copy' && pure(c), 'Copies buy independence, not safety', 'Values are immutable, so sharing would be safe too. With copies every task collects its own heap, without pausing the others.', ['sharing', 'mutability']],
+  ['info', (c) => applies('unknownMessage', c) && c.unknownMessage === 'crash', 'Any sender can crash an actor', 'One wrong message is enough, and the sender is not notified.', ['unknownMessage']],
+  ['info', (c) => c.ffi !== 'none' && hasTasks(c) && c.scheduling === 'preempt', 'C code is not preempted', (c) => `The compiler adds no checks to a C function, so a slow one blocks its core. ${hasCLibraries(c) ? 'Say `on other threads` for those.' : 'Run those on threads of their own.'}`, ['ffi', 'scheduling']],
+  ['info', (c) => c.ffi !== 'none' && c.memory !== 'manual', 'C does not know your memory model', 'A value that C keeps a pointer to has to be kept alive by hand.', ['ffi', 'memory']],
+  ['info', (c) => applies('bounds', c) && c.bounds === 'late', 'Type errors show up at the caller', 'A generic function is only checked when it is instantiated, so its author may never see the error.', ['bounds']],
+  ['info', (c) => c.intOverflow === 'wrap' && c.domain !== 'systems', 'Silent overflow', 'A total that overflows turns negative, and the program continues with it.', ['intOverflow']],
+  ['good', (c) => applies('unusedResult', c) && c.unusedResult === 'error' && c.cleanup !== 'manual', 'No silent failures', 'Every error has to be handled, and files are closed however a function returns.', ['unusedResult', 'cleanup']],
   ['good', (c) => c.typing === 'static' && c.nullSafety === 'option' && c.errors === 'result', 'Reliable by construction', 'Static types, Option and Result together make absent values and failures impossible to ignore.', ['typing', 'nullSafety', 'errors']],
   ['good', (c) => c.blocks === 'sexpr', 'Trivial parser', 'The reader fits on a page, and code is made of the same lists as data. That makes macros easy to add.', ['blocks']],
   ['good', (c) => c.generics === 'square' && hasTypes(c), 'LL(1)-friendly generics', 'List[T] parses with a single token of lookahead.', ['generics']],
-  ['warn', (c) => applies('equality', c) && c.equality === 'identity' && c.mutability === 'pure_immutable', 'Equal values that are not equal', 'Nothing ever changes here, so two values with the same content are the same in every way but `==`.', ['equality', 'mutability']],
-  ['warn', (c) => c.floatZero === 'infinity' && c.domain === 'data' && c.typing === 'dynamic', 'A table full of nan', 'One division by zero turns every sum that follows into nan, without a word about where it started.', ['floatZero', 'domain']],
-  ['info', (c) => c.dataModel !== 'adt' && c.variants === 'none' && c.matching === 'match', 'Little for match to do', 'Without variants, branches mostly look at numbers, texts and Option. No compiler can tell that a shape was forgotten.', ['variants', 'matching']],
-  ['info', (c) => applies('copying', c) && c.copying === 'copy' && c.memory === 'gc' && c.execution === 'interpreted', 'Every copy costs', 'Passing a large list to a function copies it, unless the runtime waits with that until somebody changes it.', ['copying', 'execution']],
-  ['info', (c) => c.construct === 'order' && c.fieldDefaults === 'off', 'New fields break every value', 'Adding a field means visiting every place that makes one, and nothing there says which value is which.', ['construct', 'fieldDefaults']],
-  ['info', (c) => c.decimals === 'none' && c.domain === 'web', 'Money needs a plan', '0.1 + 0.2 is not 0.3 in Float. Without a Decimal type, prices belong in whole cents.', ['decimals', 'domain']],
-  ['info', (c) => c.intSizes === 'one' && c.domain === 'systems' && c.ffi !== 'none', 'C has more than one kind of number', 'Files, networks and C functions use numbers of 1, 2 and 4 bytes, and Int is always 8.', ['intSizes', 'domain']],
-  ['good', (c) => applies('typeAlias', c) && ['distinct', 'both'].includes(c.typeAlias) && c.typing === 'static', 'Ids cannot be mixed up', 'An order number where a user number belongs does not compile, and costs nothing at run time.', ['typeAlias', 'typing']],
-  ['good', (c) => variantWord(c) && c.matching === 'match' && c.typing !== 'dynamic', 'Variants meet matching', 'The compiler can point at every place that forgot a new shape.', ['dataModel', 'variants', 'matching']],
-  ['good', (c) => listsTypes(c) && c.matching === 'match', 'One type, several families', 'A struct works alone and as one of several shapes, so nothing has to be wrapped to fit in.', ['shapeForm', 'matching']],
+  ['warn', (c) => applies('equality', c) && c.equality === 'identity' && c.mutability === 'pure_immutable', 'Reference equality on immutable values', 'All data is immutable here, so two values with equal fields only differ in `==`.', ['equality', 'mutability']],
+  ['warn', (c) => c.floatZero === 'infinity' && c.domain === 'data' && c.typing === 'dynamic', 'NaN spreads silently', 'One division by zero turns every sum that follows into nan, and nothing shows where it started.', ['floatZero', 'domain']],
+  ['info', (c) => c.dataModel !== 'adt' && c.variants === 'none' && c.matching === 'match', 'Little for match to do', 'Without variants, patterns mostly match numbers, strings and Option. Exhaustiveness checking has little to offer.', ['variants', 'matching']],
+  ['info', (c) => applies('copying', c) && c.copying === 'copy' && c.memory === 'gc' && c.execution === 'interpreted', 'Every copy costs', 'Passing a large list to a function copies it, unless the runtime does copy-on-write.', ['copying', 'execution']],
+  ['info', (c) => c.construct === 'order' && c.fieldDefaults === 'off', 'New fields break every construction', 'Adding a field means editing every place that constructs the type, and the positional values there have no names.', ['construct', 'fieldDefaults']],
+  ['info', (c) => c.decimals === 'none' && c.domain === 'web', 'Money needs a plan', '0.1 + 0.2 is not 0.3 in Float. Without a Decimal type, prices belong in integer cents.', ['decimals', 'domain']],
+  ['info', (c) => c.intSizes === 'one' && c.domain === 'systems' && c.ffi !== 'none', 'C has more integer types', 'File formats, network protocols and C functions use integers of 1, 2 and 4 bytes, and Int always has 8.', ['intSizes', 'domain']],
+  ['good', (c) => applies('typeAlias', c) && ['distinct', 'both'].includes(c.typeAlias) && c.typing === 'static', 'IDs cannot be mixed up', 'An order number where a user number belongs does not compile, and newtypes have no runtime cost.', ['typeAlias', 'typing']],
+  ['good', (c) => variantWord(c) && c.matching === 'match' && c.typing !== 'dynamic', 'Exhaustiveness checking', 'The compiler can point at every match that misses a new variant.', ['dataModel', 'variants', 'matching']],
+  ['good', (c) => listsTypes(c) && c.matching === 'match', 'Structs as variants', 'A struct works alone and as a variant of several sum types, so nothing has to be wrapped.', ['shapeForm', 'matching']],
   ['good', (c) => isServerLanguage(c) && c.handlers === 'split' && (c.onCrash === 'restart' || c.onCrash === 'supervisor') && c.actorAddress !== 'pid', 'Services as a language feature', 'State, requests, messages and recovery look the same in every server, and callers survive a restart.', ['actorForm', 'handlers', 'onCrash']],
-  ['good', (c) => hasSupervisors(c) && c.monitoring === 'both', 'Let it crash', 'Actors need no code for every failure: a supervisor starts them again, and whoever depends on them is told.', ['onCrash', 'monitoring']],
-  ['good', (c) => hasRegistries(c) && hasSupervisors(c), 'Names outlive crashes', 'An address leads to whoever holds the name now, so callers never have to look an actor up again.', ['actorAddress', 'onCrash']],
+  ['good', (c) => hasSupervisors(c) && c.monitoring === 'both', 'Let it crash', 'Actors need no code for every failure: a supervisor restarts them, and their monitors are notified.', ['onCrash', 'monitoring']],
+  ['good', (c) => hasRegistries(c) && hasSupervisors(c), 'Names outlive crashes', 'An address always resolves to the actor registered now, so callers never have to look one up again.', ['actorAddress', 'onCrash']],
   ['good', (c) => c.toolchain === 'single' && c.formatter === 'canonical' && c.testing !== 'none', 'Nothing to set up', 'Building, testing and formatting work the same in every project from the first day.', ['toolchain', 'formatter', 'testing']],
-  ['good', (c) => describes(c) && c.docExamples === 'tested' && c.testing !== 'none', 'Descriptions stay true', 'An example that no longer works fails like any other test.', ['docExamples', 'testing']],
-  ['warn', (c) => describes(c) && c.docExamples === 'tested' && c.testing === 'none', 'Nobody runs the examples', 'Examples are part of the tests, and tests are left to libraries here.', ['docExamples', 'testing']],
-  ['info', (c) => describes(c) && c.docParams === 'tags' && c.typing === 'static' && c.docMissing === 'error', 'Saying everything twice', 'The signature has the names and the types already. A tag for each of them is often the same again in words.', ['docParams', 'docMissing']],
-  ['info', (c) => describes(c) && c.docOutput === 'editor' && c.editor === 'grammar', 'Nowhere to read it', 'Descriptions only show up in the editor, and the editor only knows colors.', ['docOutput', 'editor']],
-  ['good', (c) => c.versioning === 'minimal' && c.lockfile === 'none', 'Repeatable without a lockfile', 'The lowest version that works stays the same until someone edits the dependency list.', ['versioning', 'lockfile']],
+  ['good', (c) => describes(c) && c.docExamples === 'tested' && c.testing !== 'none', 'Examples stay correct', 'A doctest that no longer works fails like any other test.', ['docExamples', 'testing']],
+  ['warn', (c) => describes(c) && c.docExamples === 'tested' && c.testing === 'none', 'Doctests without a test runner', 'Doctests are part of the tests, and tests are left to libraries here.', ['docExamples', 'testing']],
+  ['info', (c) => describes(c) && c.docParams === 'tags' && c.typing === 'static' && c.docMissing === 'error', 'Redundant documentation', 'The signature has the names and the types already. A tag for each of them often repeats it in words.', ['docParams', 'docMissing']],
+  ['info', (c) => describes(c) && c.docOutput === 'editor' && c.editor === 'grammar', 'Nowhere to read it', 'Documentation only shows up in the editor, and the editor only does highlighting.', ['docOutput', 'editor']],
+  ['good', (c) => c.versioning === 'minimal' && c.lockfile === 'none', 'Reproducible without a lockfile', 'The lowest version that works stays the same until someone edits the dependency list.', ['versioning', 'lockfile']],
   ['good', (c) => c.mutability !== 'mutable_default' && c.concurrency !== 'async_await', 'No data races', 'What one task reads, another cannot change at the same time.', ['mutability', 'concurrency']],
-  ['good', (c) => c.memory === 'ownership' && c.execution === 'aot' && c.domain === 'systems', 'Built for the metal', 'Native code with no collector and no run-time ownership cost.', ['memory', 'execution']],
-  ['good', (c) => c.pipeOp === 'enabled' && c.paradigm === 'functional', 'Data flows left to right', 'Pipelines keep composed functions readable in the order they run.', ['pipeOp', 'paradigm']],
+  ['good', (c) => c.memory === 'ownership' && c.execution === 'aot' && c.domain === 'systems', 'Built for the metal', 'Native code with no garbage collector and no runtime cost for ownership.', ['memory', 'execution']],
+  ['good', (c) => c.pipeOp === 'enabled' && c.paradigm === 'functional', 'Data flows left to right', 'Pipelines show function composition in the order it runs.', ['pipeOp', 'paradigm']],
   ['good', (c) => c.typing !== 'static' && c.blocks === 'indent' && c.domain === 'data', 'Good for exploring', 'Little ceremony between an idea and a result.', ['typing', 'blocks']],
 ];
 
@@ -344,7 +344,7 @@ export function pipelineStages(cfg) {
   const lisp = cfg.blocks === 'sexpr';
   const stage = (name, detail) => ({ name, detail });
   const stages = [
-    stage('Lexer', cfg.blocks === 'indent' ? 'Tokens + indentation' : 'Characters to tokens'),
+    stage('Lexer', cfg.blocks === 'indent' ? 'Tokens + indentation' : 'Source to tokens'),
     lisp ? stage('Reader', 'Tokens to lists') : stage('Parser', 'Tokens to AST'),
   ];
   if (hasMacros(cfg)) stages.push(stage('Macro expander', lisp ? 'Lists to lists' : 'Trees to trees'));
@@ -377,11 +377,11 @@ export const estimatedLatency = (cfg) => LATENCY[{ aot: cfg.backend, transpiled:
 export function recommendedStack(cfg) {
   const host = {
     aot: {
-      llvm: ['Backend', 'LLVM via Rust (inkwell) or C++', 'The strongest optimizer and the most processors. Pin one LLVM version, as its API changes between releases.'],
+      llvm: ['Backend', 'LLVM via Rust (inkwell) or C++', 'The strongest optimizer and the most architectures. Pin one LLVM version, as its API changes between releases.'],
       cranelift: ['Backend', 'Cranelift from Rust', 'A Rust library, so it fits a compiler written in Rust. Do inlining and other big optimizations in your own IR first.'],
       both: ['Backend', 'One IR of your own, with Cranelift and LLVM behind it', 'Start with Cranelift. Add LLVM when releases need the speed, and run every test on both.'],
       qbe: ['Backend', 'QBE, fed with its text format', 'Print the IR to a file and call qbe. It covers x86-64, ARM64 and RISC-V.'],
-      own: ['Backend', 'Your own code generator, one processor first', 'Begin with linear-scan register allocation, and compare its output with a C compiler.'],
+      own: ['Backend', 'Your own code generator, one architecture first', 'Begin with linear-scan register allocation, and compare its output with a C compiler.'],
     }[cfg.backend],
     vm: ['Backend', 'Register bytecode VM in Rust or Zig', 'Add a JIT with Cranelift later, once profiles show hot loops.'],
     interpreted: ['Backend', 'AST evaluator in TypeScript, Go or Rust', 'Resolve variables to slots before evaluating. It is the cheapest big speed-up.'],
@@ -390,7 +390,7 @@ export function recommendedStack(cfg) {
       go: ['Backend', 'Emit Go and call go build', `Name the original file and line with //line, so errors lead there. ${DEEP}`],
       rust: ['Backend', 'Emit Rust and call cargo', `Share values through Arc, so the borrow checker never objects to the output. ${DEEP}`],
       c: ['Backend', 'Emit C11 and call the system compiler', 'Name the original file and line with #line, so errors and debuggers lead there.'],
-      erlang: ['Backend', 'Emit Erlang and call erlc', 'Name the original file and line with -file. Loops become functions that call themselves.'],
+      erlang: ['Backend', 'Emit Erlang and call erlc', 'Name the original file and line with -file. Loops become tail-recursive functions.'],
     }[cfg.target],
   }[cfg.execution];
   const front = {
@@ -410,18 +410,18 @@ export function recommendedStack(cfg) {
     gc: ['Memory', 'Mark-sweep first, MMTk when it matters', 'Precise stack maps are the hard part. Design them in early.'],
     ownership: ['Memory', 'Borrow checker over a MIR-like control-flow graph', 'Do not check lifetimes on the AST.'],
     arc: pure(cfg)
-      ? ['Memory', 'Retain / release insertion', 'Data that never changes cannot form cycles, so no cycle detector is needed. Reuse a value in place when nobody else holds it.']
+      ? ['Memory', 'Retain / release insertion', 'Immutable data cannot form cycles, so no cycle detector is needed. Mutate a value in place when it is uniquely referenced.']
       : ['Memory', 'Retain / release insertion with a cycle detector', 'Optimize away paired operations in the IR.'],
     manual: ['Memory', 'mimalloc plus a debug allocator', 'Ship leak and use-after-free detection from the first release.'],
-  }[collects(cfg) ? 'target' : cfg.memory] ?? ['Memory', `Left to ${TARGETS[cfg.target].name}`, `Its collector does the work. ${pure(cfg) ? 'Values never change, so find a list that can grow without being copied every time.' : 'Close files where the program says so, and never when a value is collected.'}`];
-  const scheduler = { preempt: 'M:N scheduler with work stealing', cooperate: 'M:N scheduler without preemption', threads: 'One system thread per task' }[cfg.scheduling];
-  const turns = { preempt: 'Growable stacks, and a check for the end of the turn at every loop and call.', cooperate: 'Growable stacks. Tasks only change when one waits, so warn about long loops.', threads: 'The system does the scheduling. A pool keeps the cost of starting low.' }[cfg.scheduling];
-  const heaps = { copy: 'a heap per actor', share: `one shared heap${cfg.memory === 'arc' ? ' and atomic counts' : ''}`, move: 'one heap and one owner per value' }[cfg.sharing];
+  }[collects(cfg) ? 'target' : cfg.memory] ?? ['Memory', `Left to ${TARGETS[cfg.target].name}`, `Its garbage collector does the work. ${pure(cfg) ? 'Values are immutable, so use a persistent data structure for lists, which can grow without a full copy.' : 'Close files where the program says so, and never when a value is collected.'}`];
+  const scheduler = { preempt: 'M:N scheduler with work stealing', cooperate: 'M:N scheduler without preemption', threads: 'One OS thread per task' }[cfg.scheduling];
+  const turns = { preempt: 'Growable stacks, and a preemption check at every loop and call.', cooperate: 'Growable stacks. Tasks only yield when they wait, so warn about long loops.', threads: 'The OS does the scheduling. A thread pool keeps the cost of starting low.' }[cfg.scheduling];
+  const heaps = { copy: 'a heap per actor', share: `one shared heap${cfg.memory === 'arc' ? ' and atomic reference counts' : ''}`, move: 'one heap and one owner per value' }[cfg.sharing];
   const conc = {
     async_await: ['Concurrency', 'State-machine transform on an event loop', 'libuv or io_uring underneath.'],
     csp_channels: ['Concurrency', scheduler, turns],
     actors: cfg.actorForm === 'server'
-      ? ['Concurrency', `${scheduler}, with ${heaps}`, cfg.onCrash === 'restart' || hasSupervisors(cfg) ? `Keep the start arguments of every server, so ${hasSupervisors(cfg) ? 'its supervisor' : 'the runtime'} can start it again.` : 'Handlers compile to a table from message to function.']
+      ? ['Concurrency', `${scheduler}, with ${heaps}`, cfg.onCrash === 'restart' || hasSupervisors(cfg) ? `Keep the start arguments of every server, so ${hasSupervisors(cfg) ? 'its supervisor' : 'the runtime'} can restart it.` : 'Handlers compile to a dispatch table from message to function.']
       : ['Concurrency', `${scheduler}, with ${heaps}`, hasSupervisors(cfg) ? 'Get supervisors right on one machine before connecting several.' : 'Add supervision before distribution.'],
   }[cfg.concurrency];
   const hosted = applies('target', cfg) && HOSTED[cfg.target]?.(cfg);
@@ -431,7 +431,7 @@ export function recommendedStack(cfg) {
     exact: ['Packages', 'Content-addressed store', 'Several versions of a package live side by side, so names need the version in them.'],
   }[cfg.versioning];
   const tools = cfg.editor === 'lsp'
-    ? ['Tooling', 'Language server on the compiler front end', 'Keep parsing after an error, so completion works in half-written code.']
+    ? ['Tooling', 'Language server on the compiler front end', 'Add error recovery to the parser, so completion works in incomplete code.']
     : ['Tooling', 'A tree-sitter or TextMate grammar', 'Generate it from the EBNF, so the two cannot disagree.'];
   return [front, types, host, memory, hosted ? ['Concurrency', ...hosted] : conc, packages, tools].map(([role, choice, why]) => ({ role, choice, why }));
 }
@@ -448,8 +448,8 @@ export function roadmap(cfg) {
     { title: lisp ? 'Reader and lists' : 'Lexer and parser', time: lisp ? 'Week 1' : 'Weeks 1–3', text: `Turn the exported EBNF into ${lisp ? 'a reader and macro expander' : cfg.blocks === 'indent' ? 'an indentation-aware lexer and a Pratt parser' : 'a Pratt parser'}. Use the sample programs as golden tests.` },
     { title: 'Semantics', time: cfg.typing === 'dynamic' ? 'Weeks 3–4' : 'Weeks 4–9', text: `Add ${checks}${cfg.matching === 'match' ? ' with exhaustiveness checking for match' : ''}, and ${err}.` },
     { title: 'Execution', time: cfg.execution === 'interpreted' ? 'Weeks 5–6' : 'Weeks 8–16', text: `Build ${target}. ${cfg.execution === 'interpreted' ? 'Resolve variables ahead of time to keep it usable.' : 'Prototype with a tree-walk evaluator first, so semantics settle before code generation.'}` },
-    { title: 'Runtime', time: 'After that', text: `Add ${collects(cfg) ? '' : `${mem} and `}${conc}${applies('target', cfg) ? `, in a small ${TARGETS[cfg.target].name} library that every program uses` : ''}.${cfg.ffi !== 'none' ? ' Call one small C library early, as it tests how values are laid out.' : ''}` },
-    { title: 'Standard library', time: 'Along the way', text: `Start with text, lists and maps. ${cfg.stdlib === 'large' ? 'Then files and the network, which people will expect from the first day.' : 'Publish files and network as the first packages, which also tests the package manager.'}` },
+    { title: 'Runtime', time: 'After that', text: `Add ${collects(cfg) ? '' : `${mem} and `}${conc}${applies('target', cfg) ? `, in a small ${TARGETS[cfg.target].name} library that every program uses` : ''}.${cfg.ffi !== 'none' ? ' Call one small C library early, as it tests the memory layout of values.' : ''}` },
+    { title: 'Standard library', time: 'Along the way', text: `Start with strings, lists and maps. ${cfg.stdlib === 'large' ? 'Then files and the network, which people will expect from the first day.' : 'Publish files and network as the first packages, which also tests the package manager.'}` },
     { title: 'Modules and packages', time: 'Before others use it', text: `Resolve imports ${{ relative: 'by relative path', root: 'from the project root', search: 'along the search path' }[cfg.resolution]} and ${cfg.registry === 'git' ? 'fetch packages from Git' : 'open a small registry'}. ${cfg.lockfile === 'lock' ? 'Write the lockfile from the first version on.' : 'Without a lockfile, make version selection predictable first.'}` },
     { title: 'Tooling', time: 'Before 1.0', text: `Ship ${[cfg.testing !== 'none' && 'a test runner', cfg.formatter !== 'none' && 'a formatter', cfg.docComments !== 'none' && cfg.docOutput !== 'editor' && 'a documentation generator', cfg.editor === 'lsp' ? 'a language server' : 'syntax highlighting'].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1')}${cfg.toolchain === 'single' ? ', all behind one command' : ', each as its own tool'}.` },
   ];

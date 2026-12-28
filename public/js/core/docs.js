@@ -18,7 +18,7 @@ function linesOf(node, cfg, { write, local }) {
   if (params.length || returns) {
     if (style === 'prose') {
       out.push(...params.map((p) => `${code(local(p.name))} is ${p.about}.`));
-      if (returns) out.push(`Gives ${returns}.`);
+      if (returns) out.push(`Returns ${returns}.`);
     } else if (style === 'tags') {
       out.push('', ...params.map((p) => `@param ${local(p.name)} ${p.about}`));
       if (returns) out.push(`@returns ${returns}`);
@@ -26,7 +26,7 @@ function linesOf(node, cfg, { write, local }) {
       const title = (s) => (isFormatted(cfg) ? `# ${s}` : `${s}:`);
       const item = (s) => (isFormatted(cfg) ? `- ${s}` : `  ${s}`);
       if (params.length) out.push('', title('Arguments'), ...params.map((p) => item(`${code(local(p.name))}: ${p.about}`)));
-      if (returns) out.push('', title('Result'), item(returns));
+      if (returns) out.push('', title('Returns'), item(returns));
     }
   }
   if (example) {

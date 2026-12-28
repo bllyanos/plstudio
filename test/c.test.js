@@ -74,7 +74,7 @@ test('what goes over is looked at on its way', () => {
 
 test('the checker knows what C can take', () => {
   const wrong = (inner, message, library) => refuses(block(inner, library), 'io.print(1)', 'check', message);
-  wrong('fn strlen[T](text: T) Int', /^`strlen` is a function of C, which knows no open types$/);
+  wrong('fn strlen[T](text: T) Int', /^`strlen` is a function of C, which has no generics$/);
   wrong('fn strlen(text) Int', /^`text` in `strlen` needs a type$/);
   wrong('fn f(a: Int, a: Int)', /^two parameters are called `a`$/);
   wrong('fn f(a: List[Int])', /^List\[Int\] does not go over to C\. What does is/);
@@ -100,10 +100,10 @@ test('blocks say what they need', () => {
   syntax('extern fn strlen(text: String) Int\n', /^`extern` names a C library and its functions: extern "libz\.so\.1"/);
   syntax(`pub ${LIBC}`, /stay in this file/);
   syntax(block('pub fn getpid() I32'), /stay in this file/);
-  syntax(block('type Stream'), /^nothing is used of `libc\.so\.6`/);
+  syntax(block('type Stream'), /^nothing of `libc\.so\.6` is used here/);
   syntax(block('type Stream = Int\nfn getpid() I32'), /^only C knows what is in this type/);
   syntax(block('fn getpid() I32, do: 1'), /^a function of C has its body in the library$/);
-  syntax(block('fn getpid() I32 as get'), /is a text: `as "compressBound"`$/);
+  syntax(block('fn getpid() I32 as get'), /is a string: `as "compressBound"`$/);
   syntax(block('fn getpid() I32', 'libc.so.6', ' on two threads'), /`on one thread` or `on other threads`/);
   syntax(block('fn abs(n: I32 = 1) I32'), /cannot have a default value/, { callStyle: 'named' });
   syntax(block('struct S'), /^a C library has `fn` and `type`, found/);

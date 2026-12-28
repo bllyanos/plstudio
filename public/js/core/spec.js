@@ -68,7 +68,7 @@ ${table(cfg, 'runtime', 'concurrency')}
 
 ${table(cfg, 'modules', 'packages', 'tooling', 'docs')}
 
-## 7. Data as Text, Standard Library & Evolution
+## 7. Serialization, Standard Library & Evolution
 
 ${table(cfg, 'formats', 'library')}
 

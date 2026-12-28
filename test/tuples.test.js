@@ -41,7 +41,7 @@ test('a constant is private unless it is pub', () => {
 test('the specification says it', () => {
   const spec = markdownSpec(cfg());
   assert.match(spec, /loop_variable/);
-  assert.match(spec, /`Ok\(\)` is a result that worked/);
-  assert.match(spec, /the first parts that differ decide/);
+  assert.match(spec, /`Ok\(\)` is a success without a value/);
+  assert.match(spec, /A tuple has a lexicographic ordering/);
   assert.doesNotMatch(spec, /\bUnit\b/);
 });

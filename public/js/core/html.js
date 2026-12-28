@@ -80,7 +80,7 @@ export function layoutOf(parts) {
     return place;
   });
   const ends = {
-    text: null, open: 'ends with a `<`. As a text, that is `&lt;`', raw: `ends inside of \`<${r.tag}>\`, so \`</${r.tag}>\` is missing`, comment: 'ends inside of a comment, so `-->` is missing',
+    text: null, open: 'ends with a `<`. As a string, that is `&lt;`', raw: `ends inside of \`<${r.tag}>\`, so \`</${r.tag}>\` is missing`, comment: 'ends inside of a comment, so `-->` is missing',
     quoted: `ends inside of \`${r.name}\`, so a \`${r.quote}\` is missing`,
   };
   const open = r.at === 'code' ? ends.raw : r.at in ends ? ends[r.at] : 'ends inside of a tag, so a `>` is missing';
@@ -109,16 +109,16 @@ export function whyNotHere(p, type, say, is) {
   if (p.isIn) {
     if ((p.name.startsWith('on') && p.name.length > 2) || p.name.startsWith('hx-on')) return `\`${p.name}\` is a script, and a value could become a part of it. Put it into an attribute like \`data-id="${hole}"\`, where the script reads it`;
     if (p.name === 'srcdoc') return '`srcdoc` is a page of its own, and a value could be anything in there';
-    if (p.name === 'style' && !is.isNumber(type)) return `only numbers can stand in \`style\`, as a text could change more than you mean, and this is ${say(type)}. A class for each case works`;
-    if (holdsHtml) return '`Html` cannot stand in an attribute, only a text or a number';
+    if (p.name === 'style' && !is.isNumber(type)) return `only numbers can stand in \`style\`, as a string could change more than you mean, and this is ${say(type)}. A class for each case works`;
+    if (holdsHtml) return '`Html` cannot stand in an attribute, only a string or a number';
     if (name === 'Option' && !p.isWhole) return `only a whole attribute can be missing, like in \`${p.name}="${hole}"\`. Say what stands here for \`None\`, with \`options.unwrap_or\``;
     if (name === 'Option' && ['Option', 'List', ...noText].includes(inner?.name)) return `${say(type)} is no text for a page`;
   }
-  if (p.at === 'raw' && holdsHtml) return `in \`<${p.tag}>\` there are no other elements, so it takes a text and no \`Html\``;
+  if (p.at === 'raw' && holdsHtml) return `in \`<${p.tag}>\` there are no other elements, so it takes a string and no \`Html\``;
   if (!(p.isIn && name === 'Option') && !(p.at === 'text' && holdsHtml)) {
     if (is.isNew(type) && p.at !== 'comment') return `a page would show this like \`${say({ name })}(...)\`. Take the value out: \`#{x.value}\``;
     if (name === 'Option') return 'say what stands in the page for `None`, with `match` or `options.unwrap_or`. Only an `Option[Html]` leaves nothing there';
-    if (name === 'List') return `a page would show this like \`[1, 2]\`. Make ${say(type)} a text, or a List[Html] with \`lists.map\``;
+    if (name === 'List') return `a page would show this like \`[1, 2]\`. Make ${say(type)} a string, or a List[Html] with \`lists.map\``;
     if (noText.includes(name) && name !== 'Tuple' && name !== 'Function' && name !== 'Set') return `${say(type)} is no text for a page`;
   }
   if (!p.isAddress) return null;

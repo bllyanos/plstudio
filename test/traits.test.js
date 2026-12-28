@@ -98,14 +98,14 @@ test('mistakes where a trait is used', () => {
   wrong('print(area(Circle(r: 1)))', /`area` belongs to the trait `Shape`: write `Shape.area`/);
   fails(cfg(), `${SHAPES}print(Shape.size(Circle(r: 1)))`, 'link', /trait `Shape` has no `size`. It lists `area`, `label`/);
   fails(cfg(), `${SHAPES}print(Circle(r: 1).area())`, 'check', /./);
-  fails(cfg({ traits: 'none' }), 'trait A { fn a(n: Self) }', 'syntax', /One function for many types/);
+  fails(cfg({ traits: 'none' }), 'trait A { fn a(n: Self) }', 'syntax', /Ad-hoc polymorphism/);
 });
 
 test('a shape that is a type of its own has one impl', () => {
   const start = 'trait A { fn a(x: Self) -> Int }\nstruct P { n: Int }\nstruct Q { n: Int }\ntype PQ = P | Q\nimpl A for PQ { fn a(x) { x.n } }\n';
   const listed = cfg({ shapeForm: 'types' });
   prints(listed, `${start}print(A.a(P(n: 4)))`, '4');
-  fails(listed, `${start}impl A for P { fn a(x) { 1 } }`, 'check', /`P` is a shape of `PQ`, and both/);
+  fails(listed, `${start}impl A for P { fn a(x) { 1 } }`, 'check', /`P` is a variant of `PQ`, and both/);
 });
 
 test('traits in several files', () => {

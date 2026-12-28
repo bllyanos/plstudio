@@ -67,7 +67,7 @@ const json = (rt, [text, look], loc, type) => readAndCheck(rt, () => parseJson(t
 // ---- types, looked at by a program
 
 const declOf = (rt, of) => rt.decls.get(of.name) ?? rt.decls.get(of.type);
-/** A field or a shape as a program sees it. Where it came from goes along, for `reflection.note`. */
+/** A field or a variant as a program sees it. Where it came from goes along, for `reflection.note`. */
 const placed = (value, of) => { Object.defineProperty(value, 'of', { value: of }); return value; };
 function* fieldsOf(rt, decl, fields, loc, as = 'Field') {
   const out = [];
@@ -125,9 +125,9 @@ export const DATA = {
   'reflection.name': (rt, [of]) => shortName(of.name),
   'reflection.docs': (rt, [of]) => rt.docsOf(declOf(rt, of)),
   'reflection.fields': (rt, [of], loc) => { const decl = declOf(rt, of); return fieldsOf(rt, decl, fieldsIn(decl), loc); },
-  *'reflection.shapes'(rt, [of], loc) {
+  *'reflection.variants'(rt, [of], loc) {
     const decl = declOf(rt, of), out = [];
-    for (const v of decl.kind === 'adt' ? decl.variants : [decl]) out.push(placed(made(rt, 'reflection', 'Shape', { place: place(rt, v, loc), name: shortName(v.name), docs: v === decl ? rt.docsOf(decl) : rt.docsOf(decl, v.name), fields: yield* fieldsOf(rt, decl, v.fields, loc) }, loc), v));
+    for (const v of decl.kind === 'adt' ? decl.variants : [decl]) out.push(placed(made(rt, 'reflection', 'Variant', { place: place(rt, v, loc), name: shortName(v.name), docs: v === decl ? rt.docsOf(decl) : rt.docsOf(decl, v.name), fields: yield* fieldsOf(rt, decl, v.fields, loc) }, loc), v));
     return out;
   },
   'reflection.note': note,

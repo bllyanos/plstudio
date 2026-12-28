@@ -277,7 +277,7 @@ function rewriter(mod, file, order, cfg) {
     }
     if (!spaces.has(module) && libraryModules(cfg).some((m) => m.module === module)) needs(module, loc);
     const target = spaces.get(module);
-    if (!target) fail(`there is no module \`${module}\` here, so \`@${module}.${name}\` says nothing`, loc);
+    if (!target) fail(`there is no module \`${module}\` here, so \`@${module}.${name}\` is unknown`, loc);
     if (target.library && LIBRARY_NOTES[`${module}.${name}`]) return `${module}.${name}`;
     if (target.source && isOne(target.source) && target.source.decls.get(name).public) return target.source.unique.get(name);
     if (!target.decls || !isOne(target)) fail(`module \`${module}\` has no annotation called \`${name}\``, loc);

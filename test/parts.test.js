@@ -30,8 +30,8 @@ test('joins in patterns say what is wrong', () => {
   wrong(['"a" + b + c'], /only one part can be open/);
   wrong(['"a" + "b"'], /everything here is known/);
   wrong(['"" + a'], /nothing is known/);
-  wrong(['"a" + 1'], /joins texts or bytes with one name/);
-  wrong(['"a" + x + b"b"'], /a text and bytes/);
+  wrong(['"a" + 1'], /joins strings or bytes with one name/);
+  wrong(['"a" + x + b"b"'], /a string and bytes/);
   wrong(['"a" + rest', '"ab" + rest'], /never runs/, 'check');
   wrong(['"a" + rest', '"abc"'], /never runs/, 'check');
   wrong(['"a" + rest', '"a" + other'], /never runs/, 'check');
@@ -103,7 +103,7 @@ test('every language that has them prints, runs and describes them', () => {
     const { output, error } = run(code, c);
     assert.equal(error ?? null, null, `${c.name}: ${error?.message}\n${code}`);
     assert.deepEqual(output, expectedOutput('bytes', c), code);
-    if (i % 20 === 0) { const spec = markdownSpec(c); assert.match(spec, /fits a text that starts like this/); assert.match(spec, /takes bytes apart/); }
+    if (i % 20 === 0) { const spec = markdownSpec(c); assert.match(spec, /matches a string with this prefix/); assert.match(spec, /is a binary pattern/); }
   });
   assert.ok(seen.packs > 60, JSON.stringify(seen));
 });

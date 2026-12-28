@@ -51,7 +51,7 @@ test('every language that has it describes it', () => {
     for (const wholePattern of ['as', 'equals']) {
       const c = { ...base, wholePattern };
       if (!wholeSign(c)) continue;
-      if (++seen % 20 === 0) assert.match(markdownSpec(c), /also names the whole value/);
+      if (++seen % 20 === 0) assert.match(markdownSpec(c), /also binds the whole value/);
     }
   }
   assert.ok(seen > 100, String(seen));

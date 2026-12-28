@@ -76,7 +76,7 @@ function wrongType({ ann, way }, isResult, types, cfg, say) {
 /** What is wrong with the declaration of a function, as pairs of a message and a place. */
 export function problemsOf(node, types, cfg, say) {
   const { c, name, symbol, loc } = node, found = [];
-  if (c.open) return [[`\`${name}\` is a function of C, which knows no open types`, loc]];
+  if (c.open) return [[`\`${name}\` is a function of C, which has no generics`, loc]];
   if (!c.library || c.library.includes('\0') || (c.library.includes('/') && !c.library.startsWith('/'))) found.push([`\`${c.library}\` is no name of a C library. It is like \`libz.so.1\`, which the system finds, or a whole path that begins with /`, loc]);
   if (!symbol || symbol.includes('\0')) found.push([`\`${symbol}\` is no name of a function in C`, loc]);
   if (VARIADIC.has(symbol)) found.push([`\`${symbol}\` takes any number of values at its end, and ${cfg.name} cannot hand those to C: they can go another way than others. Take a function without that, or write a small one in C around it`, loc]);

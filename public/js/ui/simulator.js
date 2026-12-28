@@ -42,7 +42,7 @@ function codePanel(runNow) {
 }
 
 // ---- Project ---------------------------------------------------------------
-const SETTINGS = { run: 'Run', test: 'Test', format: 'Format', docs: 'Write the manual', add: 'Add a package', editor: 'Editor' };
+const SETTINGS = { run: 'Run', test: 'Test', format: 'Format', docs: 'Generate the documentation', add: 'Add a package', editor: 'Editor' };
 
 /** The several-file sample from outside: its files, how imports were found, and what the tools write. */
 function projectPanel({ open, runTests }) {
@@ -67,8 +67,8 @@ function projectPanel({ open, runTests }) {
   return {
     el: h('div.panel-scroll', null,
       h('section', null, h('header', null, h('h3', null, 'Files')), files),
-      h('section', null, h('header', null, h('h3', null, 'How each import is found')), trace),
-      h('section', null, h('header', null, h('h3', null, 'Files the tools read and write')), made),
+      h('section', null, h('header', null, h('h3', null, 'Import resolution')), trace),
+      h('section', null, h('header', null, h('h3', null, 'Manifest and generated files')), made),
       h('section', null, h('header', null, h('h3', null, 'Commands'), h('div.panel-tools', null, testButton)), shell)),
     render,
     usesCode: true,
@@ -116,7 +116,7 @@ function lexerPanel() {
   const copyAst = () => { const b = buildOf(); if (b.ast) copyText(JSON.stringify(astDocument(b.ast, getState().config), null, 2), 'AST copied'); else toast('Fix the syntax error first', { kind: 'warn' }); };
   return {
     el: h('div.panel-scroll', null,
-      h('section', null, h('header', null, h('h3', null, 'From source to result')), stages),
+      h('section', null, h('header', null, h('h3', null, 'Compiler pipeline')), stages),
       h('section', null, h('header', null, h('h3', null, 'Token stream'), total), stream, legend),
       h('section', null, h('header', null, h('h3', null, 'Syntax tree'), treeTitle, h('div.panel-tools', null, toggle, h('button.link', { type: 'button', 'aria-label': 'Copy AST', onclick: copyAst }, 'Copy'))), tree)),
     render,
@@ -158,9 +158,9 @@ function scorePanel() {
   };
   return {
     el: h('div.panel-scroll', null,
-      h('section', null, h('header', null, h('h3', null, 'How it scores')), scores),
-      h('section', null, h('header', null, h('h3', null, 'Closest relatives')), family),
-      h('section', null, h('header', null, h('h3', null, 'What to build it with')), stack)),
+      h('section', null, h('header', null, h('h3', null, 'Scores')), scores),
+      h('section', null, h('header', null, h('h3', null, 'Similar languages')), family),
+      h('section', null, h('header', null, h('h3', null, 'Recommended stack')), stack)),
     render,
   };
 }
@@ -171,7 +171,7 @@ function verdict(build, config) {
   const [first] = build.errors;
   const [warning] = build.warnings;
   if (!first && warning) return `Warning, line ${warning.line}: ${warning.message}${build.warnings.length > 1 ? ` (+${build.warnings.length - 1} more)` : ''}`;
-  if (!first) return config.typing === 'dynamic' ? 'Parses cleanly. Types are checked as it runs.' : 'Parses and type-checks cleanly.';
+  if (!first) return config.typing === 'dynamic' ? 'Parses cleanly. Types are checked at runtime.' : 'Parses and type-checks cleanly.';
   return `${first.line ? `Line ${first.line}: ` : ''}${first.message}${build.errors.length > 1 ? ` (+${build.errors.length - 1} more)` : ''}`;
 }
 

@@ -88,7 +88,7 @@ test('annotations are declared and checked', () => {
   wrong('@Name("a")\nstruct P { x: Int }', /write `@json.Name`/, 'link');
   wrong('@json.Nam("a")\nstruct P { x: Int }', /module `json` has no annotation called `Nam`/, 'link');
   wrong('@Column("a", 1) @Column("b", 1)\nstruct P { x: Int }', /stands here twice/);
-  wrong('@Column("a", 1)\nfn f() {}', /stands before a type, a shape or a field/, 'syntax');
+  wrong('@Column("a", 1)\nfn f() {}', /stands before a type, a variant or a field/, 'syntax');
   wrong('struct P { @json.Name("y") x: Int, y: Int }', /`x` and `y` have the same name in JSON: `y`/);
   wrong('type S = A(@json.Name("type") kind: Int) | B', /cannot be called `type` in JSON/);
   fails(cfg({ annotations: 'none' }), '@Column("a")\nstruct P { x: Int }\nio.print(1)', 'syntax', /unexpected character/);
@@ -125,5 +125,5 @@ test('every design prints its sample, and only some have one', () => {
   assert.ok(count > 400, `${count}`);
   assert.match(grammarText(cfg()), /note +=.*"@"/);
   assert.doesNotMatch(grammarText(preset('aether')), /"@"/);
-  assert.ok(fixedRules(cfg()).some((g) => g.title === 'Data as text'));
+  assert.ok(fixedRules(cfg()).some((g) => g.title === 'Serialization'));
 });

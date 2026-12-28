@@ -31,7 +31,7 @@ export function unusedNames(program, cfg, tokens = []) {
 
   const report = (name, entry) => {
     if (entry.used || (byComment ? name === '_' || ignored.has(entry.loc?.line) : name.startsWith('_')) || name.includes('\u00b7')) return;
-    const hides = entry.hides?.loc ? `. It hides the \`${name}\` of line ${entry.hides.loc.line}, which keeps its value` : '';
+    const hides = entry.hides?.loc ? `. It shadows the \`${name}\` of line ${entry.hides.loc.line}, which keeps its value` : '';
     found.push(new PLError(`\`${name}\` is never used${hides || (byComment ? `. Take it out, write \`_\` for it, or end the line with \`${ignoreMark(cfg)}\`` : '. If that is meant, write _ or start the name with it')}`, entry.loc, 'check'));
   };
   const declare = (block, name, loc, { used = false, mutable = changes, state = false } = {}) => {

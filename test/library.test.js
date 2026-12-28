@@ -128,7 +128,7 @@ test('a pattern can say whose shape it means', () => {
   prints(cfg, files('b.Gone'), 'no');
   fails(cfg, files('b.Nope'), 'link', /module `b` has no `Nope`/);
   fails(cfg, files('c.Late'), 'link', /there is no module `c` here/);
-  fails(cfg, files('b.late'), 'syntax', /name of a shape after the module/);
+  fails(cfg, files('b.late'), 'syntax', /name of a variant after the module/);
 });
 
 test('a type can have its module in front', () => {

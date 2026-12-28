@@ -44,7 +44,7 @@ test('`return` and `?` leave the function they stand in', () => {
   prints(a(r), 'fn f(n: Int) -> Int {\n  let g = x => {\n    if x > 1 { return 100 }\n    x\n  }\n  g(n) + g(1)\n}\nprint(f(5))', '101');
   prints(a(r), 'print(["1", "x"] |> map(s => {\n  let n = okOr(parseInt(s), "bad")?\n  Ok(n + 1)\n}))', '[Ok(2), Err("bad")]');
   fails(a(r), 'print(["1"] |> map(s => okOr(parseInt(s), "bad")? + 1))', 'check', /`\?` leaves this function with the error, so this function has to return a Result, not Int/);
-  fails(a(r), 'let g = x => {\n  if x > 1 { return "a" }\n  3\n}\nprint(g(1))', 'check', /gives back one type, and this one gives back Int and String/);
+  fails(a(r), 'let g = x => {\n  if x > 1 { return "a" }\n  3\n}\nprint(g(1))', 'check', /has one return type, and this one returns Int and String/);
   fails(a(r), 'for i in [1] {\n  [i] |> forEach(x => { break })\n}', 'runtime', /`break` outside a loop/);
   fails(a(r), 'fn stops() { break }\nfor i in [1] { stops()\n print(i) }', 'runtime', /`break` outside a loop/);
 });
@@ -84,9 +84,9 @@ test('there is one way to write a range', () => {
 
 test('the export says what sending means where nothing changes', () => {
   const spec = (mutability) => markdownSpec(preset('relay', { mutability, sharing: 'move' }));
-  assert.doesNotMatch(spec('pure_immutable'), /The sender cannot use it afterwards/);
-  assert.match(spec('pure_immutable'), /Programs cannot tell, because nothing ever changes/);
-  assert.match(spec('mutable_default'), /The sender cannot use it afterwards/);
+  assert.doesNotMatch(spec('pure_immutable'), /the sender cannot use the data afterwards/);
+  assert.match(spec('pure_immutable'), /Programs cannot tell, because all data is immutable/);
+  assert.match(spec('mutable_default'), /the sender cannot use the data afterwards/);
 });
 
 test('older designs keep the arrow they had', () => {
