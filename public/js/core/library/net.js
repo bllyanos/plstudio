@@ -123,6 +123,12 @@ function tellEnd(rt, [owner]) {
   if (task?.ref?.starter !== me || !task.ref.actor.node.handlers?.some((h) => h.name === 'Down')) return;
   if (!me.watchers.some((w) => w.watcher === task)) me.watchers.push({ watcher: task, who: me.ref, loc: null });
 }
+/** Like `monitor`, but the news come at once if the other one is gone already. */
+function watch(rt, [owner]) {
+  const me = rt.current, task = rt.find(owner, null), who = task?.ref ?? owner;
+  if (task && !task.done) task.watchers.push({ watcher: me, who, loc: null });
+  else me.mailbox.push({ value: variant('Down', who, 'it has ended already'), asked: null, loc: null });
+}
 const withReceipt = (rt) => { rt.current.receipt = true; };
 const opener = (rt) => rt.current.ref ?? rt.current;
 
@@ -135,6 +141,35 @@ function* pull(rt, line, limit, loc) {
   rt.cancel(due);
   return variant('Ok', some(new Bytes(take(line))));
 }
+
+const MOST_LINE = 65_536;
+/** A whole line without its end. What comes after it stays for the next one. */
+function* pullLine(rt, line, limit, loc) {
+  const due = rt.timer(Number(limit));
+  for (;;) {
+    const all = line.parts.flat(), end = all.indexOf(10);
+    line.parts = all.length ? [all] : [];
+    if (end !== -1) {
+      rt.cancel(due);
+      const own = all.splice(0, end + 1).slice(0, -1);
+      if (own.at(-1) === 13) own.pop();
+      line.size -= end + 1;
+      if (!all.length) line.parts = [];
+      try { return variant('Ok', some(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(new Uint8Array(own)))); } catch { return err('this line is no text in UTF-8'); }
+    }
+    if (all.length > MOST_LINE) return err(`a line is longer than ${MOST_LINE} bytes`);
+    if (line.ended) return all.length ? err('the connection ended in the middle of a line') : variant('Ok', NONE);
+    const size = line.size;
+    yield* rt.wait(() => line.size > size || line.ended || line.closed || due.done, loc);
+    if (line.size === size && !line.ended) return err(`no line came for ${limit} ms`);
+  }
+}
+/** The simulator is one machine, and all its addresses are the same. */
+function bindAt(rt, [address, port], loc) {
+  if (!/^[\d.]+$|:/.test(address)) throw new PLError(`cannot listen at ${address}: this is no address of this machine`, loc);
+  return bind(rt, [port], loc);
+}
+const noUnix = (rt, args, loc) => { throw new PLError('the simulator has no Unix sockets: use a port', loc); };
 
 const noPapers = (rt, args, loc) => { throw new PLError('the simulator has no secure connections, so nobody can show a certificate here', loc); };
 
@@ -160,6 +195,12 @@ export const TCP = {
   'tcp.pull_forever': (rt, [n], loc) => pull(rt, lineOf(rt, n), null, loc),
   'tcp.pull': (rt, [n, limit], loc) => pull(rt, lineOf(rt, n), limit, loc),
   *'tcp.push'(rt, [n, data], loc) { const why = yield* send(rt, lineOf(rt, n), data.data, loc); return why ? err(why) : rt.outcome(null, undefined, loc); },
+  'tcp.pull_line': (rt, [n, limit], loc) => pullLine(rt, lineOf(rt, n), limit, loc),
+  'tcp.leave_because': (rt, [owner, reason]) => leave(rt, owner, reason),
+  'tcp.watch': watch,
+  'tcp.bind_at': bindAt,
+  'tcp.bind_unix': noUnix,
+  'tcp.dial_unix': (rt, [path]) => err(`cannot connect to ${path}: the simulator has no Unix sockets`),
   'tcp.is_quiet': (rt, [n]) => !hasNews(lineOf(rt, n)),
   'tcp.secure': (rt, [n, host]) => { lineOf(rt, n).broken = true; return err(`no secure connection to ${host}: the simulator has none`); },
 };

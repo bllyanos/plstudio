@@ -51,6 +51,56 @@ pub extern fn reply(to: Caller[Void]) Bool
 pub extern fn address[R](caller: Caller[R]) Address
 `,
 
+  archives: `# Zip and tar archives, on the disk and in memory. An archive can come from anybody: names that lead out of the folder, like
+# \`../../x\`, are an \`Err\`, and there is always a limit for what comes out.
+
+## Packs everything in a folder into a file. The end of \`path\` says what it becomes: \`.zip\`, \`.tar\`, \`.tar.gz\` or
+## \`.tgz\`. Links are kept as links, and never followed. The file is there when it is complete, and replaces an old one.
+## A zip has room for 4 GB and 65,534 files.
+##
+## \`\`\`amerta
+## _ = archives.pack("site", "site.tar.gz")
+## \`\`\`
+pub extern fn pack(folder: String, path: String) Result[Void, String]
+
+## Unpacks an archive into a folder, which is created if it does not exist. The content says whether it is a zip, a tar or a
+## \`.tar.gz\`. No more than 1 GB comes out.
+##
+## \`\`\`amerta
+## _ = archives.unpack("upload.zip", "films")
+## \`\`\`
+pub fn unpack(path: String, folder: String) Result[Void, String], do: unpack(path, folder, 1_000_000_000)
+
+## The same with another limit in bytes. There can also be no more than 100,000 files.
+##
+## - Nothing is written outside of the folder: names and links that lead out of it are an \`Err\`, and so are devices.
+## - Files that exist are replaced. A link that stands in the way of a file is replaced too, and one in the way of a
+##   folder is an \`Err\`.
+## - Files get their permissions, but never the right to run as another user.
+## - After an \`Err\`, what was unpacked before it stays. With \`files.temp_folder\` and \`files.rename\`, it is all or
+##   nothing.
+pub extern fn unpack(path: String, folder: String, most: Int) Result[Void, String]
+
+## Creates a zip of files, by their names. The same files always result in the same bytes.
+##
+## \`\`\`amerta
+## packed = archives.zip({"a.txt": b"one", "folder/b.txt": b"two"})?
+## archives.unzip(packed, 1_000)?["folder/b.txt"]  # => b"two"
+## \`\`\`
+pub extern fn zip(files: Map[String, Bytes]) Result[Bytes, String]
+
+## Returns the files of a zip, by their names. More than \`most\` bytes or 100,000 files are an \`Err\`, as a small archive can
+## expand to very much (a zip bomb). Folders and links are left out.
+pub extern fn unzip(data: Bytes, most: Int) Result[Map[String, Bytes], String]
+
+## Creates a tar of files, by their names. \`bytes.gzip\` makes a \`.tar.gz\` of it.
+pub extern fn tar(files: Map[String, Bytes]) Result[Bytes, String]
+
+## Returns the files of a tar, like \`unzip\`. A \`.tar.gz\` is decompressed first, with a limit too:
+## \`bytes.gunzip(data, most)? |> archives.untar(most)\`.
+pub extern fn untar(data: Bytes, most: Int) Result[Map[String, Bytes], String]
+`,
+
   args: `# Parses command-line arguments into a struct: each field is an option, and its type decides which values are valid.
 #
 # \`\`\`amerta
@@ -873,6 +923,219 @@ end
 fn report() Result[Report, String], do: json.read(numbers())
 `,
 
+  cron: `# Schedules like those of cron: every night at three, on the first of a month, every quarter of an hour on weekdays. For a
+# fixed interval, \`cast ... after\` is enough, and \`jobs.repeat\` survives a restart.
+
+import lists
+import log
+import maps
+import math
+import options
+import results
+import strings
+import tasks
+import time
+
+## The times at which something happens. \`cron.parse\` returns one.
+pub struct Schedule do
+  minutes: List[Int]
+  hours: List[Int]
+  days: List[Int]
+  months: List[Int]
+  # From 0 for Sunday to 6.
+  weekdays: List[Int]
+  # Whether one of the two is enough, as both have a restriction.
+  is_either: Bool
+end
+
+MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+WEEKDAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]
+SHORT = {
+  "@hourly": "0 * * * *",
+  "@daily": "0 0 * * *",
+  "@weekly": "0 0 * * 0",
+  "@monthly": "0 0 1 * *",
+  "@yearly": "0 0 1 1 *",
+}
+
+## Parses the five fields of a cron expression: minute, hour, day of the month, month and day of the week.
+##
+## - A field is \`*\` for all, a number, a range like \`9-17\`, or a list of them like \`0,30\`. \`/\` sets a step: \`*/15\`.
+## - Months and days of the week can have names, like \`jan\` and \`mon-fri\`. Sunday is 0 or 7.
+## - If both the day of the month and the day of the week are restricted, one of them is enough, as in every cron.
+## - \`@hourly\`, \`@daily\`, \`@weekly\`, \`@monthly\` and \`@yearly\` are short forms.
+##
+## \`\`\`amerta
+## cron.parse("*/15 9-17 * * mon-fri") |> results.is_ok  # => true
+## cron.parse("61 * * * *")  # => Err("\`61\` is no minute, which goes from 0 to 59")
+## \`\`\`
+pub fn parse(text: String) Result[Schedule, String] do
+  fields = options.unwrap_or(maps.get(SHORT, text), text) |> strings.split(" ") |> lists.filter(field -> field != "")
+  match fields do
+    [minute, hour, day, month, weekday] -> do
+      weekdays = field(weekday, "day of the week", 0, 7, WEEKDAYS)? |> lists.map(n -> n % 7) |> lists.unique
+      Ok(Schedule(
+        minutes: field(minute, "minute", 0, 59, [])?,
+        hours: field(hour, "hour", 0, 23, [])?,
+        days: field(day, "day of the month", 1, 31, [])?,
+        months: field(month, "month", 1, 12, MONTHS)?,
+        weekdays:,
+        is_either: not strings.starts_with(day, "*") and not strings.starts_with(weekday, "*"),
+      ))
+    end
+    _ -> Err("\`#{text}\` needs five fields: minute, hour, day of the month, month and day of the week, like \`0 3 * * *\`")
+  end
+end
+
+fn field(text: String, what: String, from: Int, to: Int, names: List[String]) Result[List[Int], String] do
+  strings.split(text, ",")
+    |> lists.map(part -> numbers(part, what, from, to, names))
+    |> results.all
+    |> results.map(all -> lists.flatten(all) |> lists.unique |> lists.sort)
+end
+
+fn numbers(part: String, what: String, from: Int, to: Int, names: List[String]) Result[List[Int], String] do
+  range, step = match strings.split(part, "/") do
+    [range] -> (range, 1)
+    [range, step] -> (range, strings.parse_int(step) |> options.unwrap_or(0))
+    _ -> (part, 0)
+  end
+  if step < 1 do
+    return Err("\`#{part}\` needs a step after one \`/\`, from 1 on")
+  end
+  first, last = match strings.split(range, "-") do
+    ["*"] -> (from, to)
+    [one] -> do
+      n = number(one, what, from, to, names)?
+      # \`5/10\` goes on until the end.
+      (n, if strings.contains(part, "/") do to else n end)
+    end
+    [a, b] -> (number(a, what, from, to, names)?, number(b, what, from, to, names)?)
+    _ -> return Err("\`#{range}\` is no range, like \`1-5\`")
+  end
+  if first > last do
+    return Err("the range \`#{range}\` ends before it begins")
+  end
+  Ok(first..last |> lists.filter(n -> (n - first) % step == 0))
+end
+
+fn number(text: String, what: String, from: Int, to: Int, names: List[String]) Result[Int, String] do
+  named = lists.enumerate(names) |> lists.find((_, name) -> name == strings.lower(text)) |> options.map((at, _) -> at + from)
+  match if named == None do strings.parse_int(text) else named end do
+    Some(n) when n >= from and n <= to -> Ok(n)
+    _ -> Err("\`#{text}\` is no #{what}, which goes from #{from} to #{to}")
+  end
+end
+
+## Returns the first time after a moment at which a schedule is due, or \`None\` if there is none in the next 10 years, like
+## on the 30th of February.
+##
+## When clocks are set forward, a time that is skipped is due as much later. When they are set back, a time that occurs
+## twice is due once, but a schedule for every hour goes on as if nothing had happened.
+##
+## \`\`\`amerta
+## cron.parse("0 3 * * *") |> results.map(nightly -> cron.next_after(nightly, 0, results.unwrap(time.zone("UTC"))))  # => Ok(Some(10800000))
+## \`\`\`
+pub fn next_after(schedule: Schedule, moment: Int, zone: Zone) Option[Int] do
+  # The next full minute. All zones of today have offsets of whole minutes.
+  date = time.date(moment)
+  soon = time.moment(date with (minute: date.minute + 1, second: 0, millisecond: 0))
+  near = if lists.length(schedule.hours) == 24 do lists.find(0..120 |> lists.map(n -> soon + n * MINUTE), at -> is_due(schedule, at, zone)) else None end
+  if near == None do on_days(schedule, moment, zone, time.date(moment, zone), 3_660) else near end
+end
+
+MINUTE = 60_000
+
+fn is_due(schedule: Schedule, moment: Int, zone: Zone) Bool do
+  date = time.date(moment, zone)
+  lists.contains(schedule.minutes, date.minute) and is_day(schedule, date)
+end
+
+fn is_day(schedule: Schedule, date: Date) Bool do
+  is_day = lists.contains(schedule.days, date.day)
+  is_weekday = lists.contains(schedule.weekdays, time.weekday(time.moment(date)) % 7)
+  lists.contains(schedule.months, date.month) and if schedule.is_either do is_day or is_weekday else is_day and is_weekday end
+end
+
+fn on_days(schedule: Schedule, after: Int, zone: Zone, date: Date, left: Int) Option[Int]
+fn on_days(_, _, _, _, 0), do: None
+fn on_days(schedule, after, zone, date, left) do
+  day = time.date(time.moment(time.Date(year: date.year, month: date.month, day: date.day)))
+  found = if is_day(schedule, day) do
+    schedule.hours
+      |> lists.flat_map(hour -> schedule.minutes |> lists.map(minute -> time.moment(day with (hour:, minute:), zone)))
+      |> lists.find(at -> at > after)
+  else
+    None
+  end
+  match found do
+    Some(at) -> Some(at)
+    None -> on_days(schedule, after, zone, time.date(time.moment(day with (day: day.day + 1))), left - 1)
+  end
+end
+
+## Runs a function whenever a schedule is due, in the local time of a zone. It usually is the child of a supervisor.
+##
+## - Each run has its own actor. A crash is logged, and does not affect the next run.
+## - If the last run is still going, the next one is skipped, with a warning in the log.
+## - Times that pass while the program is not running are lost. \`jobs.repeat\` makes up for them.
+##
+## \`\`\`amerta
+## supervisor App do
+##   restart one
+##   child Cron(nightly(), time.local_zone(), () -> io.print("cleaning up"))
+## end
+##
+## fn nightly() Schedule, do: cron.parse("0 3 * * *") |> results.unwrap
+## \`\`\`
+pub actor Cron(schedule: Schedule, zone: Zone, run: fn()) do
+  state due: Option[Int] = next_after(schedule, time.now(), zone)
+  state is_running: Bool = false
+
+  on Start, do: wait(self, due)
+
+  ## Returns when the next run is due.
+  on Due Option[Int], do: due
+
+  on Look() do
+    now = time.now()
+    match due do
+      Some(at) when at <= now -> do
+        then = next_after(schedule, now, zone)
+        wait(self, then)
+        if is_running do
+          log.warn("a scheduled run is skipped, as the last one still goes on", {"due": time.to_iso(at)})
+        else
+          spawn running(self, run)
+        end
+        next with (due: then, is_running: true)
+      end
+      _ -> wait(self, due)
+    end
+  end
+
+  on Finish(found: Result[Void, String]) do
+    match found do
+      Ok() -> None
+      Err(reason) -> log.error("a scheduled run failed", {"reason": reason})
+    end
+    next with (is_running: false)
+  end
+end
+
+# Somebody can set the clock meanwhile, so it is looked at every minute.
+fn wait(cron: Address[Cron], due: Option[Int])
+fn wait(_, None), do: None
+fn wait(cron, Some(at)) do
+  cast Look on cron after math.min(math.max(at - time.now(), 1), MINUTE)
+end
+
+fn running(cron: Address[Cron], run: fn()) do
+  link cron
+  cast Finish(tasks.await(tasks.async(run), time.infinity)) on cron
+end
+`,
+
   crypto: `# Cryptography: hashes, passwords, tokens, signatures and encryption. Inputs and outputs are \`Bytes\`, and
 # \`bytes.to_hex\` or \`bytes.to_base64\` convert them to strings.
 #
@@ -1305,6 +1568,211 @@ fn closed(parts: List[String], i: Int, separator: String, cell: String, quotes: 
 end
 `,
 
+  dns: `# Looks up names in the domain name system (DNS). Programs seldom need it: \`http\` and \`tcp\` look up the names of hosts by
+# themselves.
+
+import bytes
+import files
+import lists
+import math
+import options
+import random
+import results
+import strings
+import tcp
+import time
+import udp
+
+## Returns the IP addresses of a host, sorted. The operating system looks them up, so names from \`/etc/hosts\` are found
+## too. The timeout is 5 seconds.
+##
+## \`\`\`amerta
+## dns.addresses("127.0.0.1")  # => Ok(["127.0.0.1"])
+## \`\`\`
+pub extern fn addresses(host: String) Result[List[String], String]
+
+## A server that receives mail for a domain. The one with the lowest \`preference\` comes first.
+pub struct MailServer do
+  host: String
+  preference: Int
+end
+
+## Returns the TXT records of a name, for example to check that somebody owns a domain. They come from the name servers in
+## \`/etc/resolv.conf\`, and nothing proves that they are genuine. A name that does not exist is an \`Err\`, and one without
+## such records an empty list.
+pub fn texts(name: String) Result[List[String], String], do: read_texts(name, look_up(name, TXT, servers())?)
+
+## Returns the TXT records that a certain name server knows.
+pub fn texts(name: String, server: Peer) Result[List[String], String], do: read_texts(name, look_up(name, TXT, [server])?)
+
+## Returns the mail servers of a domain (MX records), the preferred one first.
+pub fn mail_servers(name: String) Result[List[MailServer], String], do: read_mail(name, look_up(name, MX, servers())?)
+
+## Returns the mail servers that a certain name server knows.
+pub fn mail_servers(name: String, server: Peer) Result[List[MailServer], String], do: read_mail(name, look_up(name, MX, [server])?)
+
+MX = 15
+TXT = 16
+# How long a server may take, in milliseconds. Each is asked twice.
+PATIENCE = 3_000
+BROKEN = "the name server sent something that makes no sense"
+
+# What a server sent, and where the data of the records are in there. Names in the data can lead to other places.
+struct Answer do
+  message: Bytes
+  records: List[(Int, Bytes)]
+end
+
+fn read_texts(name: String, answer: Answer) Result[List[String], String] do
+  answer.records
+    |> lists.map((_, data) -> strings.from_bytes(options.ok_or(joined(data, []), BROKEN)?) |> results.map_err(_ -> BROKEN))
+    |> results.all
+    |> results.map_err(why -> "#{name}: #{why}")
+end
+
+# A text has parts of up to 255 bytes.
+fn joined(data: Bytes, found: List[Bytes]) Option[Bytes]
+fn joined(<<size: U8, part: Bytes(size) | rest>>, found), do: joined(rest, lists.append(found, part))
+fn joined(b"", found), do: Some(bytes.join(found))
+fn joined(_, _), do: None
+
+fn read_mail(name: String, answer: Answer) Result[List[MailServer], String] do
+  found = answer.records |> lists.map((at, data) -> mail_server(answer.message, at, data)) |> options.all
+  Ok(options.ok_or(found, "#{name}: #{BROKEN}")? |> lists.sort_by(one -> one.preference))
+end
+
+fn mail_server(message: Bytes, at: Int, data: Bytes) Option[MailServer] do
+  match data do
+    <<preference: U16 | _>> -> Some(MailServer(host: name_at(message, at + 2, [])?, preference: math.to_int(preference)))
+    _ -> None
+  end
+end
+
+fn servers() List[Peer] do
+  lines = files.lines("/etc/resolv.conf") |> results.unwrap_or([])
+  found = lines |> lists.map(words) |> lists.filter_map(line -> match line do
+    ["nameserver", address | _] -> Some(udp.Peer(address:, port: 53))
+    _ -> None
+  end)
+  if found == [] do [udp.Peer(address: "127.0.0.1", port: 53)] else found end
+end
+
+fn words(line: String) List[String] do
+  strings.replace(line, "\\t", " ") |> strings.split(" ") |> lists.filter(word -> word != "")
+end
+
+fn look_up(name: String, kind: Int, servers: List[Peer]) Result[Answer, String] do
+  ask_each(question(name, kind)?, kind, servers + servers, "there is no name server")
+    |> results.map_err(why -> "#{name}: #{why}")
+end
+
+# A server that knows that there is nothing has answered, and one that does not work has not.
+fn ask_each(question: Bytes, kind: Int, servers: List[Peer], why: String) Result[Answer, String]
+fn ask_each(_, _, [], why), do: Err(why)
+fn ask_each(question, kind, [server | rest], _) do
+  id = random.int(0, 65_535)
+  match ask(<<id: U16>> + question, server) |> results.then(message -> read(message, id, kind)) do
+    Ok(Some(answer)) -> Ok(answer)
+    Ok(None) -> Err("there is no such name")
+    Err(why) -> ask_each(question, kind, rest, why)
+  end
+end
+
+# Everything but the number in front. The last part says that a longer answer is welcome.
+fn question(name: String, kind: Int) Result[Bytes, String] do
+  labels = (if strings.ends_with(name, ".") do strings.slice(name, 0, strings.length(name) - 1) else name end)
+    |> strings.split(".")
+    |> lists.map(strings.bytes)
+  is_right = labels |> lists.all(label -> bytes.length(label) > 0 and bytes.length(label) < 64)
+  if not is_right or strings.length(name) > 253 do
+    return Err("\`#{name}\` cannot be a name in the domain name system")
+  end
+  parts = labels |> lists.map(label -> <<bytes.length(label): U8, label: Bytes>>) |> bytes.join
+  Ok(<<0x0100: U16, 1: U16, 0: U16, 0: U16, 1: U16, parts: Bytes, 0: U8, kind: U16, 1: U16, 0: U8, 41: U16, 1232: U16, 0: U32, 0: U16>>)
+end
+
+fn ask(question: Bytes, server: Peer) Result[Bytes, String] do
+  match udp.ask(server.address, server.port, question, PATIENCE)? do
+    # It was cut, as it is too long for a packet.
+    <<_: U16, flags: U16 | _>> when flags / 512 % 2 == 1 -> ask_long(question, server)
+    message -> Ok(message)
+  end
+end
+
+fn ask_long(question: Bytes, server: Peer) Result[Bytes, String] do
+  connection = tcp.open(server.address, server.port)?
+  defer cast Close on connection
+  call Write(<<bytes.length(question): U16, question: Bytes>>) on connection?
+  receive_all(connection, b"", time.ticks() + PATIENCE)
+end
+
+fn receive_all(connection: Address[OpenConnection], came: Bytes, until: Int) Result[Bytes, String]
+fn receive_all(_, <<size: U16, message: Bytes(size) | _>>, _), do: Ok(message)
+fn receive_all(connection, came, until) do
+  match call Read(until - time.ticks()) on connection within time.infinity? do
+    Some(more) -> receive_all(connection, came + more, until)
+    None -> Err("the name server closed the connection too early")
+  end
+end
+
+# \`Ok(None)\` is a name that does not exist.
+fn read(message: Bytes, id: Int, kind: Int) Result[Option[Answer], String] do
+  match message do
+    <<same: U16, flags: U16, questions: U16, count: U16, _: U32 | _>> when math.to_int(same) == id and flags >= 0x8000 ->
+      match flags % 16 do
+        0 -> do
+          at = options.ok_or(skip_questions(message, 12, math.to_int(questions)), BROKEN)?
+          Ok(Some(Answer(message:, records: options.ok_or(records(message, at, math.to_int(count), kind, []), BROKEN)?)))
+        end
+        3 -> Ok(None)
+        code -> Err("the name server refused with code #{code}")
+      end
+    _ -> Err(BROKEN)
+  end
+end
+
+fn from(message: Bytes, at: Int) Bytes, do: bytes.slice(message, at, bytes.length(message))
+
+fn skip_questions(message: Bytes, at: Int, count: Int) Option[Int]
+fn skip_questions(_, at, 0), do: Some(at)
+fn skip_questions(message, at, count), do: skip_questions(message, after_name(message, at)? + 4, count - 1)
+
+fn records(message: Bytes, at: Int, count: Int, kind: Int, found: List[(Int, Bytes)]) Option[List[(Int, Bytes)]]
+fn records(_, _, 0, _, found), do: Some(found)
+fn records(message, at, count, kind, found) do
+  start = after_name(message, at)?
+  match from(message, start) do
+    <<own: U16, _: U16, _: U32, size: U16, data: Bytes(size) | _>> -> do
+      found = if math.to_int(own) == kind do lists.append(found, (start + 10, data)) else found end
+      records(message, start + 10 + math.to_int(size), count - 1, kind, found)
+    end
+    _ -> None
+  end
+end
+
+fn after_name(message: Bytes, at: Int) Option[Int] do
+  match from(message, at) do
+    <<0: U8 | _>> -> Some(at + 1)
+    <<size: U8, _: Bytes(size) | _>> when size < 64 -> after_name(message, at + 1 + math.to_int(size))
+    <<size: U8, _: U8 | _>> when size >= 192 -> Some(at + 2)
+    _ -> None
+  end
+end
+
+# The rest of a name can stand further in front. It always goes back, so this ends.
+fn name_at(message: Bytes, at: Int, labels: List[String]) Option[String] do
+  match from(message, at) do
+    <<0: U8 | _>> -> Some(lists.join(labels, "."))
+    <<size: U8, label: Bytes(size) | _>> when size < 64 and lists.length(labels) < 128 -> do
+      text = strings.from_bytes(label) |> results.ok
+      name_at(message, at + 1 + math.to_int(size), lists.append(labels, text?))
+    end
+    <<to: U16 | _>> when to >= 0xc000 and math.to_int(to) - 0xc000 < at -> name_at(message, math.to_int(to) - 0xc000, labels)
+    _ -> None
+  end
+end
+`,
+
   files: `# Files and folders. \`files.read\` and \`files.write\` take a path and read or write a whole
 # file. To read or write step by step, open the file with \`files.open\`. An open file is an actor, so
 # several actors can share it, one message after the other, and it is closed when the actor that opened it ends:
@@ -1313,6 +1781,12 @@ end
 # log = files.open("app.log", Adding)?
 # call WriteLine("ready") on log?
 # \`\`\`
+#
+# \`files.walk\` and \`files.glob\` find files, and the module \`paths\` takes paths apart.
+
+import lists
+import paths
+import strings
 
 ## Reads a whole file as a string. An \`Err\` says why it cannot be read.
 pub extern fn read(path: String) Result[String, String]
@@ -1339,11 +1813,157 @@ pub extern fn exists(path: String) Bool
 ## Deletes a file or an empty folder.
 pub extern fn delete(path: String) Result[Void, String]
 
+## Deletes a file, or a folder with everything in it. Symbolic links in there are deleted, and what they lead to
+## stays. It is no error if nothing exists at \`path\`. After an \`Err\` a part may be gone.
+pub extern fn delete_all(path: String) Result[Void, String]
+
 ## Returns the names of the entries of a folder, sorted.
 pub extern fn list(folder: String) Result[List[String], String]
 
 ## Creates a folder and its parent folders. It is no error if it exists already.
 pub extern fn make_folder(path: String) Result[Void, String]
+
+## Copies a file with its permissions. An existing file at \`to\` is overwritten.
+pub extern fn copy(from: String, to: String) Result[Void, String]
+
+## Copies a file, or a folder with everything in it. Files that exist only in \`to\` stay there. Symbolic links are
+## copied as links. Sockets, pipes and devices are an \`Err\`.
+pub extern fn copy_all(from: String, to: String) Result[Void, String]
+
+## Renames or moves a file or folder, in one step. An existing file at \`to\` is replaced. Both have to be on the same
+## file system: otherwise use \`copy_all\` and \`delete_all\`.
+pub extern fn rename(from: String, to: String) Result[Void, String]
+
+## Writes \`text\` to a file in one step: another program, or this one after a power failure, finds either the old
+## contents or all of the new ones. It takes longer than \`write\`, as it waits until the disk has everything.
+pub extern fn write_atomic(path: String, text: String) Result[Void, String]
+
+## Writes bytes to a file in one step, like \`write_atomic\`.
+pub extern fn write_bytes_atomic(path: String, data: Bytes) Result[Void, String]
+
+## Creates an empty folder for temporary files and returns its path. Only this user can open it, and it is deleted
+## with everything in it when the actor that called this ends.
+##
+## \`\`\`amerta
+## folder = files.temp_folder()?
+## files.write("#{folder}/notes.txt", "gone soon")?
+## \`\`\`
+pub extern fn temp_folder() Result[String, String]
+
+## Creates an empty temporary file and returns its path. Only this user can open it, and it is deleted
+## when the actor that called this ends.
+pub extern fn temp_file() Result[String, String]
+
+## What can be at a path. \`Other\` is a socket, a pipe or a device.
+pub type Kind =
+  | File
+  | Folder
+  | Link
+  | Other
+
+## The metadata of a file or folder. \`size\` is in bytes, \`changed\` the Unix timestamp in milliseconds of the last
+## change of its contents, and \`mode\` its permissions as in \`chmod\`, like \`644\`.
+pub struct Info do
+  path: String
+  kind: Kind
+  size: Int
+  changed: Int
+  mode: String
+end
+
+## Returns the metadata of a file or folder. Symbolic links are followed.
+##
+## \`\`\`amerta
+## files.info("/")?.kind  # => Folder
+## \`\`\`
+pub extern fn info(path: String) Result[Info, String]
+
+## Returns the metadata of the link itself, if there is a symbolic link at \`path\`.
+pub extern fn link_info(path: String) Result[Info, String]
+
+## Returns the metadata of all entries of a folder, sorted by name. Symbolic links are not followed.
+pub extern fn entries(folder: String) Result[List[Info], String]
+
+## Returns everything in a folder, recursively and sorted, each folder before what is in it. Symbolic links
+## are not followed.
+##
+## \`\`\`amerta
+## #| import maps
+## entries = files.walk("programs")?
+## sources = entries |> lists.filter(one -> paths.extension(one.path) == "amt")
+## #| _ = sources
+## \`\`\`
+pub fn walk(folder: String) Result[List[Info], String], do: walk(folder, _ -> true)
+
+## Returns everything in a folder like \`walk\`, but only enters the folders for which \`enters\` returns \`true\`:
+## \`files.walk(".", folder -> paths.name(folder.path) != ".git")\`. The others are in the result, without what is
+## in them.
+pub fn walk(folder: String, enters: fn(Info) Bool) Result[List[Info], String], do: walk_on(entries(folder)?, 0, enters, [])
+
+fn walk_on(all: List[Info], at: Int, enters: fn(Info) Bool, found: List[Info]) Result[List[Info], String] do
+  match lists.get(all, at) do
+    Some(one) when one.kind == Folder and enters(one) ->
+      walk_on(all, at + 1, enters, walk_on(entries(one.path)?, 0, enters, lists.append(found, one))?)
+    Some(one) -> walk_on(all, at + 1, enters, lists.append(found, one))
+    None -> Ok(found)
+  end
+end
+
+## Returns the paths of all files and folders that match a pattern as in \`paths.matches\`, sorted. Folders that
+## cannot be read are skipped. \`**\` does not follow symbolic links.
+##
+## \`\`\`amerta
+## files.glob("docs/guide/w*.md")  # => ["docs/guide/web-apps.md", "docs/guide/web.md"]
+## \`\`\`
+pub fn glob(pattern: String) List[String] do
+  parts = paths.normalize(pattern) |> strings.split("/") |> lists.filter(part -> part != "")
+  search(if paths.is_absolute(pattern) do "/" else "" end, parts) |> lists.unique |> lists.sort
+end
+
+fn search(folder: String, parts: List[String]) List[String]
+fn search(_, []), do: []
+fn search(folder, ["**" | rest]) do
+  inner = entries_of(folder) |> lists.filter(one -> not strings.starts_with(paths.name(one.path), "."))
+  deeper = inner |> lists.filter(one -> one.kind == Folder) |> lists.flat_map(one -> search(one.path, ["**" | rest]))
+  here = if rest == [] do lists.map(inner, one -> one.path) else search(folder, rest) end
+  here + deeper
+end
+
+fn search(folder, [part | rest]) do
+  found = if has_pattern(part) do
+    entries_of(folder)
+      |> lists.map(one -> one.path)
+      |> lists.filter(path -> paths.matches_name(paths.name(path), part))
+  else
+    [paths.join(folder, strings.replace(part, "\\\\", ""))] |> lists.filter(exists)
+  end
+  if rest == [] do found else lists.flat_map(found, path -> search(path, rest)) end
+end
+
+fn has_pattern(part: String) Bool, do: lists.any(["*", "?", "[", "{"], sign -> strings.contains(part, sign))
+
+fn entries_of(folder: String) List[Info] do
+  match entries(if folder == "" do "." else folder end) do
+    Ok(all) when folder == "" -> lists.map(all, one -> one with (path: paths.normalize(one.path)))
+    Ok(all) -> all
+    Err(_) -> []
+  end
+end
+
+## Creates a symbolic link at \`path\` that leads to \`target\`. A relative target starts at the folder of the link, and
+## does not have to exist.
+pub extern fn link(path: String, target: String) Result[Void, String]
+
+## Returns where a symbolic link leads, as it is written in the link.
+pub extern fn link_target(path: String) Result[String, String]
+
+## Returns the absolute path without any symbolic links and \`..\`. Everything in it has to exist. So
+## \`paths.is_inside(files.resolve(path)?, files.resolve(folder)?)\` is \`true\` only if the file really is in the
+## folder.
+pub extern fn resolve(path: String) Result[String, String]
+
+## Sets the permissions of a file or folder, as in \`chmod\`: \`files.set_mode("deploy.sh", "755")\`.
+pub extern fn set_mode(path: String, mode: String) Result[Void, String]
 
 ## The mode in which a file is opened.
 pub type Access =
@@ -6026,6 +6646,572 @@ fn gather[A](list: List[Option[A]], at: Int, found: List[A]) Option[List[A]] do
 end
 `,
 
+  paths: `# File paths as strings: their parts, and how they fit together. These functions only look at the text of a path
+# and not at the disk, so they work for files that do not exist, and know nothing of symbolic links. A path
+# has \`/\` between its parts, and one that starts with \`/\` is absolute.
+#
+# \`\`\`amerta
+# "/srv/films" |> paths.join("alien.mp4")          # => "/srv/films/alien.mp4"
+# "/srv/films/alien.mp4" |> paths.with_extension("txt") |> paths.name  # => "alien.txt"
+# \`\`\`
+
+import lists
+import options
+import regex
+import strings
+import system
+
+## Joins two paths and normalizes the result. An absolute second path is appended too. For a path that comes
+## from outside there is \`join_inside\`.
+##
+## \`\`\`amerta
+## paths.join("films/new", "../old/a.mp4")  # => "films/old/a.mp4"
+## \`\`\`
+pub fn join(path: String, other: String) String do
+  if path == "" do
+    normalize(other)
+  else
+    normalize("#{path}/#{other}")
+  end
+end
+
+## Joins a folder and a path that comes from outside, like the name of an upload. An absolute path, or one that
+## leads out of the folder with \`..\`, is an \`Err\`. A symbolic link in the folder can still lead out: see \`files.resolve\`.
+##
+## \`\`\`amerta
+## paths.join_inside("/srv/films", "new/a.mp4")   # => Ok("/srv/films/new/a.mp4")
+## paths.join_inside("/srv/films", "../keys.pem") # => Err("../keys.pem leads out of the folder")
+## \`\`\`
+pub fn join_inside(folder: String, path: String) Result[String, String] do
+  plain = normalize(path)
+  if strings.contains(path, "\\0") do
+    Err("a path cannot contain a zero byte")
+  elsif is_absolute(path) do
+    Err("#{path} is an absolute path")
+  elsif leads_out(plain) do
+    Err("#{path} leads out of the folder")
+  else
+    Ok(join(folder, plain))
+  end
+end
+
+## Returns the path without \`.\`, \`..\` and \`/\` that it does not need. The empty path becomes \`.\`.
+##
+## \`\`\`amerta
+## paths.normalize("a//b/./../c/")  # => "a/c"
+## \`\`\`
+pub fn normalize(path: String) String do
+  is_rooted = is_absolute(path)
+  text = strings.split(path, "/") |> lists.reduce([], (kept, part) -> add(kept, part, is_rooted)) |> lists.join("/")
+  if is_rooted do
+    "/" + text
+  elsif text == "" do
+    "."
+  else
+    text
+  end
+end
+
+fn add(kept: List[String], part: String, is_rooted: Bool) List[String]
+fn add(kept, "", _), do: kept
+fn add(kept, ".", _), do: kept
+fn add(kept, "..", is_rooted) do
+  match lists.last(kept) do
+    Some(last) when last != ".." -> lists.take(kept, lists.length(kept) - 1)
+    _ when is_rooted -> kept
+    _ -> lists.append(kept, "..")
+  end
+end
+
+fn add(kept, part, _), do: lists.append(kept, part)
+
+## Returns the folder that contains the path. The parent of \`/\` is \`/\`.
+##
+## \`\`\`amerta
+## paths.parent("films/a.mp4")  # => "films"
+## paths.parent("a.mp4")        # => "."
+## \`\`\`
+pub fn parent(path: String) String, do: join(path, "..")
+
+## Returns the last part of the path, or the empty string if there is none, as for \`/\`.
+##
+## \`\`\`amerta
+## paths.name("films/a.mp4")  # => "a.mp4"
+## \`\`\`
+pub fn name(path: String) String do
+  strings.split(path, "/") |> lists.filter(part -> part != "") |> lists.last |> options.unwrap_or("")
+end
+
+## Returns the name without its extension.
+##
+## \`\`\`amerta
+## paths.stem("films/a.tar.gz")  # => "a.tar"
+## \`\`\`
+pub fn stem(path: String) String do
+  match extension(path) do
+    "" -> name(path)
+    ending -> strings.slice(name(path), 0, strings.length(name(path)) - strings.length(ending) - 1)
+  end
+end
+
+## Returns what follows the last dot of the name, or the empty string if there is no extension. The dot at the
+## start of a hidden file is none.
+##
+## \`\`\`amerta
+## paths.extension("films/a.mp4")  # => "mp4"
+## paths.extension(".bashrc")      # => ""
+## \`\`\`
+pub fn extension(path: String) String do
+  match strings.split(name(path), ".") |> lists.reverse do
+    [_] -> ""
+    [_, ""] -> ""
+    [ending | _] -> ending
+    [] -> ""
+  end
+end
+
+## Replaces the extension of the path, or adds one. An empty \`ending\` removes it. A path without a name, like \`/\` or
+## \`..\`, stays as it is.
+##
+## \`\`\`amerta
+## paths.with_extension("films/a.mp4", "srt")  # => "films/a.srt"
+## \`\`\`
+pub fn with_extension(path: String, ending: String) String do
+  match name(path) do
+    "" -> path
+    "." -> path
+    ".." -> path
+    _ -> parent(path) |> join(if ending == "" do stem(path) else "#{stem(path)}.#{ending}" end)
+  end
+end
+
+## Returns \`true\` if the path starts with \`/\`.
+pub fn is_absolute(path: String) Bool, do: strings.starts_with(path, "/")
+
+## Returns the path as an absolute one, starting from the current folder of the program.
+pub fn absolute(path: String) String do
+  if is_absolute(path) do normalize(path) else join(system.current_folder(), path) end
+end
+
+## Returns the path as seen from a folder, or \`None\` if that cannot be said: if only one of the two is absolute, or
+## if \`folder\` starts with \`..\`.
+##
+## \`\`\`amerta
+## paths.relative("/srv/films/a.mp4", "/srv")   # => Some("films/a.mp4")
+## paths.relative("/srv/a.mp4", "/srv/films")   # => Some("../a.mp4")
+## \`\`\`
+pub fn relative(path: String, folder: String) Option[String] do
+  if is_absolute(path) != is_absolute(folder) do
+    return None
+  end
+  below(parts(path), parts(folder))
+end
+
+fn parts(path: String) List[String] do
+  normalize(path) |> strings.split("/") |> lists.filter(part -> part != "" and part != ".")
+end
+
+fn below(path: List[String], folder: List[String]) Option[String]
+fn below([a | path], [b | folder]) when a == b, do: below(path, folder)
+fn below(path, folder) do
+  if lists.contains(folder, "..") do
+    None
+  else
+    Some(normalize(lists.join(lists.map(folder, _ -> "..") + path, "/")))
+  end
+end
+
+## Returns \`true\` if the path is the folder or something in it. The disk is not asked, so links are not followed.
+##
+## \`\`\`amerta
+## paths.is_inside("/srv/films/../keys.pem", "/srv/films")  # => false
+## \`\`\`
+pub fn is_inside(path: String, folder: String) Bool do
+  match relative(path, folder) do
+    Some(found) -> not leads_out(found)
+    None -> false
+  end
+end
+
+fn leads_out(plain: String) Bool, do: plain == ".." or strings.starts_with(plain, "../")
+
+## Returns \`true\` if the whole path matches a pattern, as in a shell: \`*\` is any part of a name, \`?\` one character,
+## \`[a-z]\` one of several, \`[!a-z]\` any other, \`{jpg,png}\` one of these texts, and \`**\` any number of folders. A
+## backslash takes the special meaning away. Hidden names, which start with a dot, need a dot in the pattern too.
+##
+## \`\`\`amerta
+## paths.matches("src/rt/heap.rs", "src/**/*.rs")   # => true
+## paths.matches("src/rt/heap.rs", "src/*.{rs,py}") # => false
+## \`\`\`
+pub fn matches(path: String, pattern: String) Bool do
+  if is_absolute(path) != is_absolute(pattern) do
+    return false
+  end
+  fits(parts(path), lists.map(parts(pattern), in_regex), 0, 0, None)
+end
+
+## Returns \`true\` if a single name matches a pattern without \`/\`.
+pub fn matches_name(name: String, pattern: String) Bool, do: fits_name(name, in_regex(pattern))
+
+# After a \`**\` it is tried at each later place. Only the last one has to be: it can skip whatever one before it can.
+fn fits(names: List[String], patterns: List[String], n: Int, p: Int, last: Option[(Int, Int)]) Bool do
+  match (lists.get(names, n), lists.get(patterns, p), last) do
+    (_, Some("**"), _) -> fits(names, patterns, n, p + 1, Some((n, p + 1)))
+    (None, None, _) -> true
+    (Some(name), Some(pattern), _) when fits_name(name, pattern) -> fits(names, patterns, n + 1, p + 1, last)
+    (Some(_), _, Some((from, after))) when not is_hidden(names[from]) -> fits(names, patterns, from + 1, after, Some((from + 1, after)))
+    _ -> false
+  end
+end
+
+fn is_hidden(name: String) Bool, do: strings.starts_with(name, ".")
+
+fn fits_name(name: String, pattern: String) Bool do
+  (not is_hidden(name) or strings.starts_with(pattern, r"\\.")) and regex.matches(name, pattern)
+end
+
+fn in_regex(pattern: String) String
+fn in_regex("**"), do: "**"
+fn in_regex(pattern), do: translate(strings.chars(pattern), false, "")
+
+fn translate(letters: List[String], in_braces: Bool, done: String) String
+fn translate([], _, done), do: done
+fn translate(["\\\\", letter | rest], in_braces, done), do: translate(rest, in_braces, done + regex.escape(letter))
+fn translate(["*" | rest], in_braces, done), do: translate(rest, in_braces, done + r"[^/]*")
+fn translate(["?" | rest], in_braces, done), do: translate(rest, in_braces, done + r"[^/]")
+fn translate(["{" | rest], false, done) when lists.contains(rest, "}"), do: translate(rest, true, done + "(?:")
+fn translate(["," | rest], true, done), do: translate(rest, true, done + "|")
+fn translate(["}" | rest], true, done), do: translate(rest, false, done + ")")
+fn translate(["[", "!" | rest], in_braces, done) when lists.contains(rest, "]"), do: one_of(rest, in_braces, done + "[^/")
+fn translate(["[" | rest], in_braces, done) when lists.contains(rest, "]"), do: one_of(rest, in_braces, done + "[")
+fn translate([letter | rest], in_braces, done), do: translate(rest, in_braces, done + regex.escape(letter))
+
+fn one_of(letters: List[String], in_braces: Bool, done: String) String
+fn one_of(["]" | rest], in_braces, done), do: translate(rest, in_braces, done + "]")
+fn one_of(["-" | rest], in_braces, done), do: one_of(rest, in_braces, done + "-")
+fn one_of([letter | rest], in_braces, done), do: one_of(rest, in_braces, done + regex.escape(letter))
+fn one_of([], _, done), do: done
+`,
+
+  processes: `# Runs other programs. The arguments are a list and no shell reads them, so a file name with spaces, quotes or \`;\` in it is
+# only a file name.
+#
+# \`\`\`amerta
+# processes.output("echo", ["two words"])  # => Ok("two words")
+# \`\`\`
+#
+# \`processes.output\` is for what a program writes, \`processes.run\` also returns the exit code, and \`processes.start\` sends
+# the output to an actor while the program still runs. A program ends along with the actor that waits for it or
+# receives its output, however that ends, and so does everything that it started in the background.
+
+import actors
+import bytes
+import lists
+import results
+import strings
+import tasks
+import time
+
+## What to run, and how.
+pub struct Command do
+  ## A name that is looked up in the variable \`PATH\`, or a path with a \`/\`.
+  program: String
+  args: List[String] = []
+  ## Its current folder. The default is that of this program.
+  folder: Option[String] = None
+  ## Environment variables, in addition to those of this program.
+  variables: Map[String, String] = {}
+  ## If this is \`false\`, it only gets \`variables\`. Without a \`PATH\` in there, \`program\` is best a path.
+  inherits: Bool = true
+  ## What it reads from its standard input.
+  input: Bytes = b""
+  ## With \`processes.start\`, keeps the standard input open for \`call Input on process\`.
+  takes_input: Bool = false
+  ## The timeout in milliseconds, after which it is killed. The default is none.
+  timeout: Option[Int] = None
+  ## The limit for each of the two outputs in bytes, for \`processes.run\` and \`processes.output\`.
+  most: Int = 100_000_000
+end
+
+## The outcome of a program that has ended.
+pub struct Finished do
+  ## The exit code: 0 means success. If a signal ended it, this is 128 plus the number of the signal.
+  code: Int
+  ## What it wrote to its standard output.
+  output: Bytes
+  ## What it wrote to its standard error.
+  errors: Bytes
+end
+
+## Runs a program to its end, and returns its output and its exit code. An \`Err\` means that it could not be started, took
+## longer than its timeout, or wrote too much. An exit code other than 0 is no \`Err\`.
+##
+## \`\`\`amerta
+## done = processes.run("sh", ["-c", "echo hello; exit 3"])?
+## done.code    # => 3
+## done.output  # => b"hello\\n"
+## \`\`\`
+pub fn run(program: String, args: List[String]) Result[Finished, String], do: run(Command(program:, args:))
+
+## Runs a command, with a folder, variables, input or a timeout.
+##
+## \`\`\`amerta
+## sort = processes.Command(program: "sort", input: b"b\\na\\n", timeout: Some(60_000))
+## processes.run(sort)?.output  # => b"a\\nb\\n"
+## \`\`\`
+pub fn run(command: Command) Result[Finished, String] do
+  collector = spawn Collector(command, opener())
+  match start(command with (timeout: None, takes_input: false), _ -> collector) do
+    Ok(_) -> call Outcome on collector within time.infinity
+    Err(why) -> do
+      cast Close on collector
+      Err(why)
+    end
+  end
+end
+
+## Runs a program and returns its standard output as a string, without whitespace at the end. An exit code other than 0 is
+## an \`Err\` with what it wrote to its standard error.
+##
+## \`\`\`amerta
+## processes.output("sh", ["-c", "echo no >&2; exit 1"])  # => Err("sh ended with exit code 1: no")
+## \`\`\`
+pub fn output(program: String, args: List[String]) Result[String, String], do: output(Command(program:, args:))
+
+## Runs a command and returns its output as a string.
+pub fn output(command: Command) Result[String, String] do
+  done = run(command)?
+  if done.code == 0 do
+    text = strings.from_bytes(done.output) |> results.map_err(why -> "the output of #{command.program}: #{why}")?
+    return Ok(strings.trim_end(text))
+  end
+  errors = strings.from_bytes(done.errors) |> results.unwrap_or("") |> strings.trim
+  # The reason mostly stands at the end.
+  length = strings.length(errors)
+  said = if length > 2000 do "…" + strings.slice(errors, length - 2000, length) else errors end
+  Err("#{command.program} ended with exit code #{done.code}#{if said == "" do "" else ": " + said end}")
+end
+
+## Runs a program that uses the terminal of this one, like an editor, and returns its exit code. It reads the same
+## standard input, and its output appears at once. Ctrl-C reaches both programs. Of a \`Command\`, \`input\`, \`timeout\`
+## and \`most\` do not apply.
+pub fn attach(program: String, args: List[String]) Result[Int, String], do: attach(Command(program:, args:))
+pub extern fn attach(command: Command) Result[Int, String]
+
+## The program has an actor for each process that it starts, which implements this protocol to receive its output.
+pub protocol Receiver do
+  ## Bytes from its standard output, in pieces of any size.
+  on Output(data: Bytes)
+  ## Bytes from its standard error.
+  on Errors(data: Bytes)
+  ## It has ended, with this exit code. This is the last message.
+  on Exit(code: Int)
+end
+
+## Starts a program and returns its actor. \`start\` returns the actor that receives the output. If that one ends, the program
+## is killed. While it is still handling a message, nothing more is read, so a program that writes too fast has to
+## wait.
+##
+## \`\`\`amerta
+## actor Prints do
+##   on Output(data: Bytes), do: io.print(bytes.length(data))
+##   on Errors(_: Bytes), do: None
+##   on Exit(code: Int) do
+##     io.print("exit code", code)
+##     stop
+##   end
+## end
+##
+## fn main() do
+##   build = processes.Command(program: "make", folder: Some("site"))
+##   match processes.start(build, _ -> spawn Prints()) do
+##     Ok(process) -> cast Stop(5_000) on process after 60_000
+##     Err(why) -> io.print(why)
+##   end
+## end
+## \`\`\`
+pub fn start(command: Command, start: fn(Address[Process]) Address[Receiver]) Result[Address[Process], String] do
+  number = launch(command)?
+  process = spawn Process(Handle(number:), command, start)
+  # Until here it would have ended with the caller. It may be over by now, so nobody asks the actor for anything.
+  hand_over(number)
+  Ok(process)
+end
+
+# Private to this module, so only this module can start a Process.
+struct Handle do
+  number: Int
+end
+
+type Heard =
+  | FromOutput(data: Bytes)
+  | FromErrors(data: Bytes)
+  | Ended(code: Int)
+
+extern fn launch(command: Command) Result[Int, String]
+extern fn hand_over(number: Int)
+extern fn own(number: Int)
+extern fn next_heard(number: Int) Option[Heard]
+extern fn signal(number: Int, signal: Int)
+extern fn id(number: Int) Int
+extern fn take_input(number: Int) Int
+extern fn push(handle: Int, data: Bytes) Result[Void, String]
+# Like \`monitor\`, but if the owner is gone already, \`Down\` comes at once instead of a crash.
+extern fn watch(owner: Address)
+extern fn with_receipt()
+extern fn opener() Address
+
+## A running program. It ends after \`Exit\` was sent.
+pub actor Process(handle: Handle, command: Command, start: fn(Address[Process]) Address[Receiver]) do
+  state owner: Address[Receiver] = begin(handle.number, command, start, self)
+  state input: Option[Address[Input]] = None
+
+  ## Returns the process ID.
+  on Id Int, do: id(handle.number)
+
+  ## Returns the actor for the standard input of the program. The command needs \`takes_input: true\`.
+  on Input Address[Input] do
+    found = options_or(input, () -> spawn Input(handle, command.input, self))
+    reply found with (input: Some(found))
+  end
+
+  ## Asks the program to end, with the signal SIGTERM. If it still runs after \`patience\` milliseconds, it is killed.
+  on Stop(patience: Int) do
+    signal(handle.number, 15)
+    cast Kill on self after patience
+  end
+
+  ## Ends the program at once, with the signal SIGKILL.
+  on Kill, do: signal(handle.number, 9)
+
+  ## Sends a signal to the program and everything that it started, like 1 for SIGHUP.
+  on Signal(number: Int), do: signal(handle.number, number)
+
+  # There may be something to read, it may have ended, or the owner has processed the last message.
+  on Ready() do
+    match next_heard(handle.number) do
+      Some(FromOutput(data)) -> do
+        with_receipt()
+        cast Output(data) on owner
+      end
+      Some(FromErrors(data)) -> do
+        with_receipt()
+        cast Errors(data) on owner
+      end
+      Some(Ended(code)) -> do
+        cast Exit(code) on owner
+        stop
+      end
+      None -> None
+    end
+  end
+
+  on Down(_, _), do: stop
+end
+
+fn options_or[A](option: Option[A], other: fn() A) A
+fn options_or(Some(value), _), do: value
+fn options_or(None, other), do: other()
+
+fn begin(number: Int, command: Command, start: fn(Address[Process]) Address[Receiver], process: Address[Process]) Address[Receiver] do
+  own(number)
+  owner = start(process)
+  watch(owner)
+  if command.input != b"" and not command.takes_input do
+    # It belongs to this actor, so it ends along with it, even if nobody ever reads that.
+    tasks.async(() -> push(take_input(number), command.input))
+  end
+  match command.timeout do
+    Some(limit) -> cast Kill on process after limit
+    None -> process
+  end
+  cast Ready() on process
+  owner
+end
+
+## The standard input of a running program.
+pub actor Input(handle: Handle, first: Bytes, process: Address[Process]) do
+  state number: Int = take_input(handle.number)
+
+  on Start do
+    watch(process)
+    # A program that does not want its input is no error here: whoever writes more hears it.
+    _ = push(number, first)
+  end
+
+  ## Writes bytes. When the reply comes, the program has read them, or the operating system keeps them for it. If it
+  ## reads more slowly, the caller waits. After its end this is an \`Err\`.
+  on Write(data: Bytes) Result[Void, String], do: push(number, data)
+
+  ## Closes the input, so the program reads its end.
+  on Close, do: stop
+
+  on Down(_, _), do: stop
+end
+
+# What \`run\` waits for. When it ends, so does the program.
+actor Collector(command: Command, owner: Address) do
+  state output: List[Bytes] = []
+  state errors: List[Bytes] = []
+  state sizes: (Int, Int) = (0, 0)
+  state outcome: Option[Result[Finished, String]] = None
+  state caller: Option[Caller[Result[Finished, String]]] = None
+
+  on Start do
+    watch(owner)
+    match command.timeout do
+      Some(limit) -> cast End(Err("#{command.program} took longer than #{limit} ms")) on self after limit
+      None -> self
+    end
+  end
+
+  on Outcome Result[Finished, String] from who do
+    match outcome do
+      Some(found) -> do
+        actors.reply(who, found)
+        stop
+      end
+      None -> next with (caller: Some(who))
+    end
+  end
+
+  on Output(data: Bytes) do
+    size = sizes[0] + bytes.length(data)
+    if size > command.most do
+      cast End(Err("#{command.program} wrote more than #{command.most} bytes")) on self
+    else
+      next with (output: lists.append(output, data), sizes: (size, sizes[1]))
+    end
+  end
+
+  on Errors(data: Bytes) do
+    size = sizes[1] + bytes.length(data)
+    if size > command.most do
+      cast End(Err("#{command.program} wrote more than #{command.most} bytes to its standard error")) on self
+    else
+      next with (errors: lists.append(errors, data), sizes: (sizes[0], size))
+    end
+  end
+
+  on Exit(code: Int), do: cast End(Ok(Finished(code:, output: bytes.join(output), errors: bytes.join(errors)))) on self
+
+  # Whatever comes first counts.
+  on End(found: Result[Finished, String]) do
+    match (caller, outcome) do
+      (Some(who), _) -> do
+        actors.reply(who, found)
+        stop
+      end
+      (None, None) -> next with (outcome: Some(found))
+      _ -> None
+    end
+  end
+
+  on Close, do: stop
+  on Down(_, _), do: stop
+end
+`,
+
   queues: `# Priority queues: immutable collections that return the item with the smallest priority first, as a binary heap. For what is
 # due next, for the shortest path, or for the best of many.
 #
@@ -7117,7 +8303,8 @@ pub extern fn bytes(text: String) Bytes
 pub extern fn from_bytes(data: Bytes) Result[String, String]
 `,
 
-  system: `# Command-line arguments, environment variables, and the exit code of a program.
+  system: `# What a program finds around it: command-line arguments, environment variables, and the machine it runs on. The module
+# \`processes\` runs other programs.
 
 ## Returns the command-line arguments: \`["add", "milk"]\` for
 ## \`amerta run notes.amt add milk\`.
@@ -7125,6 +8312,22 @@ pub extern fn args() List[String]
 
 ## Returns the value of an environment variable, like \`PORT\`, or \`None\` if it is not set.
 pub extern fn env(name: String) Option[String]
+
+## Returns all environment variables. They cannot be changed, but \`processes.Command\` sets some for another program.
+pub extern fn environment() Map[String, String]
+
+## Returns the current folder of the program, where relative paths start. It is the one in which the program was
+## started, and never changes.
+pub extern fn current_folder() String
+
+## Returns the name of this machine in the network.
+pub extern fn host_name() String
+
+## Returns the number of processor cores that the program may use. A container can have fewer than the machine.
+pub extern fn cores() Int
+
+## Returns the process ID of this program.
+pub extern fn process_id() Int
 
 ## Ends the whole program at once, whatever its actors are doing. The exit code 0 means success, and
 ## 1 to 255 an error. Pending \`defer\` expressions do not run.
@@ -7227,6 +8430,10 @@ end
 
   tcp: `# TCP connections, as a client and as a server, with bytes in both directions.
 
+import bytes
+import results
+import strings
+
 ## The program has an actor for each connection, which implements this protocol to receive data.
 ## Bytes arrive in pieces of any size, so a line can be split across two of them, and so can a character.
 pub protocol Connection do
@@ -7239,11 +8446,14 @@ struct Handle do
 end
 
 extern fn bind(port: Int) Int
+extern fn bind_at(address: String, port: Int) Int
+extern fn bind_unix(path: String) Int
 extern fn accept(handle: Int) Option[Int]
 extern fn show(handle: Int, chain: String, key: String)
 extern fn welcome(handle: Int)
 extern fn say_end(handle: Int)
 extern fn dial(host: String, port: Int) Result[Int, String]
+extern fn dial_unix(path: String) Result[Int, String]
 extern fn own(handle: Int)
 extern fn await(handle: Int)
 extern fn let_go(handle: Int)
@@ -7256,12 +8466,16 @@ extern fn port_of(handle: Int) Int
 extern fn peer(handle: Int) String
 extern fn read(handle: Int, owner: Address) Option[Bytes]
 extern fn write(handle: Int, data: Bytes, owner: Address)
+# Like \`monitor\`, but if the owner is gone already, \`Down\` comes at once instead of a crash.
+extern fn watch(owner: Address)
 extern fn with_receipt()
 extern fn tell_end(owner: Address)
 extern fn leave(owner: Address)
+extern fn leave_because(owner: Address, reason: String)
 extern fn opener() Address
 extern fn pull_forever(handle: Int) Result[Option[Bytes], String]
 extern fn pull(handle: Int, limit: Int) Result[Option[Bytes], String]
+extern fn pull_line(handle: Int, limit: Int) Result[Option[String], String]
 extern fn push(handle: Int, data: Bytes) Result[Void, String]
 extern fn is_quiet(handle: Int) Bool
 extern fn secure(handle: Int, host: String, certificates: String) Result[Void, String]
@@ -7293,7 +8507,61 @@ pub actor Listener(port: Int, start: fn(Address[Socket]) Address[Connection]) do
   end
 end
 
-## The same over TLS 1.2 and 1.3. \`start\` is only called after the TLS handshake, which has a
+## Listens at one address of this machine only: \`127.0.0.1\` for programs on the same machine, or that of one network.
+pub actor ListenerAt(address: String, port: Int, start: fn(Address[Socket]) Address[Connection]) do
+  state handle: Handle = listen_with(bind_at(address, port))
+  state is_open: Bool = true
+
+  ## Returns the port on which it listens.
+  on Port() Int, do: port_of(handle.number)
+
+  ## Stops accepting connections. Open ones continue.
+  on Close() do
+    stop
+  end
+
+  on Ready() do
+    if is_open do
+      take(handle.number, start, 64)
+    end
+  end
+
+  # The actors of the program know best how to close their connections.
+  on Shutdown() do
+    let_go(handle.number)
+    next with (is_open: false)
+  end
+end
+
+## Listens on a Unix socket: a path in the file system, for programs on the same machine. Whoever may write to that file can
+## connect, so \`files.set_mode\` and the permissions of its folder decide who can. The file is deleted when the
+## listener ends. One that a crashed program left behind is replaced.
+pub actor UnixListener(path: String, start: fn(Address[Socket]) Address[Connection]) do
+  state handle: Handle = listen_with(bind_unix(path))
+  state is_open: Bool = true
+
+  ## Returns the path. When the reply comes, others can connect.
+  on Path() String, do: path
+
+  ## Stops accepting connections. Open ones continue.
+  on Close() do
+    stop
+  end
+
+  on Ready() do
+    if is_open do
+      take(handle.number, start, 64)
+    end
+  end
+
+  # The actors of the program know best how to close their connections.
+  on Shutdown() do
+    let_go(handle.number)
+    next with (is_open: false)
+  end
+end
+
+## The same as \`Listener\`, over TLS 1.2 and 1.3. \`start\` is only called after the TLS handshake, which has a
 ## timeout of 10 seconds. If a file of the certificate is missing or invalid, it crashes with the reason.
 pub actor TlsListener(port: Int, start: fn(Address[Socket]) Address[Connection], certificate: Certificate) do
   state handle: Handle = listen(port, certificate)
@@ -7333,6 +8601,23 @@ end
 ## there was no error.
 pub actor Socket(handle: Handle, start: fn(Address[Socket]) Address[Connection]) do
   state owner: Address[Connection] = begin(handle.number, start, self)
+  # Until then it stays, so whoever connects can hear that it is there.
+  state is_known: Bool = false
+  state is_over: Bool = false
+
+  on Begin() do
+    if is_over do
+      cast Drain on self
+    else
+      await(handle.number)
+    end
+    next with (is_known: true)
+  end
+
+  on Drain() do
+    say_end(handle.number)
+    leave(owner)
+  end
 
   ## Sends bytes. If the other side reads more slowly, the sender has to wait (backpressure).
   on Send(data: Bytes), do: write(handle.number, data, owner)
@@ -7358,19 +8643,115 @@ pub actor Socket(handle: Handle, start: fn(Address[Socket]) Address[Connection])
   end
 
   on Down(_, _) do
-    say_end(handle.number)
+    if is_known do
+      say_end(handle.number)
+      leave(owner)
+    end
+    next with (is_over: true)
+  end
+end
+
+## A connection where both sides send lines, as in many protocols. It stands between a \`Socket\` and an actor of the program,
+## which receives whole lines:
+##
+## \`\`\`amerta
+## actor Greets(lines: Address[LineSocket]) do
+##   on Line(text: String), do: cast Send("hello #{text}") on lines
+## end
+##
+## fn main() do
+##   spawn Listener(7000, socket -> spawn LineSocket(socket, lines -> spawn Greets(lines)))
+##   time.sleep(time.infinity)
+## end
+## \`\`\`
+##
+## If one of the three ends, so do the others, unless the actor of the program handles \`on Down(who, reason)\`, as with
+## \`Socket\`. The connection also ends after a line of more than 64 KB, or one that is not valid UTF-8, and \`reason\` says
+## so. A last line without a line break is never received, as nobody can know whether it is complete.
+pub actor LineSocket(socket: Address[Socket], start: fn(Address[LineSocket]) Address[LineReceiver]) do
+  state owner: Address[LineReceiver] = begin_lines(start, self)
+  # What came of the next line.
+  state rest: Bytes = b""
+
+  ## Sends a line and a line break, \`\\\\n\`. For protocols that need \`\\\\r\\\\n\`, \`text\` ends with \`\\\\r\`.
+  on Send(text: String), do: cast Send(strings.bytes(text + "\\n")) on socket
+
+  ## Closes the connection, after all messages that were sent before.
+  on Close() do
+    cast Close on socket
     leave(owner)
   end
+
+  ## Returns the address of the other side, like \`127.0.0.1:50312\`.
+  on Peer() String, do: call Peer on socket
+
+  # The socket hears when this is done, and so waits as long as the owner has no room for more lines.
+  on Received(data: Bytes) do
+    match take_lines(rest + data, owner) do
+      Ok(rest) -> next with (rest: rest)
+      Err(why) -> do
+        cast Close on socket
+        leave_because(owner, why)
+      end
+    end
+  end
+
+  on Down(who, reason) do
+    if who == socket and reason == "normal" and rest != b"" do
+      leave_because(owner, "the connection ended in the middle of a line")
+    end
+    leave_because(owner, reason)
+  end
+end
+
+## What the actor behind a \`LineSocket\` implements.
+pub protocol LineReceiver do
+  ## A line without its line break, which is \`\\\\n\` or \`\\\\r\\\\n\`.
+  on Line(text: String)
+end
+
+MOST_LINE = 65_536
+
+fn take_lines(data: Bytes, owner: Address[LineReceiver]) Result[Bytes, String] do
+  match bytes.find(data, b"\\n") do
+    Some(at) when at <= MOST_LINE -> do
+      line = strings.from_bytes(without_return(bytes.slice(data, 0, at))) |> results.map_err(_ -> "a line is no text in UTF-8")?
+      cast Line(line) on owner
+      take_lines(bytes.slice(data, at + 1, bytes.length(data)), owner)
+    end
+    None when bytes.length(data) <= MOST_LINE -> Ok(data)
+    _ -> Err("a line is longer than #{MOST_LINE} bytes")
+  end
+end
+
+fn without_return(line: Bytes) Bytes do
+  last = bytes.length(line) - 1
+  if bytes.at(line, last) == Some(13) do bytes.slice(line, 0, last) else line end
+end
+
+fn begin_lines(start: fn(Address[LineSocket]) Address[LineReceiver], lines: Address[LineSocket]) Address[LineReceiver] do
+  owner = start(lines)
+  watch(owner)
+  tell_end(owner)
+  owner
 end
 
 ## Connects to a port of a host. When this function returns, the server
 ## that \`start\` returns is running. After a timeout of 10 seconds it is an \`Err\`.
 pub fn connect(host: String, port: Int, start: fn(Address[Socket]) Address[Connection]) Result[Address[Socket], String] do
-  number = dial(host, port)?
+  Ok(connected(dial(host, port)?, start))
+end
+
+## Connects to the Unix socket at a path, like \`connect\`.
+pub fn connect_unix(path: String, start: fn(Address[Socket]) Address[Connection]) Result[Address[Socket], String] do
+  Ok(connected(dial_unix(path)?, start))
+end
+
+fn connected(number: Int, start: fn(Address[Socket]) Address[Connection]) Address[Socket] do
   socket = spawn Socket(Handle(number:), start)
   # The reply comes as soon as the actor of the program is running.
-  _ = call Peer on socket
-  Ok(socket)
+  call Begin on socket
+  socket
 end
 
 ## A connection that is read on demand, like an open file: for request-response protocols, where one side asks and
@@ -7395,6 +8776,11 @@ pub actor OpenConnection(handle: Handle, owner: Address) do
 
   ## Reads the next bytes, or returns an \`Err\` if none arrive within a timeout in milliseconds.
   on Read(limit: Int) Result[Option[Bytes], String], do: pull(number, limit)
+
+  ## Reads the next line, without its line break, or returns an \`Err\` if it does not come within a timeout in
+  ## milliseconds. Returns \`None\` at the end of the stream. A line of more than 64 KB, one that is not valid UTF-8, and an end
+  ## in the middle of a line are an \`Err\`.
+  on ReadLine(limit: Int) Result[Option[String], String], do: pull_line(number, limit)
 
   ## Sends bytes. When the reply comes, they are on their way.
   on Write(data: Bytes) Result[Void, String], do: push(number, data)
@@ -7425,14 +8811,21 @@ pub fn open(host: String, port: Int) Result[Address[OpenConnection], String] do
   Ok(spawn OpenConnection(Handle(number:), opener()))
 end
 
+## Connects to the Unix socket at a path, for reading on demand.
+pub fn open_unix(path: String) Result[Address[OpenConnection], String] do
+  number = dial_unix(path)?
+  Ok(spawn OpenConnection(Handle(number:), opener()))
+end
+
 fn hold(number: Int, owner: Address) Int do
   own(number)
-  monitor owner
+  watch(owner)
   number
 end
 
-fn listen(port: Int) Handle do
-  number = bind(port)
+fn listen(port: Int) Handle, do: listen_with(bind(port))
+
+fn listen_with(number: Int) Handle do
   own(number)
   await(number)
   Handle(number:)
@@ -7450,7 +8843,7 @@ fn take(listener, _, 0), do: await(listener)
 fn take(listener, start, most) do
   match accept(listener) do
     Some(number) -> do
-      spawn Socket(Handle(number:), start)
+      cast Begin on (spawn Socket(Handle(number:), start))
       take(listener, start, most - 1)
     end
     None -> await(listener)
@@ -7461,9 +8854,8 @@ fn begin(number: Int, start: fn(Address[Socket]) Address[Connection], socket: Ad
   own(number)
   welcome(number)
   owner = start(socket)
-  monitor owner
+  watch(owner)
   tell_end(owner)
-  await(number)
   owner
 end
 `,
@@ -7730,6 +9122,118 @@ pub extern fn id() Option[String]
 
 extern fn begin(name: String) Int
 extern fn finish(number: Int)
+`,
+
+  udp: `# UDP: single packets, without a connection. A packet arrives as a whole or not at all, and nobody hears if one gets lost, so
+# it is for protocols that can bear that, like DNS, metrics and games. Everything else is easier with \`tcp\`.
+
+import dns
+import lists
+
+## One end of the exchange: an IP address and a port.
+pub struct Peer do
+  address: String
+  port: Int
+end
+
+## The program has an actor for each \`UdpSocket\`, which implements this protocol to receive packets.
+pub protocol Receiver do
+  on Received(data: Bytes, from: Peer)
+end
+
+struct Packet do
+  data: Bytes
+  from: Peer
+end
+
+extern fn bind(address: String, port: Int) Int
+extern fn own(handle: Int)
+extern fn await(handle: Int)
+extern fn port_of(handle: Int) Int
+extern fn next_packet(handle: Int) Option[Packet]
+extern fn send(handle: Int, data: Bytes, to: Peer) Result[Void, String]
+# Like \`monitor\`, but if the owner is gone already, \`Down\` comes at once instead of a crash.
+extern fn watch(owner: Address)
+extern fn with_receipt()
+extern fn tell_end(owner: Address)
+extern fn leave(owner: Address)
+extern fn exchange(to: Peer, data: Bytes, limit: Int) Result[Bytes, String]
+
+## Sends a packet and waits for one packet back from there, with a timeout in milliseconds. \`host\` is a name or an
+## address. Without a response it is an \`Err\`, and the caller decides whether to ask again.
+pub fn ask(host: String, port: Int, data: Bytes, limit: Int) Result[Bytes, String] do
+  exchange(Peer(address: host, port:), data, limit)
+end
+
+## Looks up a host, for \`Send\`.
+##
+## \`\`\`amerta
+## udp.peer("127.0.0.1", 53)  # => Ok(Peer(address: "127.0.0.1", port: 53))
+## \`\`\`
+pub fn peer(host: String, port: Int) Result[Peer, String] do
+  match dns.addresses(host)? |> lists.first do
+    Some(address) -> Ok(Peer(address:, port:))
+    None -> Err("#{host} has no address")
+  end
+end
+
+## A port for UDP. \`address\` is one of this machine, like \`127.0.0.1\` for programs on the same one, or \`::\` for all of
+## them. Port 0 picks any free port. \`start\` returns the actor of the program that receives the packets. If one of the
+## two ends, so does the other. The next packet is received when that actor has handled the last one, and the operating
+## system drops what does not fit into its buffer meanwhile.
+##
+## \`\`\`amerta
+## actor Echo(socket: Address[UdpSocket]) do
+##   on Received(data: Bytes, from: Peer), do: cast Send(data, from) on socket
+## end
+##
+## fn main() do
+##   echo = spawn UdpSocket("127.0.0.1", 0, socket -> spawn Echo(socket))
+##   io.print(udp.ask("localhost", call Port on echo, b"hello", 5_000))  # => Ok(b"hello")
+## end
+## \`\`\`
+pub actor UdpSocket(address: String, port: Int, start: fn(Address[UdpSocket]) Address[Receiver]) do
+  state handle: Int = listen(address, port)
+  state owner: Address[Receiver] = begin(start, self)
+
+  on Start, do: await(handle)
+
+  ## Sends a packet to an address, as in \`Received\` or from \`udp.peer\`. It can have about 65,000 bytes, and up to 1,200
+  ## get through every network. An \`Err\` means that it was not sent, and \`Ok\` not that it arrived.
+  on Send(data: Bytes, to: Peer) Result[Void, String], do: send(handle, data, to)
+
+  ## Returns the port.
+  on Port() Int, do: port_of(handle)
+
+  ## Closes the port, after all messages that were sent before.
+  on Close(), do: leave(owner)
+
+  # There may be a packet, or the owner has handled the last one.
+  on Ready() do
+    match next_packet(handle) do
+      Some(packet) -> do
+        with_receipt()
+        cast Received(packet.data, packet.from) on owner
+      end
+      None -> await(handle)
+    end
+  end
+
+  on Down(_, _), do: leave(owner)
+end
+
+fn listen(address: String, port: Int) Int do
+  handle = bind(address, port)
+  own(handle)
+  handle
+end
+
+fn begin(start: fn(Address[UdpSocket]) Address[Receiver], socket: Address[UdpSocket]) Address[Receiver] do
+  owner = start(socket)
+  watch(owner)
+  tell_end(owner)
+  owner
+end
 `,
 
   urls: `# URLs: their parts, query parameters, and percent-encoding. \`http\` reads its addresses with the same code, so a host that a program

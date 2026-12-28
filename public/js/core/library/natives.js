@@ -7,6 +7,7 @@ import { CRYPTO } from './crypto.js';
 import { DATA, made } from './data.js';
 import { FILES } from './files.js';
 import { HTTP } from './http.js';
+import { SYSTEM } from './system.js';
 import { TCP } from './net.js';
 import { OPENAPI } from './openapi.js';
 import { MATH } from './math.js';
@@ -56,6 +57,7 @@ export const NATIVES = {
   ...TOPICS,
   ...FILES,
   ...TCP,
+  ...SYSTEM,
   ...HTTP,
   ...storeNatives(made),
   // There is no collector here that would want to know.

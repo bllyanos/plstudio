@@ -69,3 +69,31 @@ test('addresses, sets, queues and UUIDs', () => {
     ['ids.parse("F47AC10B-58CC-4372-A567-0E02B2C3D479"), ids.parse("x"), strings.length(ids.v7().value)', 'Some(Uuid("f47ac10b-58cc-4372-a567-0e02b2c3d479")) None 36'],
   ]);
 });
+
+test('files are copied, moved, found and deleted', () => {
+  const body = ['files.make_folder("/a/b") |> results.is_ok, files.write("/a/x.txt", "one"), files.write_atomic("/a/b/y.txt", "two"), files.write_atomic("/none/y", "")',
+    'files.info("/a/x.txt") |> results.map(i -> (i.kind, i.size, i.mode)), files.info("/no")',
+    'files.copy("/a", "/c"), files.copy("/a/x.txt", "/a/x.txt"), files.copy_all("/a", "/a/b/new"), files.copy_all("/a", "/c")',
+    'files.walk("/c") |> results.map(all -> lists.map(all, i -> i.path)), files.glob("/{a,c}/**/*.txt")',
+    'files.rename("/c", "/d"), files.exists("/c"), files.read("/d/b/y.txt"), files.rename("/d", "/a")',
+    'files.delete_all("/d"), files.exists("/d/b"), files.delete_all("/d"), files.delete_all("/a/.."), files.exists("/a/x.txt")',
+    'tasks.async(() -> results.unwrap(files.temp_folder())) |> tasks.await |> results.map(files.exists)'];
+  says('io files lists results tasks', [
+    [body[0], 'true Ok() Ok() Err("there is no folder for /none/y")'],
+    [body[1], 'Ok((File, 3, "644")) Err("there is no file /no")'],
+    [body[2], 'Err("/a is a folder, and `files.copy_all` copies those") Err("/a/x.txt and /a/x.txt are the same file") Err("/a/b/new is inside of /a, so copying it would never end") Ok()'],
+    [body[3], 'Ok(["/c/b", "/c/b/y.txt", "/c/x.txt"]) ["/a/b/y.txt", "/a/x.txt", "/c/b/y.txt", "/c/x.txt"]'],
+    [body[4], 'Ok() false Ok("two") Err("/a: directory not empty")'],
+    [body[5], 'Ok() false Ok() Err("`/a/..` is not deleted with everything in it, as this is more likely a mistake") true'],
+    [body[6], 'Ok(false)'],
+  ]);
+});
+
+test('what only a real system can do says so', () => {
+  says('io processes dns system', [
+    ['processes.output("git", ["log"])', 'Err("cannot run git: the simulator cannot start other programs")'],
+    ['dns.addresses("localhost"), system.cores()', 'Ok(["127.0.0.1"]) 1'],
+  ]);
+  fails('io archives', 'archives.zip({"a": b"b"})', /does not pack or unpack archives/);
+  fails('io files', 'files.link("a", "b")', /has no links/);
+});

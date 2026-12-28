@@ -1,4 +1,6 @@
 import { Bytes, NONE, variant } from '../values.js';
+import { PLError } from '../errors.js';
+import { made } from './data.js';
 import { crc } from './gzip.js';
 
 /** Files, on a disk that only this run of the program has. A path that nobody made is not there. */
@@ -62,7 +64,82 @@ function write(rt, file, data) {
 }
 const handle = (rt, number) => rt.handles[number - 1];
 
+/** `x/..` and an empty variable in front of `/` are mistakes that nobody wants to pay for with all their files. */
+const isLikelyAMistake = (path) => ['', '.', '..'].includes(path.replace(/\/+$/, '').split('/').at(-1));
+function remove(rt, own) {
+  for (const p of [...rt.disk.keys()]) if (p === own || p.startsWith(`${own}/`)) rt.disk.delete(p);
+  for (const p of [...foldersOf(rt)]) if (p === own || p.startsWith(`${own}/`)) rt.folders.delete(p);
+}
+function infoOf(rt, path, loc) {
+  const own = clean(path), isFolder = foldersOf(rt).has(own);
+  const kind = rt.construct(rt.ofLibrary('files', isFolder ? 'Folder' : own === NOWHERE ? 'Other' : 'File'), [], loc);
+  return made(rt, 'files', 'Info', { path, kind, size: isFolder ? 0 : bytesOf(rt.disk.get(own)).length, changed: Math.round(rt.began + rt.clock), mode: isFolder ? '755' : '644' }, loc);
+}
+function info(rt, [path], loc) {
+  const isThere = path && (rt.disk.has(clean(path)) || foldersOf(rt).has(clean(path)));
+  return isThere ? variant('Ok', infoOf(rt, path, loc)) : variant('Err', `there is no file ${path}`);
+}
+function copy(rt, [from, to], loc) {
+  const why = foldersOf(rt).has(clean(from)) ? `${from} is a folder, and \`files.copy_all\` copies those` : missing(rt, from) ?? (clean(from) === clean(to) ? `${from} and ${to} are the same file` : null);
+  return done(rt, why ?? put(rt, to, rt.disk.get(clean(from))), loc);
+}
+/** Everything at one place comes to another one as well. */
+function copyTree(rt, from, to) {
+  const [own, there] = [clean(from), clean(to)], folders = foldersOf(rt);
+  if (!folders.has(own)) return missing(rt, from) ?? put(rt, to, rt.disk.get(own));
+  if (there === own || there.startsWith(`${own}/`)) return `${to} is inside of ${from}, so copying it would never end`;
+  if (!folders.has(parentOf(there))) return `there is no folder for ${to}`;
+  const place = (p) => there + p.slice(own.length), inThere = (p) => p === own || p.startsWith(`${own}/`);
+  for (const p of [...folders].filter(inThere)) if (rt.disk.has(place(p))) return `${place(p)}: file exists`; else folders.add(place(p));
+  for (const [p, data] of [...rt.disk].filter(([p]) => inThere(p))) { const why = put(rt, place(p), data); if (why) return why; }
+  return null;
+}
+function rename(rt, [from, to], loc) {
+  const [own, there] = [clean(from), clean(to)], isFolder = foldersOf(rt).has(own);
+  if (!isFolder && !rt.disk.has(own)) return done(rt, `there is no file ${from}`, loc);
+  if (own === there) return done(rt, null, loc);
+  if (isFolder && rt.disk.has(there)) return done(rt, `${to}: not a directory`, loc);
+  if (isFolder && foldersOf(rt).has(there)) { if (inside(rt, there).length) return done(rt, `${to}: directory not empty`, loc); rt.folders.delete(there); }
+  const why = copyTree(rt, from, to);
+  if (!why) remove(rt, own);
+  return done(rt, why, loc);
+}
+/** A folder or a file that goes when the running actor ends. */
+const temporary = (isFolder) => (rt) => {
+  rt.temporary = (rt.temporary ?? 0) + 1;
+  const path = `/tmp/amerta-${rt.temporary.toString(16).padStart(16, '0')}`, { current } = rt;
+  foldersOf(rt);
+  if (isFolder) rt.folders.add(path); else put(rt, path, '');
+  (current.ends ??= []).push(() => remove(rt, path));
+  return variant('Ok', path);
+};
+const noLinks = (rt, args, loc) => { throw new PLError('the disk of the simulator has no links', loc); };
+
 export const FILES = {
+  'files.delete_all': (rt, [path], loc) => {
+    if (isLikelyAMistake(path)) return done(rt, `\`${path}\` is not deleted with everything in it, as this is more likely a mistake`, loc);
+    foldersOf(rt);
+    remove(rt, clean(path));
+    return done(rt, null, loc);
+  },
+  'files.copy': copy,
+  'files.copy_all': (rt, [from, to], loc) => done(rt, copyTree(rt, from, to), loc),
+  'files.rename': rename,
+  'files.write_atomic': (rt, [path, text], loc) => done(rt, put(rt, path, text), loc),
+  'files.write_bytes_atomic': (rt, [path, data], loc) => done(rt, put(rt, path, data), loc),
+  'files.temp_folder': temporary(true),
+  'files.temp_file': temporary(false),
+  'files.info': info,
+  'files.link_info': info,
+  'files.entries': (rt, [folder], loc) => {
+    const own = clean(folder), is = foldersOf(rt).has(own);
+    if (!is) return variant('Err', rt.disk.has(own) ? `${folder} is no folder` : `there is no folder ${folder}`);
+    return variant('Ok', inside(rt, own).map((name) => infoOf(rt, `${folder}${folder.endsWith('/') ? '' : '/'}${name}`, loc)));
+  },
+  'files.resolve': (rt, [path]) => { const own = clean(path), isThere = path && (rt.disk.has(own) || foldersOf(rt).has(own)); return isThere ? variant('Ok', own.startsWith('/') ? own : own === '.' ? '/' : `/${own}`) : variant('Err', `there is no file ${path}`); },
+  'files.link': noLinks,
+  'files.link_target': (rt, [path]) => variant('Err', missing(rt, path) && !foldersOf(rt).has(clean(path)) ? `there is no file ${path}` : `${path} is no link`),
+  'files.set_mode': (rt, args, loc) => { throw new PLError('files in the simulator belong to nobody, so they have no permissions', loc); },
   'files.read': (rt, [path]) => readText(rt, path, (s) => s),
   'files.lines': (rt, [path]) => readText(rt, path, (s) => { const all = s.split('\n').map((l) => l.replace(/\r$/, '')); if (all.at(-1) === '') all.pop(); return all; }),
   'files.read_bytes': (rt, [path], loc) => { const why = missing(rt, path); return ok(rt, why, why ? null : new Bytes(bytesOf(rt.disk.get(clean(path)))), loc); },
