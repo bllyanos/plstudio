@@ -63,7 +63,7 @@ const inputs = (fn) => fn.params.filter((p) => p.name !== 'self');
 /** How many arguments a function takes at least and at most. */
 const counts = (fn) => [inputs(fn).findLastIndex((p) => !p.default) + 1, inputs(fn).length];
 /** Functions of the library whose result says what they have to read. A store and a queue say it for later. */
-const READERS = new Map([['yaml.read', (t) => [t]], ['kv.read_key', () => []], ['validations.json', (t) => [t]], ['validations.form', (t) => [t]], ['kv.store', (t) => t.args.slice(1)], ['jobs.queue', (t) => t.args]]);
+const READERS = new Map([['csv.build', (t) => [t]], ['yaml.read', (t) => [t]], ['kv.read_key', () => []], ['validations.json', (t) => [t]], ['validations.form', (t) => [t]], ['kv.store', (t) => t.args.slice(1)], ['jobs.queue', (t) => t.args]]);
 /** What a message can be, which is no type a program can name. */
 const MESSAGE = T('message');
 const MADE_OF = { Some: 'Option', None: 'Option', Ok: 'Result', Err: 'Result' };
@@ -1697,6 +1697,15 @@ class Checker {
     return fill(this.returned(fn), vars);
   }
 
+  /** `math.pow`: an exponent is an integer, or a Float where the number is one too. */
+  power([number, exponent], scope, loc) {
+    const [n, e] = [number, exponent].map((x) => this.infer(x, scope));
+    if (!n || !e) return null;
+    if (!this.hasAbility(bare(n), 'Num')) return this.report(`\`math.pow\` needs a type that can be calculated with, and ${this.say(bare(n))} cannot`, loc);
+    if (n.name === 'Float' || e.name === 'Float') return this.binary({ type: 'Binary', op: '*', left: number, right: exponent, loc }, scope);
+    return e.name === 'Int' ? bare(n) : this.report(`the exponent of \`math.pow\` is an Int or a Float, not ${this.say(e)}`, loc);
+  }
+
   /** Late bounds: checks a generic function once more for the types it is called with. */
   instantiate(fn, vars, loc) {
     const types = [...vars.values()].map((t) => this.say(t)).join(', ');
@@ -1753,6 +1762,7 @@ class Checker {
       if (fn && READERS.has(name)) return this.readingLibrary(callee, fn, args, scope, loc);
       if (fn && name === 'reflection.note') return this.noteOn(args, scope, loc);
       if (fn?.inLibrary && name.startsWith('assets.')) return this.asset(fn, args, scope, loc);
+      if (fn?.inLibrary && name === 'math.pow') return this.power(args, scope, loc);
       if (fn) return this.signature(fn, args, scope, loc, null, fn.typeParams?.length ? callee : null);
       args.forEach((a) => this.infer(a, scope));
       return this.wrongCount(name, args.length, loc);

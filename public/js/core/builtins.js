@@ -530,7 +530,7 @@ function inModule(full, cfg) {
 export const libraryModules = (cfg) => (inModules(cfg) ? Object.entries(MODULES)
   .map(([module, functions]) => ({ module, names: Object.keys(functions).map((n) => `${module}.${n}`.toLowerCase()).filter((n) => inModule(n, cfg)) }))
   .filter((m) => m.names.length)
-  .concat(hasServices(cfg) ? Object.keys(SOURCES).filter((module) => !Object.hasOwn(MODULES, module)).map((module) => ({ module, names: [] })) : []) : []);
+  .concat(hasServices(cfg) ? Object.keys(SOURCES).filter((module) => !Object.hasOwn(MODULES, module) || (module === 'sets' && cfg.sets !== 'builtin')).map((module) => ({ module, names: [] })) : []) : []);
 
 /** Every module that has the function with this name, as { module, name }. `Add` is a message or a type, and never a function. */
 export const homesOf = (name, cfg) => (inModules(cfg) && !/^\p{Lu}/u.test(name) ? HOMES.get(canonicalName(name)) ?? [] : []).filter((x) => inModule(`${x.module}.${x.name}`.toLowerCase(), cfg));

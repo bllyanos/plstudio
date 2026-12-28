@@ -101,6 +101,7 @@ function mentioned(value, mods = new Set(), names = new Set(), found = { fields:
   if (Array.isArray(value)) value.forEach((v) => mentioned(v, mods, names, found));
   else if (value && typeof value === 'object' && !value.k) {
     if (isUpper(value.name)) names.add(value.name);
+    if (value.type === 'ImplDecl' && isUpper(value.trait)) names.add(value.trait);
     if (value.type === 'Ident' && Object.hasOwn(SOURCES, value.name)) mods.add(value.name);
     if (typeof value.module === 'string' && Object.hasOwn(SOURCES, value.module)) mods.add(value.module);
     if (value.type === 'Field' && isUpper(value.object.name)) found.fields = true;
@@ -138,7 +139,7 @@ export function libraryFor(files, imported, hasFields = false) {
 }
 
 /** Whether a module has something with this name, that everybody can use. */
-export const libraryHas = (module, name) => Object.hasOwn(SOURCES, module) && sourceModule(module).body.some((n) => n.name === name && n.vis === 'pub');
+export const libraryHas = (module, name) => Object.hasOwn(SOURCES, module) && sourceModule(module).body.some((n) => (n.name === name || (n.type === 'Let' && n.names.includes(name))) && n.vis === 'pub');
 
 /** What the simulator does where the sources say `extern`. */
 export function nativeFor(name, count, hasBody) {

@@ -7,12 +7,15 @@ import { CRYPTO } from './crypto.js';
 import { DATA, made } from './data.js';
 import { FILES } from './files.js';
 import { HTTP } from './http.js';
+import { SYSTEM } from './system.js';
 import { TCP } from './net.js';
 import { OPENAPI } from './openapi.js';
+import { MATH } from './math.js';
 import { regexNatives } from './regex.js';
 import { storeNatives } from './store.js';
 import { TEXTS } from './texts.js';
 import { TOPICS } from './topics.js';
+import { URLS } from './urls.js';
 import { timeNatives } from './zones.js';
 
 /**
@@ -43,6 +46,8 @@ export const NATIVES = {
   ...ASSETS,
   ...DATA,
   ...TEXTS,
+  ...MATH,
+  ...URLS,
   ...OPENAPI,
   ...regexNatives(made),
   ...timeNatives(made),
@@ -52,6 +57,7 @@ export const NATIVES = {
   ...TOPICS,
   ...FILES,
   ...TCP,
+  ...SYSTEM,
   ...HTTP,
   ...storeNatives(made),
   // There is no collector here that would want to know.
