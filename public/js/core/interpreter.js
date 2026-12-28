@@ -1161,7 +1161,12 @@ class Interpreter {
       case 'Monitor': case 'Link': {
         const who = yield* this.ev(node.value, env);
         const watcher = this.current;
-        const target = this.taskOf(who, loc, `\`${node.type.toLowerCase()}\` works on`);
+        const does = `\`${node.type.toLowerCase()}\` works on`;
+        const target = node.type === 'Link' ? this.taskOf(who, loc, does) : this.find(who, loc, does);
+        if (!target) {
+          watcher.mailbox.push({ value: variant('Down', who, `nobody is registered as ${format(who, this.nil, true)}`), asked: null, loc });
+          return undefined;
+        }
         if (target === watcher) throw new PLError(`\`${node.type.toLowerCase()}\` needs another actor, not the one that runs it`, loc);
         if (node.type === 'Link') {
           if (target.done) throw new PLError(`cannot link to ${target.name}: it has already ended`, loc);
