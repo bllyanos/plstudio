@@ -64,13 +64,19 @@ const KNOWN = {
   },
   'select expires from _kv where expires is not null and store = ? and key >= ? and key < ? order by expires limit 1': (data, [store, from, to]) => data.kv.filter((r) => r.expires !== null && isIn(r, store, from.data, to.data)).map((r) => r.expires).sort((a, b) => a - b).slice(0, 1),
   // ---- jobs
-  'create table if not exists _jobs ( id integer primary key, queue text not null, job text not null, planned integer not null, starts integer not null, tries integer not null default 0, error text, has_failed integer not null default 0, name text, every integer, unique (queue, name) ); create index if not exists _jobs_next on _jobs (queue, starts) where has_failed = 0': () => 0,
+  'create table if not exists _jobs ( id integer primary key, queue text not null, job text not null, planned integer not null, starts integer not null, tries integer not null default 0, error text, has_failed integer not null default 0, name text, every integer, schedule text, unique (queue, name) ); create index if not exists _jobs_next on _jobs (queue, starts) where has_failed = 0': () => 0,
+  "select count(*) from pragma_table_info('_jobs') where name = 'schedule'": () => [1],
+  'alter table _jobs add column schedule text': () => 0, // only for tables from before, which are not here
   'select version()': () => { throw new Unknown('no such function: version'); }, // `jobs` asks this to know a Postgres
   'insert into _jobs (queue, job, planned, starts) values (:queue, :job, :now + :moment, :now + :moment)': (data, { queue, job: text, now, moment }) => addJob(data, { queue, job: text, planned: now + moment, starts: now + moment }),
   'insert into _jobs (queue, job, planned, starts) values (:queue, :job, :moment, :moment)': (data, { queue, job: text, moment }) => addJob(data, { queue, job: text, planned: moment, starts: moment }),
-  'insert into _jobs (queue, name, every, job, planned, starts) values (:queue, :name, :every, :job, :now, :now) on conflict (queue, name) do update set planned = case when _jobs.every = excluded.every then _jobs.planned else excluded.planned end, starts = case when _jobs.every = excluded.every then _jobs.starts else excluded.starts end, every = excluded.every, job = excluded.job': (data, { queue, name, every, job: text, now }) => {
+  'insert into _jobs (queue, name, every, job, planned, starts) values (:queue, :name, :every, :job, :now, :now) on conflict (queue, name) do update set planned = case when _jobs.every = excluded.every then _jobs.planned else excluded.planned end, starts = case when _jobs.every = excluded.every then _jobs.starts else excluded.starts end, every = excluded.every, schedule = null, job = excluded.job': (data, { queue, name, every, job: text, now }) => {
     const old = data.jobs.find((j) => j.queue === queue && j.name === name);
-    return old ? change([old], { job: text, every, ...(old.every !== every && { planned: now, starts: now }) }) : addJob(data, { queue, name, every, job: text, planned: now, starts: now });
+    return old ? change([old], { job: text, every, schedule: null, ...(old.every !== every && { planned: now, starts: now }) }) : addJob(data, { queue, name, every, job: text, planned: now, starts: now });
+  },
+  'insert into _jobs (queue, name, schedule, job, planned, starts) values (:queue, :name, :schedule, :job, :first, :first) on conflict (queue, name) do update set planned = case when _jobs.schedule = excluded.schedule then _jobs.planned else excluded.planned end, starts = case when _jobs.schedule = excluded.schedule then _jobs.starts else excluded.starts end, every = null, schedule = excluded.schedule, job = excluded.job': (data, { queue, name, schedule, job: text, first }) => {
+    const old = data.jobs.find((j) => j.queue === queue && j.name === name);
+    return old ? change([old], { job: text, every: null, schedule, ...(old.schedule !== schedule && { planned: first, starts: first }) }) : addJob(data, { queue, name, schedule, job: text, planned: first, starts: first });
   },
   'delete from _jobs where queue = :queue and name = :name': (data, { queue, name }) => drop(data, 'jobs', (j) => j.queue === queue && j.name === name),
   'select count(*) from _jobs where queue = :queue and has_failed = 0': (data, { queue }) => [data.jobs.filter((j) => j.queue === queue && !j.hasFailed).length],
@@ -78,17 +84,18 @@ const KNOWN = {
   'update _jobs set has_failed = 0, tries = 0, starts = :now where queue = :queue and id = :id and has_failed = 1': (data, { queue, id, now }) => change(job(data, id).filter((j) => j.queue === queue && j.hasFailed), { hasFailed: false, tries: 0, starts: now }),
   'delete from _jobs where queue = :queue and id = :id and has_failed = 1': (data, { queue, id }) => drop(data, 'jobs', (j) => j.queue === queue && j.id === id && j.hasFailed),
   'update _jobs set starts = :now + 30000 where id = :id and tries = :tries and starts < :now + 15000': (data, { id, tries, now }) => change(taken(data, id, tries).filter((j) => j.starts < now + 15_000), { starts: now + 30_000 }),
-  'update _jobs set starts = :now + 30000, tries = tries + 1 where id in (select id from _jobs where queue = :queue and has_failed = 0 and starts <= :now order by starts, id limit :count) returning _jobs.id, job, tries, planned, every': (data, { queue, now, count }, row) => {
+  'update _jobs set starts = :now + 30000, tries = tries + 1 where id in (select id from _jobs where queue = :queue and has_failed = 0 and starts <= :now order by starts, id limit :count) returning _jobs.id, job, tries, planned, every, schedule': (data, { queue, now, count }, row) => {
     const all = data.jobs.filter((j) => j.queue === queue && !j.hasFailed && j.starts <= now).sort((a, b) => a.starts - b.starts || a.id - b.id).slice(0, count);
     for (const j of all) Object.assign(j, { starts: now + 30_000, tries: j.tries + 1 });
-    return all.map((j) => row('jobs', 'Taken', { id: j.id, job: j.job, tries: j.tries, planned: j.planned, every: maybe(j.every) }));
+    return all.map((j) => row('jobs', 'Taken', { id: j.id, job: j.job, tries: j.tries, planned: j.planned, every: maybe(j.every), schedule: maybe(j.schedule) }));
   },
   'delete from _jobs where id = :id and tries >= :tries': (data, { id, tries }) => drop(data, 'jobs', (j) => j.id === id && j.tries >= tries),
   'update _jobs set has_failed = 1, error = :error where id = :id and tries = :tries': (data, { id, tries, error }) => change(taken(data, id, tries), { hasFailed: true, error }),
+  'update _jobs set planned = :wait, starts = :wait, tries = 0, error = :error where id = :id and tries = :tries': (data, { id, tries, error, wait }) => change(taken(data, id, tries), { planned: wait, starts: wait, tries: 0, error }),
   'update _jobs set starts = :now + :wait, error = :error where id = :id and tries = :tries': (data, { id, tries, error, now, wait }) => change(taken(data, id, tries), { starts: now + wait, error }),
   'update _jobs set planned = planned + ((:now - planned) / :wait + 1) * :wait, starts = planned + ((:now - planned) / :wait + 1) * :wait, tries = 0, error = :error where id = :id and tries = :tries': (data, { id, tries, error, now, wait }) => taken(data, id, tries).reduce((n, j) => { const at = j.planned + (Math.trunc((now - j.planned) / wait) + 1) * wait; return n + change([j], { planned: at, starts: at, tries: 0, error }); }, 0),
 };
-function addJob(data, fields) { data.jobs.push({ id: ++data.last, tries: 0, error: null, hasFailed: false, name: null, every: null, ...fields }); return 1; }
+function addJob(data, fields) { data.jobs.push({ id: ++data.last, tries: 0, error: null, hasFailed: false, name: null, every: null, schedule: null, ...fields }); return 1; }
 
 const plain = (sql) => sql.trim().replace(/\s+/g, ' ');
 /** What a statement does. The tables for those who watch are made by several at once, and here they are always there. */

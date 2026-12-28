@@ -97,3 +97,25 @@ test('what only a real system can do says so', () => {
   fails('io archives', 'archives.zip({"a": b"b"})', /does not pack or unpack archives/);
   fails('io files', 'files.link("a", "b")', /has no links/);
 });
+
+const program = (imports, lines, before = '') => run(`${imports.split(' ').map((m) => `import ${m}`).join('\n')}\n\n${before}\nfn main() do\n${lines.map((l) => `  ${l}`).join('\n')}\nend\n`, cfg);
+
+test('a value that nobody uses is a mistake, if the line surely does nothing', () => {
+  const other = 'fn other() Int do\n  io.print(0)\n  1\nend\n';
+  for (const [line, isLost] of [
+    ['lists.append([1], 2)', true], ['[1] |> lists.append(2)', true], ['1 == 2', true], ['"a"', true], ['strings.upper("a")', true], ['[1, 2]', true], ['lists.map([1], n -> n + 1)', true],
+    ['_ = lists.append([1], 2)', false], ['lists.map([1], n -> io.print(n))', false], ['results.unwrap(json.parse("1"))', false], ['other()', false], ['lists.append([1], other())', false], ['io.inspect(1)', false], ['[1] |> lists.for_each(io.print)', false],
+  ]) {
+    const { error } = program('io json lists results strings', [line, 'io.print(other())', 'io.print(lists.length([1]), strings.length(""), results.is_ok(json.parse("1")))'], other);
+    if (isLost) assert.match(error?.message ?? `nothing about ${line}`, /^nobody uses this value/);
+    else assert.equal(error, null, `${line}: ${error?.message}`);
+  }
+});
+
+test('a number in a conversion never has to be an Int', () => says('io', [['U64(18446744073709551615), U8(255)', '18446744073709551615 255']]));
+
+test('whoever monitors too late hears it too', () => {
+  const { error, output } = program('io time', ['worker = spawn work()', 'time.sleep(20)', 'monitor worker', 'receive do', '  Down(who, _) -> io.print(who == worker)', 'end', 'monitor rooms("none")', 'receive do', '  Down(_, reason) -> io.print(reason)', 'end'],
+    'actor Room do\n  on Get Int, do: 1\nend\nregistry rooms: Room\nfn work() do\nend\n');
+  assert.deepEqual([error?.message, output], [undefined, ['true', 'nobody is registered as rooms("none")']]);
+});

@@ -182,7 +182,7 @@ const limitConnections = (rt, [all, each], loc) => {
 /** What `tcp` and `http` ask for alike. */
 export const both = {
   show: noPapers, limit_connections: limitConnections,
-  with_receipt: withReceipt, tell_end: tellEnd, leave: (rt, [owner]) => leave(rt, owner), opener, bind, port_of: (rt, [n]) => lineOf(rt, n).port, peer: (rt, [n]) => lineOf(rt, n).peer,
+  with_receipt: withReceipt, tell_end: tellEnd, leave: (rt, [owner]) => leave(rt, owner), opener, bind, bind_at: bindAt, port_of: (rt, [n]) => lineOf(rt, n).port, peer: (rt, [n]) => lineOf(rt, n).peer,
   accept: (rt, [n]) => some(lineOf(rt, n).waiting.shift() ?? null), own: (rt, [n]) => own(rt, lineOf(rt, n)), await: (rt, [n]) => awaitNews(rt, lineOf(rt, n)), let_go: (rt, [n]) => close(rt, lineOf(rt, n)) };
 
 export const TCP = {
@@ -198,7 +198,6 @@ export const TCP = {
   'tcp.pull_line': (rt, [n, limit], loc) => pullLine(rt, lineOf(rt, n), limit, loc),
   'tcp.leave_because': (rt, [owner, reason]) => leave(rt, owner, reason),
   'tcp.watch': watch,
-  'tcp.bind_at': bindAt,
   'tcp.bind_unix': noUnix,
   'tcp.dial_unix': (rt, [path]) => err(`cannot connect to ${path}: the simulator has no Unix sockets`),
   'tcp.is_quiet': (rt, [n]) => !hasNews(lineOf(rt, n)),

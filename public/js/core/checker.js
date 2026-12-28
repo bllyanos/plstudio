@@ -23,6 +23,11 @@ function inspects(node) {
   return /(^|\.)inspect$/.test(name ?? '');
 }
 
+/** The modules of the library with functions that only compute something. */
+const ONLY_VALUES = new Set(['bytes', 'csv', 'html', 'json', 'lists', 'maps', 'math', 'options', 'paths', 'queues', 'results', 'sets', 'strings', 'urls', 'yaml']);
+const isLibraryFunction = (name) => ONLY_VALUES.has(name.split('.')[0]) && name.includes('.');
+const onlyComputes = (name) => isLibraryFunction(name) && !/\.(unwrap|unwrap_?err|for_?each)$/i.test(name);
+
 /**
  * Checks a linked program before it runs, the way the configured type system would.
  * An unknown type is `null` and always passes, so only definite mistakes are
@@ -1277,6 +1282,23 @@ class Checker {
   }
 
   // ---- unused results
+  /**
+   * Whether a statement is only there for its value, and surely does nothing. Values have to stay as they are for that,
+   * and functions of a program can do anything.
+   */
+  isLost(node) {
+    if (this.cfg.mutability !== 'pure_immutable' || this.cfg.unusedName !== 'error') return false;
+    const isQuiet = (n) => (n.type === 'Lambda' ? (Array.isArray(n.body) ? n.body : [n.body]).every(isQuiet) : n.type === 'Ident' ? onlyComputes(n.name) || Boolean(this.seen.get(n)) && this.seen.get(n).name !== 'Function' : this.isLost(n));
+    switch (node.type) {
+      case 'Num': case 'Str': case 'Bool': case 'Template': case 'Html': case 'List': case 'Map': case 'Tuple': case 'Unary': case 'Update': case 'Lambda': case 'Field': return true;
+      case 'Ident': return node.name !== 'None';
+      case 'Binary': return !['and', 'or', '&&', '||'].includes(node.op) || this.isLost(node.right);
+      case 'Pipe': return isQuiet(node.left) && (node.right.type === 'Ident' ? onlyComputes(node.right.name) : this.isLost(node.right));
+      case 'Call': return node.callee.type === 'Ident' && (this.ctors.has(node.callee.name) || onlyComputes(node.callee.name) && node.args.every((a) => isQuiet(['Num', 'Str', 'Bool'].includes(a.type) ? a : a.value ?? a)));
+      default: return false;
+    }
+  }
+
   /** `valued` says whether the last statement is the value of the block. */
   unused(body, valued) {
     body.forEach((node, i) => {
@@ -1291,7 +1313,9 @@ class Checker {
         case 'Block': case 'Using': return this.unused(node.body, used);
         case 'Defer': return this.unused([node.value], false);
         case 'ForIn': case 'CFor': case 'While': case 'Guard': case 'ActorDecl': return this.unused(node.body, false);
-        default: if (!used && !inspects(node) && this.seen.get(node)?.name === 'Result') this.report(`this can fail, and nobody looks at the result. Handle it, or write \`${this.cfg.varKeyword === 'none' ? '' : `${this.cfg.varKeyword} `}_ ${this.cfg.assignOp} ...\` to ignore it`, node.loc);
+        default:
+          if (!used && this.isLost(node)) this.report(`nobody uses this value. Give it a name, or write \`${this.cfg.varKeyword === 'none' ? '' : `${this.cfg.varKeyword} `}_ ${this.cfg.assignOp} ...\` to ignore it`, node.loc);
+          else if (!used && !inspects(node) && this.seen.get(node)?.name === 'Result') this.report(`this can fail, and nobody looks at the result. Handle it, or write \`${this.cfg.varKeyword === 'none' ? '' : `${this.cfg.varKeyword} `}_ ${this.cfg.assignOp} ...\` to ignore it`, node.loc);
       }
       return undefined;
     });
@@ -1745,6 +1769,8 @@ class Checker {
       return null;
     }
     const { name } = callee;
+    // `U64(18446744073709551615)`: a number that stands there never has to be an Int.
+    if (name !== 'Int' && this.numbers.has(name) && args.length === 1 && args[0].type === 'Num' && typeof args[0].value === 'bigint') return this.inferAs(args[0], T(name), scope);
     if (this.isReader(callee)) return this.reading(callee, args, scope, loc);
     const local = scope.find(name);
     if (local) {
