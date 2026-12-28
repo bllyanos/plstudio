@@ -2,7 +2,7 @@ import { callsRegistries, constructStyle, hasChars, sizedTypes } from './lexer.j
 import { leadsTo } from './nodes.js';
 import { PLError } from './errors.js';
 import { canonicalName } from './naming.js';
-import { applies, hasServices, opensActors, readsTypes, saysVoid } from './schema.js';
+import { sayActor, applies, hasServices, opensActors, readsTypes, saysVoid } from './schema.js';
 import { SOURCES } from './library/sources.js';
 import { Bytes, Char, Decimal, Float, INFINITY, characters, deepCopy, dict, equal, errorValue, float, format, inspect, isInt, isNumeric, isWhole, keyOf, nothingWrong, parseDecimal, plainNumber, setOf, struct, toDecimal, tuple, typeName, variant } from './values.js';
 import { fromBase64, toBase64, writeJson } from './formats.js';
@@ -284,7 +284,7 @@ export const BUILTINS = {
   call: { group: 'Tasks', name: 'call', about: 'Sends a message and waits for the reply, with an optional timeout in milliseconds', shown: (cfg) => [[leadsTo(cfg, 'a'), T('message')], T('reply')], min: 2, max: 3, only: ['messageCalls', 'module'], fn: written },
   addressas: {
     group: 'Tasks', name: 'addressAs', about: 'The typed address, if it points to this kind of server, or to one that conforms to this protocol', only: ['addressKind', 'as'], min: 2, max: 2, shown: (cfg) => [[leadsTo(cfg, 'a'), T('kind')], Maybe(leadsTo(cfg, 'b'))],
-    fn: (rt, [who, kind], loc) => { need(kind?.k === 'actor' || kind?.k === 'protocol', '`actors.as` needs the name of a server or a protocol', loc); return rt.optional(rt.leadsToKind(who, kind, loc), who); },
+    fn: (rt, [who, kind], loc) => { need(kind?.k === 'actor' || kind?.k === 'protocol', sayActor('`actors.as` needs the name of a server or a protocol', rt.cfg), loc); return rt.optional(rt.leadsToKind(who, kind, loc), who); },
   },
   replycaller: { group: 'Tasks', name: 'replyCaller', about: 'Replies to a caller, and returns whether it was still waiting', only: ['laterReplies', 'from'], shown: () => [[T('Caller', A), A], BOOL], min: 1, max: 2, fn: (rt, [to, value], loc) => { need(to?.k === 'caller', `this works on a Caller, not ${typeName(to)}`, loc); return rt.replyTo(to, value); } },
   addressofcaller: { group: 'Tasks', name: 'addressOfCaller', about: 'The address of a caller, to monitor it', only: ['laterReplies', 'from'], shown: (cfg) => [[T('Caller', A)], leadsTo(cfg, 'a')], t: [[T('Caller', A)], T('Address')], min: 1, max: 1, fn: (rt, [to], loc) => { need(to?.k === 'caller', `this works on a Caller, not ${typeName(to)}`, loc); return to.item.from.ref ?? to.item.from; } },

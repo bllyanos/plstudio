@@ -1,5 +1,5 @@
 import { endsWithState, repliesAnytime, callsRegistries, concatSign, hasChars, joinAddress, marksFields, mutableKeyword, nullLiteral, setsNextState, sizedTypes, splitAddress } from './lexer.js';
-import { LOOP_ITEM, applies, checksMessages, hasServices, hasTraits, runsStart, saysVoid } from './schema.js';
+import { sayActor, LOOP_ITEM, applies, checksMessages, hasServices, hasTraits, runsStart, saysVoid } from './schema.js';
 import { canonicalName, convertName } from './naming.js';
 import { PLError, foreignWordHint } from './errors.js';
 import { BUILTINS, ProgramEnd, asFunction, builtin, inModules, onlyFunctions } from './builtins.js';
@@ -1260,7 +1260,7 @@ class Interpreter {
     const value = yield* this.message(node.message, env);
     if (target === this.current) throw new PLError('an actor that waits for its own reply would wait forever', loc);
     if (target.done) throw new NoAnswer(address.k === 'task' ? `this process id is stale: ${target.name} has ${target.reason === 'normal' ? 'stopped' : 'crashed'} since` : `${target.name} has stopped`, loc);
-    if (target.ref?.actor.node.type !== 'ServerDecl') throw new PLError(`${target.name} is not a server, so it cannot answer. Send it \`self\` and wait with receive`, loc);
+    if (target.ref?.actor.node.type !== 'ServerDecl') throw new PLError(sayActor(`${target.name} is not a server, so it cannot answer. Send it \`self\` and wait with receive`, this.cfg), loc);
     const item = { value, asked: { done: false, value: undefined, problem: null }, from: this.current, loc };
     const due = limit === null ? null : this.timer(limit);
     yield* this.deliver(address, item, due);

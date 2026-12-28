@@ -21,7 +21,7 @@ end
 ORDERS: Topic[Order] = topics.topic("orders")
 WIDE: Topic[Int] = topics.across_nodes("wide")
 
-server Page(name: String) do
+actor Page(name: String) do
   state watch: Address[Watch] = follow(self)
   on Changed(order: Order), do: io.print(name, order.id, order.is_paid)
   on Name String, do: name

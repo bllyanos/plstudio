@@ -110,7 +110,7 @@ test('a store tells who watches it, and jobs are done', () => prints(cfg, main(`
   spawn jobs.Worker(jobs.work(queue, job -> Ok(io.print("sent", job))), 2)
   time.sleep(2000)
   io.print(jobs.length(queue))`, 'io jobs kv results sqlite time', `
-server Seen do
+actor Seen do
   state all: List[Option[Int]] = []
   on Changed(value: Option[Int]), do: next with (all: all + [value])
   on All List[Option[Int]], do: all

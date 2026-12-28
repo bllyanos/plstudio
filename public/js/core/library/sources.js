@@ -17,9 +17,9 @@ pub extern fn call[M, R](to: Address, message: M) R
 pub extern fn call[M, R](to: Address, message: M, limit: Int) R
 
 ## Returns \`true\` if the actor is still running.
-pub extern fn alive(actor: Address) Bool
+pub extern fn alive(address: Address) Bool
 
-## Returns the same address, typed as \`kind\`, if it belongs to this kind of server, or to one that implements this
+## Returns the same address, typed as \`kind\`, if it belongs to this kind of actor, or to one that implements this
 ## protocol. This also works for an actor that has ended, so \`Down\` can use it: \`actors.as(who, Guest)\`.
 pub extern fn as(address: Address, kind: Address) Option[Address]
 
@@ -27,8 +27,8 @@ pub extern fn as(address: Address, kind: Address) Option[Address]
 ## running. The default is a quarter of the memory limit of the program. Only \`main\` has no limit.
 pub extern fn limit_memory(bytes: Int)
 
-## Sets a time limit for the current actor, in milliseconds from now. After that it crashes. In a
-## server the limit applies to the current message, and not to the next one. A request to an
+## Sets a time limit for the current actor, in milliseconds from now. After that it crashes. In an
+## actor the limit applies to the current message, and not to the next one. A request to an
 ## \`HttpServer\` starts with 60 seconds, and its route can set another limit.
 pub extern fn limit_time(milliseconds: Int)
 
@@ -36,7 +36,7 @@ pub extern fn limit_time(milliseconds: Int)
 pub extern fn registered(names: fn(String) Address) List[Address]
 
 ## A caller that waits for a reply of type \`R\`, for deferred replies. \`on Take() R from caller do\` binds it, and
-## the server stores it to reply later. Any actor that has it can reply, and only the first reply counts. When
+## the actor stores it to reply later. Any actor that has it can reply, and only the first reply counts. When
 ## nobody holds a reference to it any more, the caller is told that no reply will come.
 pub struct Caller[R] do
 end
@@ -562,7 +562,7 @@ end
 #   cast Say("hi") on rooms("lobby")
 #   time.sleep(time.infinity)
 # end
-# #| server Room(name: String) do
+# #| actor Room(name: String) do
 # #|   on Say(text: String), do: io.print("#{name}: #{text}")
 # #| end
 # \`\`\`
@@ -604,7 +604,7 @@ pub struct Node do
   id: String
 end
 
-## A server that is notified when nodes join and leave. \`cluster.watch(self)\` subscribes it.
+## An actor that is notified when nodes join and leave. \`cluster.watch(self)\` subscribes it.
 pub protocol Watcher do
   on NodeUp(node: Node)
   on NodeDown(node: Node)
@@ -664,7 +664,7 @@ pub struct Crash do
   last: Int
 end
 
-## All actors of a node that run the same server, or are tasks, in a \`Report\`.
+## All actors of a node that run the same actor, or are tasks, in a \`Report\`.
 pub struct Kind do
   name: String
   alive: Int
@@ -756,7 +756,7 @@ fn wait_until(count: Int, limit: Int, since: Int) Result[Void, String] do
   wait_until(count, limit, since)
 end
 
-## Subscribes a server to \`NodeUp\` and \`NodeDown\`. It gets \`NodeUp\` at once for each node that
+## Subscribes an actor to \`NodeUp\` and \`NodeDown\`. It gets \`NodeUp\` at once for each node that
 ## is connected already, but not for its own.
 pub fn watch(watcher: Address[Watcher]) do
   hub = options.then(hub(), hub -> actors.as(hub, Hub))
@@ -774,7 +774,7 @@ end
 pub fn watch_reports(tell: fn(Report)) Address[topics.Watch], do: topics.watch(REPORTS, tell)
 
 # Notifies all watchers about nodes. The runtime sends \`Changed\`.
-server Hub do
+actor Hub do
   state watchers: List[Address[Watcher]] = []
   state known: List[Node] = []
 
@@ -813,7 +813,7 @@ fn gone(before: List[Node], now: List[Node]) List[Node], do: lists.filter(before
 
 # Looks for nodes periodically. The function of the program runs in a task, so nothing else ends if
 # it crashes.
-server Seeker(find: fn() List[String]) do
+actor Seeker(find: fn() List[String]) do
   state problem: String = ""
 
   on Start, do: cast Look on self
@@ -836,7 +836,7 @@ server Seeker(find: fn() List[String]) do
 end
 
 # Publishes the report of this node, if anybody subscribed to it.
-server Reporter do
+actor Reporter do
   on Start, do: cast Look on self
 
   on Look() do
@@ -1000,7 +1000,7 @@ extern fn size(file: Int) Result[Int, String]
 
 ## An open file. It processes one message after the other, so lines of several actors never interleave. It ends,
 ## and closes the file, along with the actor that started it.
-pub server OpenFile(handle: Handle, owner: Address) do
+pub actor OpenFile(handle: Handle, owner: Address) do
   state file: Int = begin(handle.number, owner)
 
   ## Reads the next line, without its line break. Returns \`None\` at the end of the file.
@@ -1140,7 +1140,7 @@ pub struct Response do
   size: Option[Int] = None
 end
 
-## The program has a server for each WebSocket, which implements this protocol to receive messages. Every text
+## The program has an actor for each WebSocket, which implements this protocol to receive messages. Every text
 ## message arrives as a whole.
 pub protocol Receiver do
   on Received(text: String)
@@ -1347,7 +1347,7 @@ fn make_body(number: Int, make: fn(Address[Stream]) Result[Void, String]) Result
   end
 end
 
-server RequestStream(number: Int, owner: Address) do
+actor RequestStream(number: Int, owner: Address) do
   state is_open: Bool = true
 
   on Start() do
@@ -1791,7 +1791,7 @@ end
 ## \`\`\`swarm
 ## #| import http
 ## #| import time
-## #| server News do
+## #| actor News do
 ## #|   on Subscribe(_: Address[Stream]), do: None
 ## #| end
 ## fn news(from: Address[News]) Response do
@@ -1802,7 +1802,7 @@ end
 ## end
 ## \`\`\`
 ##
-## A server with a list of streams can \`monitor\` them, to be notified when a browser disconnects.
+## An actor with a list of streams can \`monitor\` them, to be notified when a browser disconnects.
 pub fn events(make: fn(Address[Stream]) Void) Response do
   headers = [("content-type", "text/event-stream"), ("cache-control", "no-cache"), ("x-accel-buffering", "no")]
   Response(headers:, make: Some(make))
@@ -1974,7 +1974,7 @@ end
 ##
 ## A key is any string: an IP address, a user, a token. It stores 100,000 of them, about 20 MB. If there are more within
 ## the interval, the oldest ones are evicted.
-pub server Limiter(most: Int, each: Int) do
+pub actor Limiter(most: Int, each: Int) do
   # The time at which the debt of each key is paid off, for the current interval and the previous one. A key in neither
   # has no debt left. The two maps are not in a struct, as a map in one is copied.
   state now: Map[String, Int] = {}
@@ -2047,20 +2047,20 @@ pub fn too_many(milliseconds: Int) Response do
 end
 
 ## Upgrades the connection to a WebSocket, so both sides can send messages at any time. \`start\` returns the
-## server that receives them. A browser lets every website connect, cookies
+## actor that receives them. A browser lets every website connect, cookies
 ## included: where that matters, check \`origin\` in the headers of the request first.
 pub fn websocket(start: fn(Address[WebSocket]) Address[Receiver]) Response do
   Response(socket: Some(start))
 end
 
 ## Opens a WebSocket connection as a client, to a URL like \`wss://example.com/chat\`.
-## \`start\` returns the server that receives the messages, and it is running when this
+## \`start\` returns the actor that receives the messages, and it is running when this
 ## function returns:
 ##
 ## \`\`\`swarm
 ## #| import http
 ## #| import io
-## server Listener(socket: Address[WebSocket]) do
+## actor Listener(socket: Address[WebSocket]) do
 ##   on Received(text: String), do: io.print(text)
 ## end
 ##
@@ -2080,7 +2080,7 @@ end
 pub fn connect_with(request: Outgoing, start: fn(Address[WebSocket]) Address[Receiver]) Result[Address[WebSocket], String] do
   number = dial(request)?
   socket = spawn WebSocket(Line(number:), start)
-  # The reply comes as soon as the server of the program is running.
+  # The reply comes as soon as the actor of the program is running.
   _ = call Peer on socket
   Ok(socket)
 end
@@ -2215,7 +2215,7 @@ end
 ##
 ## It shuts down gracefully: when the program is asked to end, it accepts no more connections, finishes the requests
 ## that it has begun, and closes WebSockets.
-pub server HttpServer(port: Int, route: fn(Request) Response) do
+pub actor HttpServer(port: Int, route: fn(Request) Response) do
   state line: Line = listen(port)
   state is_open: Bool = true
 
@@ -2244,7 +2244,7 @@ end
 ## The same over TLS 1.2 and 1.3. If a file of the certificate is missing or invalid, it crashes with the
 ## reason. If that happens later, the old certificate stays in use until the new files are valid, and a warning in the
 ## log says what is wrong with them. The TLS handshake has a timeout of 10 seconds.
-pub server HttpsServer(port: Int, route: fn(Request) Response, certificate: Certificate) do
+pub actor HttpsServer(port: Int, route: fn(Request) Response, certificate: Certificate) do
   state line: Line = listen(port, certificate)
   state is_open: Bool = true
 
@@ -2270,7 +2270,7 @@ pub server HttpsServer(port: Int, route: fn(Request) Response, certificate: Cert
   end
 end
 
-server HttpConnection(line: Line, route: fn(Request) Response, is_new: Bool) do
+actor HttpConnection(line: Line, route: fn(Request) Response, is_new: Bool) do
   state worker: Option[Address] = greet(line.number, self, is_new)
 
   on Ready() do
@@ -2348,7 +2348,7 @@ pub protocol Stream do
   on Close()
 end
 
-server HttpStream(line: Line, route: fn(Request) Response, make: fn(Address[Stream]) Void, how: How) do
+actor HttpStream(line: Line, route: fn(Request) Response, make: fn(Address[Stream]) Void, how: How) do
   state maker: Address = start_maker(line.number, make, self)
   state packing: Packing = Packing()
   state sent: Int = 0
@@ -2459,7 +2459,7 @@ fn gather(packing: Packing, data: Bytes, me: Address[Packs]) Packing do
   packing with (pieces: [data] + packing.pieces)
 end
 
-server StreamMaker(make: fn(Address[Stream]) Void, out: Address[Stream]) do
+actor StreamMaker(make: fn(Address[Stream]) Void, out: Address[Stream]) do
   on Work() do
     make(out)
     stop
@@ -2487,7 +2487,7 @@ fn has_events(response: Response) Bool, do: lists.contains(response.headers, ("c
 # An HTTP/2 connection, on which many requests are multiplexed, each with a number. It reads and writes for all
 # of them, and stays until the last one is finished, also when the client has disconnected. So every
 # caller always gets a reply.
-server Http2Connection(line: Line, route: fn(Request) Response) do
+actor Http2Connection(line: Line, route: fn(Request) Response) do
   state waiting: Waiting = greet_many(line.number, self)
 
   on Ready() do
@@ -2607,7 +2607,7 @@ fn settle(number: Int, waiting: Waiting) Waiting do
   Waiting(pieces:, room:)
 end
 
-server Http2Request(route: fn(Request) Response, to: Address[Http2Connection], number: Int) do
+actor Http2Request(route: fn(Request) Response, to: Address[Http2Connection], number: Int) do
   on Work(request: Request) do
     actors.limit_time(60_000)
     response, is_packed = answer_to(request, route)
@@ -2616,7 +2616,7 @@ server Http2Request(route: fn(Request) Response, to: Address[Http2Connection], n
   end
 end
 
-server Http2Stream(to: Address[Http2Connection], number: Int, make: fn(Address[Stream]) Void, how: How) do
+actor Http2Stream(to: Address[Http2Connection], number: Int, make: fn(Address[Stream]) Void, how: How) do
   state packing: Packing = Packing()
   state sent: Int = 0
 
@@ -2684,10 +2684,10 @@ server Http2Stream(to: Address[Http2Connection], number: Int, make: fn(Address[S
 end
 
 ## A WebSocket connection, on which both sides can send messages at any time. It ends when the
-## other side closes it, or when the server of the program ends. That server ends along with
+## other side closes it, or when the actor of the program ends. That actor ends along with
 ## it, unless it handles \`on Down(who, reason)\`: then it is notified, and has to \`stop\`
 ## by itself. The reason is "normal" if there was no error.
-pub server WebSocket(line: Line, start: fn(Address[WebSocket]) Address[Receiver]) do
+pub actor WebSocket(line: Line, start: fn(Address[WebSocket]) Address[Receiver]) do
   state owner: Address[Receiver] = take_socket(line.number, start, self)
   state is_waiting: Bool = false
 
@@ -2842,8 +2842,8 @@ fn again(number: Int, route: fn(Request) Response, me: Address[HttpConnection]) 
   go_on(number, route, me)
 end
 
-# A server and not a function, as a crash in a function would end the whole program.
-server HttpRequest(route: fn(Request) Response, to: Address[HttpConnection]) do
+# An actor and not a function, as a crash in a function would end the whole program.
+actor HttpRequest(route: fn(Request) Response, to: Address[HttpConnection]) do
   on Work(request: Request) do
     actors.limit_time(60_000)
     response, is_packed = answer_to(request, route)
@@ -3087,7 +3087,7 @@ end
 ## workers, also in other programs, can share a queue, and each job goes to one of them. A worker
 ## polls for jobs four times a second. On a graceful shutdown it starts
 ## no more jobs and finishes the running ones.
-pub server Worker(work: Work, at_once: Int) do
+pub actor Worker(work: Work, at_once: Int) do
   state running: List[Taken] = []
   state is_closing: Bool = false
 
@@ -3499,7 +3499,7 @@ PATIENCE = 60_000
 ## #| struct Cart do
 ## #|   items: List[String]
 ## #| end
-## server Page(carts: Store[String, Cart]) do
+## actor Page(carts: Store[String, Cart]) do
 ##   state watch: Result[Address[Watch], String] = follow(carts, self)
 ##
 ##   on Changed(cart: Change[String, Cart]) do
@@ -3531,11 +3531,11 @@ pub fn watch[K, V, P](store: Store[K, V], prefix: P, tell: fn(Change[K, V])) Res
 end
 
 ## A subscription, as returned by \`watch\`.
-pub server Watch(db: Address[Database], owner: Address, run: fn()) do
+pub actor Watch(db: Address[Database], owner: Address, run: fn()) do
   on Start do
     monitor owner
     monitor db
-    # The task ends along with this server.
+    # The task ends along with this actor.
     _ = tasks.async(() -> work(self, db, run))
   end
 
@@ -3573,7 +3573,7 @@ fn work(watch: Address[Watch], db: Address[Database], run: fn()) do
 end
 
 # However a watch ends, its changes are no longer collected.
-server Cleaner(watch: Address[Watch], db: Address[Database], id: Int) do
+actor Cleaner(watch: Address[Watch], db: Address[Database], id: Int) do
   on Start, do: monitor watch
 
   on Down(_, _) do
@@ -5625,7 +5625,7 @@ extern fn next_news(door: Int, watch: Int, limit: Int) Result[Bool, String]
 
 ## An open database, for every actor that has its address. It is closed along with the actor
 ## that opened it.
-pub server Database(door: Door, owner: Address) do
+pub actor Database(door: Door, owner: Address) do
   state number: Int = enter(door.number, owner)
 
   ## Executes statements that return no rows, one or several separated by \`;\`, and returns the number of
@@ -5927,12 +5927,12 @@ pub extern fn exit(code: Int)
 # tables.get(rates, "USD")               # => Some(16500.0)
 # \`\`\`
 #
-# A \`View\` is read-only, so it is clear who writes: mostly one server. A table is
+# A \`View\` is read-only, so it is clear who writes: mostly one actor. A table is
 # there as long as any actor has a reference to it, also after the one that created it has ended. It is only
 # in memory: persistent data belongs in a database.
 #
 # Every single call is atomic. Between two calls others can change the table, so to update a value
-# depending on the previous one, use one server, or \`tables.add\`.
+# depending on the previous one, use one actor, or \`tables.add\`.
 
 ## A mutable key-value table, shared by many actors. \`tables.new\` creates one, and all
 ## actors with a reference see the same entries.
@@ -6014,7 +6014,7 @@ end
 
   tcp: `# TCP connections, as a client and as a server, with bytes in both directions.
 
-## The program has a server for each connection, which implements this protocol to receive data.
+## The program has an actor for each connection, which implements this protocol to receive data.
 ## Bytes arrive in pieces of any size, so a line can be split across two of them, and so can a character.
 pub protocol Connection do
   on Received(data: Bytes)
@@ -6053,9 +6053,9 @@ extern fn push(handle: Int, data: Bytes) Result[Void, String]
 extern fn is_quiet(handle: Int) Bool
 extern fn secure(handle: Int, host: String, certificates: String) Result[Void, String]
 
-## Listens on a port and accepts connections. Each one gets a Socket and a server of the program,
+## Listens on a port and accepts connections. Each one gets a Socket and an actor of the program,
 ## which \`start\` returns for it. Port 0 picks any free port, and \`Port()\` returns it.
-pub server Listener(port: Int, start: fn(Address[Socket]) Address[Connection]) do
+pub actor Listener(port: Int, start: fn(Address[Socket]) Address[Connection]) do
   state handle: Handle = listen(port)
   state is_open: Bool = true
 
@@ -6073,7 +6073,7 @@ pub server Listener(port: Int, start: fn(Address[Socket]) Address[Connection]) d
     end
   end
 
-  # The servers of the program know best how to close their connections.
+  # The actors of the program know best how to close their connections.
   on Shutdown() do
     let_go(handle.number)
     next with (is_open: false)
@@ -6082,7 +6082,7 @@ end
 
 ## The same over TLS 1.2 and 1.3. \`start\` is only called after the TLS handshake, which has a
 ## timeout of 10 seconds. If a file of the certificate is missing or invalid, it crashes with the reason.
-pub server TlsListener(port: Int, start: fn(Address[Socket]) Address[Connection], certificate: Certificate) do
+pub actor TlsListener(port: Int, start: fn(Address[Socket]) Address[Connection], certificate: Certificate) do
   state handle: Handle = listen(port, certificate)
   state is_open: Bool = true
 
@@ -6114,11 +6114,11 @@ pub struct Certificate do
   key: String
 end
 
-## A TCP connection. It ends when the other side closes it, or when the server of the
-## program ends. That server ends along with it, unless it handles \`on Down(who, reason)\`:
+## A TCP connection. It ends when the other side closes it, or when the actor of the
+## program ends. That actor ends along with it, unless it handles \`on Down(who, reason)\`:
 ## then it is notified, and has to \`stop\` by itself. The reason is "normal" if
 ## there was no error.
-pub server Socket(handle: Handle, start: fn(Address[Socket]) Address[Connection]) do
+pub actor Socket(handle: Handle, start: fn(Address[Socket]) Address[Connection]) do
   state owner: Address[Connection] = begin(handle.number, start, self)
 
   ## Sends bytes. If the other side reads more slowly, the sender has to wait (backpressure).
@@ -6155,7 +6155,7 @@ end
 pub fn connect(host: String, port: Int, start: fn(Address[Socket]) Address[Connection]) Result[Address[Socket], String] do
   number = dial(host, port)?
   socket = spawn Socket(Handle(number:), start)
-  # The reply comes as soon as the server of the program is running.
+  # The reply comes as soon as the actor of the program is running.
   _ = call Peer on socket
   Ok(socket)
 end
@@ -6173,7 +6173,7 @@ end
 ## #|   Ok()
 ## #| end
 ## \`\`\`
-pub server OpenConnection(handle: Handle, owner: Address) do
+pub actor OpenConnection(handle: Handle, owner: Address) do
   state number: Int = hold(handle.number, owner)
 
   ## Reads the next bytes, in pieces of any size. It waits without a limit, so the caller sets a
@@ -6376,7 +6376,7 @@ pub fn to_iso(moment: Int, zone: Zone) String, do: iso_in_zone(moment, zone)
 # #|   id: Int
 # #|   is_paid: Bool = false
 # #| end
-# server Page do
+# actor Page do
 #   on Start, do: follow(self)
 #   on Changed(order: Order), do: io.print("order #{order.id} is paid: #{order.is_paid}")
 # end
@@ -6454,7 +6454,7 @@ fn tell_some[T](topic: Topic[T], tell: fn(T), left: Int) Bool do
 end
 
 ## A subscription, as returned by \`watch\`.
-pub server Watch(owner: Address, begin: fn() Result[Bool, String], work: fn() Bool) do
+pub actor Watch(owner: Address, begin: fn() Result[Bool, String], work: fn() Bool) do
   on Start, do: monitor owner
 
   on Begin Result[Bool, String], do: begin()

@@ -15,7 +15,7 @@ export class PLError extends Error {
 const FOREIGN = {
   match: 'matching', switch: 'matching', case: 'matching',
   try: 'errors', catch: 'errors', throw: 'errors', raise: 'errors', except: 'errors', rescue: 'errors',
-  async: 'concurrency', await: 'concurrency', spawn: 'concurrency', actor: 'concurrency', receive: 'concurrency',
+  async: 'concurrency', await: 'concurrency', spawn: 'concurrency', actor: ['actorWord', 'concurrency'], receive: 'concurrency',
   struct: 'dataModel', class: 'dataModel', trait: ['traits', 'dataModel'], interface: 'dataModel', impl: ['traits', 'methodPlace', 'dataModel'], implements: ['methodPlace', 'dataModel'], extends: ['inheritance', 'dataModel'],
   type: ['variants', 'dataModel'], enum: ['variants', 'dataModel'], new: ['newWord', 'dataModel'], alias: 'typeAlias', newtype: 'typeAlias', opaque: 'fieldPrivacy', open: 'inheritance',
   let: 'varKeyword', var: 'varKeyword', val: 'varKeyword', const: 'varKeyword', mut: 'mutability',
@@ -25,7 +25,7 @@ const FOREIGN = {
   from: 'importStyle', module: 'moduleUnit', test: 'testing',
   elif: 'elseIf', elsif: 'elseIf', guard: 'guards', unless: 'guards', loop: 'forever',
   defer: 'cleanup', using: 'cleanup', with: 'update', extern: 'ffi', macro: 'metaprogramming', defmacro: 'metaprogramming', comptime: 'metaprogramming',
-  server: 'actorForm', supervisor: 'onCrash', registry: 'actorAddress', monitor: 'monitoring', link: 'monitoring', down: 'downStyle', reply: 'replyStyle', cast: 'messageSyntax', call: 'messageSyntax',
+  server: ['actorWord', 'actorForm'], supervisor: 'onCrash', registry: 'actorAddress', monitor: 'monitoring', link: 'monitoring', down: 'downStyle', reply: 'replyStyle', cast: 'messageSyntax', call: 'messageSyntax',
 };
 
 /** A word borrowed from another language deserves a better message than "unexpected token". */

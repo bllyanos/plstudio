@@ -11,7 +11,7 @@ const cfg = (over = {}) => ({ ...LIBRARY_DESIGN, services: 'built', ...over });
 const code = (body, main, more = '') => `import actors\nimport cluster\nimport io\nimport time\n${more}${body}\nfn main() do\n  ${main}\nend\n`;
 const ROOM = `registry rooms: Room across nodes
 registry own: Room
-server Room(name: String) do
+actor Room(name: String) do
   state said: List[String] = []
   on Say(text: String), do: next with (said: said + [text])
   on Said Int, do: lists.length(said)
@@ -50,7 +50,7 @@ test('three nodes share the names of one registry, and not those of others', () 
 
 test('who monitors an actor hears when its node is gone, and the name is free', () => {
   const { error, output } = run(code(`${ROOM}
-server Watcher() do
+actor Watcher() do
   on Start, do: cluster.watch(self)
   on NodeUp(node: cluster.Node), do: io.print("up", node.name)
   on NodeDown(node: cluster.Node), do: io.print("down", node.name)
@@ -81,7 +81,7 @@ end`, `${JOIN}
 });
 
 test('what only means something on its node cannot be in a message', () => {
-  const bad = (on, name) => fails(cfg(), code(`struct Work do\n  run: fn() Int\nend\nregistry rooms: Room across nodes\nserver Room() do\n  ${on}\nend`, 'spawn Room() as rooms("a")'), 'check', new RegExp(`Room is in \`rooms\`, which is \`across nodes\`, and ${name}`));
+  const bad = (on, name) => fails(cfg(), code(`struct Work do\n  run: fn() Int\nend\nregistry rooms: Room across nodes\nactor Room() do\n  ${on}\nend`, 'spawn Room() as rooms("a")'), 'check', new RegExp(`Room is in \`rooms\`, which is \`across nodes\`, and ${name}`));
   bad('on Do(work: fn() Int) Int, do: work()', 'fn');
   bad('on Do(all: List[Work]), do: io.print("x")', 'fn');
   fails(cfg(), code(ROOM, 'cluster.join(cluster.Settings(find: cluster.fixed([]), secret: "short"))', 'import lists\n'), 'runtime', /cannot join a cluster: `secret` needs at least 16 letters/);

@@ -1,6 +1,6 @@
 import { printComment } from './docs.js';
 import { wholeSign } from './schema.js';
-import { callsRegistries, concatSign, constructStyle, mutableKeyword, nullLiteral, recordWord, supervisorWords, traitWord, usesArrows } from './lexer.js';
+import { actorKeyword, callsRegistries, concatSign, constructStyle, mutableKeyword, nullLiteral, recordWord, supervisorWords, traitWord, usesArrows } from './lexer.js';
 import { convertName, fieldName, functionName, visibilityModifier } from './naming.js';
 import { joined, printLiteral, printNumber, printSource, printTemplate, printText, typed } from './printer.js';
 import { versionsOf } from './patterns.js';
@@ -228,7 +228,7 @@ class SexprPrinter {
       }
       case 'ServerDecl': {
         const mods = this.modifiers(node.vis);
-        const head = [...mods, 'server', node.name, ...(node.params.length ? [this.params(node.params)] : [])];
+        const head = [...mods, actorKeyword(this.cfg), node.name, ...(node.params.length ? [this.params(node.params)] : [])];
         const state = node.state.map((v) => form(2, ['state', this.annotated(this.local(v.name), v.ann), f(v.value)]));
         const handlers = node.handlers.flatMap((m) => {
           const name = [m.kind, ...(m.kind === 'down' ? [] : [m.name])];

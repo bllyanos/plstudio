@@ -1,5 +1,6 @@
 import { applies, asksWhetherTaken, namesNodes, checksMessages, hasNotes, hasProtocols, hasTraits, hasTypes, hasPatterns, joinsInPatterns, packsBytes, delegates, repliesLater, genericMessages, saysMessages, loopsOverParts, takesTuples, writesHtml, wholeSign, hasCLibraries, hasExtern } from './schema.js';
 import {
+  actorKeyword,
   endsWithState, repliesAnytime,
   armSeparator, canLink, canMonitor, canUpdate, commentPrefix, docBlock, docPrefix, elseIfWord, errorWords, hasDownHandler, hasMacros, hasRegistries, hasSupervisors, isServerLanguage, joinAddress,
   mutableKeyword, nullLiteral, setsNextState, supervisorWords, templateMark, usesArrows,
@@ -210,7 +211,7 @@ function surfaceGrammar(cfg) {
   const versioned = cfg.fnClauses === 'clauses';
   const condition = cfg.armGuard === 'none' ? '' : ' , [ condition ]';
   const decls = [
-    ['declaration', alt('function', cfg.ffi !== 'none' && 'extern', hasMacros(cfg) && 'macro', member, actors && (servers ? 'server' : 'actor'), hasProtocols(cfg) && 'protocol', hasSupervisors(cfg) && 'supervisor', hasRegistries(cfg) && 'registry')],
+    ['declaration', alt('function', cfg.ffi !== 'none' && 'extern', hasMacros(cfg) && 'macro', member, actors && actorKeyword(cfg), hasProtocols(cfg) && 'protocol', hasSupervisors(cfg) && 'supervisor', hasRegistries(cfg) && 'registry')],
     ...(vis ? [['visibility', vis]] : []),
     ['signature', `${pre}${isAsync ? '[ "async" ] , ' : ''}${q(cfg.fnKeyword)} , identifier${generic} , "(" , [ params ] , ")"${ret}`],
     ['function', versioned ? 'signature , body\n| [ signature , terminator ] , version , { version }   (* one name, one arity *)' : 'signature , body'],
@@ -232,7 +233,7 @@ function surfaceGrammar(cfg) {
   if (actors && !servers) decls.push(['actor', `${pre}"actor" , type_name , ${declaresMessages(cfg) ? enclose(`{ accepted } , ${body}`) : 'block'}`]);
   if (declaresMessages(cfg)) decls.push(['accepted', '"message" , type_name , [ "(" , [ params ] , ")" ] , terminator']);
   if (servers) {
-    decls.push(['server', `${pre}"server" , type_name , [ "(" , [ params ] , ")" ] , ${enclose('{ state } , { handler }')}`]);
+    decls.push([actorKeyword(cfg), `${pre}"${actorKeyword(cfg)}" , type_name , [ "(" , [ params ] , ")" ] , ${enclose('{ state } , { handler }')}`]);
     decls.push(['state', `"state" , typed_name , ${q(cfg.assignOp)} , expression , terminator`]);
     const kinds = cfg.handlers === 'split' ? ['"call"', '"cast"'] : ['"on"'];
     const open = genericMessages(cfg) ? generic : '';
@@ -396,7 +397,7 @@ function sexprGrammar(cfg) {
   const condition = cfg.armGuard === 'none' ? '' : ' , [ condition ]';
   const words = typeWords(cfg), style = constructStyle(cfg);
   const special = [
-    ['special', alt(cfg.moduleUnit === 'declared' && 'module', 'import', cfg.testing === 'blocks' && 'test', 'function', cfg.fnClauses === 'clauses' && 'version', cfg.ffi !== 'none' && 'extern', hasMacros(cfg) && 'macro', cfg.metaprogramming === 'comptime' && 'comptime', { defer: 'defer', block: 'using' }[cfg.cleanup], 'map', canUpdate(cfg) && cfg.update !== 'none' && 'update', style !== 'order' && 'construct', ruleNames(words).join(' | '), actors && (servers ? 'server' : 'actor'), hasProtocols(cfg) && 'protocol', hasSupervisors(cfg) && 'supervisor', hasRegistries(cfg) && 'registry', 'binding', cfg.mutability !== 'pure_immutable' && 'assignment', 'if', cfg.guards !== 'none' && cfg.guards, cfg.matching !== 'if_only' && cfg.matching, loops && 'loop | leave', cfg.comprehension !== 'none' && 'collect',
+    ['special', alt(cfg.moduleUnit === 'declared' && 'module', 'import', cfg.testing === 'blocks' && 'test', 'function', cfg.fnClauses === 'clauses' && 'version', cfg.ffi !== 'none' && 'extern', hasMacros(cfg) && 'macro', cfg.metaprogramming === 'comptime' && 'comptime', { defer: 'defer', block: 'using' }[cfg.cleanup], 'map', canUpdate(cfg) && cfg.update !== 'none' && 'update', style !== 'order' && 'construct', ruleNames(words).join(' | '), actors && actorKeyword(cfg), hasProtocols(cfg) && 'protocol', hasSupervisors(cfg) && 'supervisor', hasRegistries(cfg) && 'registry', 'binding', cfg.mutability !== 'pure_immutable' && 'assignment', 'if', cfg.guards !== 'none' && cfg.guards, cfg.matching !== 'if_only' && cfg.matching, loops && 'loop | leave', cfg.comprehension !== 'none' && 'collect',
       cfg.errors === 'exceptions' && 'try | throw', cfg.errors === 'result' && 'propagate', 'lambda', 'do', 'return', cfg.pipeOp === 'enabled' && 'pipeline', isAsync && 'await', (csp || actors) && 'spawn | message', servers && setsNextState(cfg) && 'next', servers && (repliesAnytime(cfg) || endsWithState(cfg)) && 'reply', canMonitor(cfg) && 'watch', actors && 'stop | receive')],
     ...(cfg.moduleUnit === 'declared' ? [['module', '"(" , "module" , identifier , ")"']] : []),
     ['import', `"(" , "import" , ${{ qualified: 'source', named: '"[" , { identifier } , "]" , "from" , source', open: '"*" , "from" , source' }[cfg.importStyle]} , ")"`],
@@ -430,7 +431,7 @@ function sexprGrammar(cfg) {
     if (declaresMessages(cfg)) special.push(['accepted', '"(" , "message" , type_name , [ params ] , ")"']);
   }
   if (servers) {
-    special.push(['server', `"(" , ${pre}"server" , type_name , [ params ] , { state } , { handler } , ")"`]);
+    special.push([actorKeyword(cfg), `"(" , ${pre}"${actorKeyword(cfg)}" , type_name , [ params ] , { state } , { handler } , ")"`]);
     special.push(['state', '"(" , "state" , typed_name , form , ")"']);
     special.push(['handler', lines(`"(" , ${cfg.handlers === 'split' ? '( "call" | "cast" )' : '"on"'} , type_name , params${ret} , { form } , ")"`, hasDownHandler(cfg) && '"(" , "down" , params , { form } , ")"', cfg.fnClauses === 'clauses' && `"(" , ${cfg.handlers === 'split' ? '( "call" | "cast" )' : '"on"'} , type_name , patterns${condition} , { form } , ")"`, cfg.fnClauses === 'clauses' && hasDownHandler(cfg) && `"(" , "down" , patterns${condition} , { form } , ")"`)]);
   }

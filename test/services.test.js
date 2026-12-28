@@ -59,7 +59,7 @@ test('the specification says what the library says about itself', () => {
   const text = markdownSpec(cfg);
   assert.match(text, /### kv\n\nA persistent key-value store/);
   assert.match(text, /`fn within\[K, V\]\(store: Store\[K, V\], tx: Address\[Database\]\) Store\[K, V\]` \| Returns the store as part of a transaction/);
-  assert.match(text, /server Listener\(port: Int, .*\n {2}on Port Int\n/);
+  assert.match(text, /actor Listener\(port: Int, .*\n {2}on Port Int\n/);
   assert.ok(!text.includes('#|'), 'lines that only help an example to run stay out');
   assert.ok(fixedRules(cfg).some((g) => g.title === 'The library for services'));
   assert.ok(!fixedRules({ ...cfg, services: 'none' }).some((g) => g.title === 'The library for services'));
@@ -150,15 +150,15 @@ fn route(Request(path: ["crash"], ..)), do: panic("oh")
 fn route(Request(path: ["echo"], ..)), do: http.websocket(socket -> spawn Echo(socket))
 fn route(request), do: http.text("#{request.method} #{request.path} #{results.unwrap(http.body_text(request))}")
 
-server Echo(socket: Address[WebSocket]) do
+actor Echo(socket: Address[WebSocket]) do
   on Received(text: String), do: cast Send(strings.upper(text)) on socket
 end
 
-server Client(to: Address[Ear]) do
+actor Client(to: Address[Ear]) do
   on Received(text: String), do: cast Heard(text) on to
 end
 
-server Ear do
+actor Ear do
   state heard: String = ""
   on Heard(text: String), do: next with (heard: text)
   on Last() String, do: heard
@@ -241,7 +241,7 @@ io.print(call Write(b"bye") on shop, call Read on shop, call Read on shop)
 _ = files.write("/tmp/a.txt", "one\\ntwo")
 file = results.unwrap(files.open("/tmp/a.txt", Reading))
 io.print(call ReadLine on file, call ReadLine on file, call ReadLine on file)`,
-  ['Ok() Ok(Some(b"tea!"))', 'Err("nothing came for 20 ms")', 'Ok() Ok(Some(b"bye")) Ok(None)', 'Ok(Some("one")) Ok(Some("two")) Ok(None)'], `server Shout(socket: Address[Socket]) do
+  ['Ok() Ok(Some(b"tea!"))', 'Err("nothing came for 20 ms")', 'Ok() Ok(Some(b"bye")) Ok(None)', 'Ok(Some("one")) Ok(Some("two")) Ok(None)'], `actor Shout(socket: Address[Socket]) do
   on Received(data: Bytes)
   on Received(b"bye") do
     cast Send(b"bye") on socket
@@ -270,7 +270,7 @@ end)
 io.print(tasks.await(t))
 time.sleep(10)
 io.print(call Last on ears("ear"))`, ['Ok(1)', 'put off'], `registry ears: Ear
-server Ear do
+actor Ear do
   state heard: String = ""
   on Heard(text: String) Bool, do: reply true with (heard: text)
   on Last() String, do: heard

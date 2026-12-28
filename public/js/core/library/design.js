@@ -97,6 +97,7 @@ export const LIBRARY_DESIGN = Object.freeze({
   awaitStyle: 'prefix',
   channelOps: 'arrow',
   actorForm: 'server',
+  actorWord: 'actor',
   handlers: 'shared',
   actorState: 'reply',
   replyStyle: 'value',

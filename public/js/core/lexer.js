@@ -54,6 +54,8 @@ export const setsNextState = (cfg) => cfg.actorState !== 'assign' || cfg.mutabil
 export const repliesAnytime = (cfg) => cfg.replyStyle === 'explicit' && !endsWithState(cfg);
 
 export const isServerLanguage = (cfg) => cfg.concurrency === 'actors' && cfg.actorForm === 'server';
+/** What an actor is declared with. */
+export const actorKeyword = (cfg) => (isServerLanguage(cfg) ? cfg.actorWord : 'actor');
 export const hasSupervisors = (cfg) => cfg.concurrency === 'actors' && cfg.onCrash === 'supervisor';
 /** A bare process says up front what it accepts. A server says so with its handlers. */
 export const declaresMessages = (cfg) => checksMessages(cfg) && cfg.actorForm === 'process';
@@ -165,7 +167,7 @@ export function keywordsFor(cfg) {
   if (cfg.concurrency === 'async_await') add('async', 'await');
   if (cfg.concurrency === 'csp_channels') add('spawn');
   if (cfg.concurrency === 'actors') {
-    add('spawn', 'receive', cfg.actorForm === 'server' ? 'server' : 'actor');
+    add('spawn', 'receive', actorKeyword(cfg));
     add('stop');
     if (cfg.actorAddress === 'name' || hasRegistries(cfg) || hasSupervisors(cfg)) add('as');
     if (hasRegistries(cfg)) add('registry');

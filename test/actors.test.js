@@ -89,3 +89,11 @@ test('messages may be called like a built-in function', () => {
 test('names are unique while their actor lives', () => {
   fails(actors({ actorAddress: 'name' }), `${COUNTER}spawn Counter(0) as c\nspawn Counter(0) as c`, 'runtime', /already registered as `c`/);
 });
+
+test('an actor is declared with the keyword of the design', () => {
+  const cfg = { ...actors(), actorWord: 'actor' };
+  prints(cfg, COUNTER.replace('server Counter', 'actor Counter') + '\nlet c = spawn Counter(1)\nprint("up")', 'up');
+  fails(cfg, COUNTER, 'syntax', /`server` is not a word in .*Keyword is set to “actor Counter”/);
+  fails(actors(), COUNTER.replace('server Counter', 'actor Counter'), 'syntax', /`actor` is not a word in .*Keyword is set to “server Counter”/);
+  fails(cfg, 'actor A {\n  oops\n}', 'syntax', /an actor holds `state`/);
+});

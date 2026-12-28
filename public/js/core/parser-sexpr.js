@@ -1,6 +1,6 @@
-import { endsWithState, bytesValue, canUpdate, concatSign, hasDownHandler, hasRegistries, hasSupervisors, isChar, methodsInside, mutableKeyword, nullLiteral, numberValue, recordWord, stringValue, supervisorWords, templateParts, usesArrows } from './lexer.js';
+import { isServerLanguage, endsWithState, bytesValue, canUpdate, concatSign, hasDownHandler, hasRegistries, hasSupervisors, isChar, methodsInside, mutableKeyword, nullLiteral, numberValue, recordWord, stringValue, supervisorWords, templateParts, usesArrows } from './lexer.js';
 import { canonicalName, convertName } from './naming.js';
-import { checksMessages, hasPatterns, hasTraits, hasTypes, wholeSign } from './schema.js';
+import { sayActor, checksMessages, hasPatterns, hasTraits, hasTypes, wholeSign } from './schema.js';
 import { PLError, foreignWordHint } from './errors.js';
 import { joinVersions, namedOnce, patternNames } from './patterns.js';
 import { charValue, checkedField, ctorPattern, holeTokens, received } from './parser.js';
@@ -62,7 +62,7 @@ class SexprParser {
 
   fail(message, node) {
     const word = node?.atom ?? node?.items?.[0]?.atom;
-    throw new PLError((node?.tok && word && node.tok.type !== 'keyword' && foreignWordHint(word, this.cfg)) || message, node?.tok, 'syntax');
+    throw new PLError((node?.tok && word && node.tok.type !== 'keyword' && foreignWordHint(word, this.cfg)) || sayActor(message, this.cfg), node?.tok, 'syntax');
   }
 
   node(type, form, props) { return { type, ...props, loc: { line: form.tok.line, col: form.tok.col } }; }
@@ -530,6 +530,7 @@ class SexprParser {
       }
       case 'receive': return this.node('Receive', form, received(this.arms(args, true)));
       case 'actor': {
+        if (isServerLanguage(this.cfg)) return this.server(form, args);
         const [name, ...rest] = args;
         const messages = [];
         while (rest[0]?.items?.[0]?.atom === 'message' && rest[0].items[0].tok.type === 'keyword') {
