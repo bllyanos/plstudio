@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
@@ -18,6 +19,13 @@ const SECURITY_HEADERS = {
 class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
 
 const isLoopback = (host = '') => /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(host);
+
+const hash = (text) => createHash('sha256').update(text).digest();
+/** Compares hashes, so the time says nothing about how much of a guess was right. */
+const isLogin = ({ user, password }, header = '') => {
+  const [, encoded = ''] = /^Basic +([\w+/=-]+)$/i.exec(header) ?? [];
+  return timingSafeEqual(hash(Buffer.from(encoded, 'base64')), hash(`${user}:${password}`));
+};
 
 async function readJson(req) {
   // Requiring JSON also keeps other websites from posting forms to this local server.
@@ -58,8 +66,11 @@ const cleanWorkspace = (body) => ({
   ...cleanDesign(body),
 });
 
-/** @param {{store: ReturnType<import('./db.js').openStore>, publicDir: string}} options */
-export function createApp({ store, publicDir }) {
+/**
+ * Without a login only this computer gets in, under a name of its own. With one, anybody who knows it does.
+ * @param {{store: ReturnType<import('./db.js').openStore>, publicDir: string, login?: {user: string, password: string}}} options
+ */
+export function createApp({ store, publicDir, login }) {
   const found = (value) => { if (!value) throw new HttpError(404, 'Not found'); return value; };
   const routes = [
     ['GET', /^\/api\/languages$/, () => store.list()],
@@ -100,7 +111,8 @@ export function createApp({ store, publicDir }) {
   return createServer(async (req, res) => {
     try {
       // A page on another domain can point its DNS at 127.0.0.1; its Host header gives it away.
-      if (!isLoopback(req.headers.host)) throw new HttpError(403, 'Forbidden');
+      // With a login that does not matter: a browser has none for that other domain.
+      if (login ? !isLogin(login, req.headers.authorization) : !isLoopback(req.headers.host)) throw new HttpError(login ? 401 : 403, login ? 'Log in first' : 'Forbidden');
       let path;
       try { path = decodeURIComponent(req.url.split('?', 1)[0]); } catch { throw new HttpError(400, 'Bad request'); }
       if (path.includes('\0')) throw new HttpError(400, 'Bad request');
@@ -110,7 +122,7 @@ export function createApp({ store, publicDir }) {
       if (status === 500) console.error(e);
       if (res.headersSent) { res.destroy(); return; }
       // The rest of an oversized body is still on its way, so this connection cannot be reused.
-      res.writeHead(status, { ...SECURITY_HEADERS, 'Content-Type': MIME['.json'], ...(status === 413 && { Connection: 'close' }) });
+      res.writeHead(status, { ...SECURITY_HEADERS, 'Content-Type': MIME['.json'], ...(status === 413 && { Connection: 'close' }), ...(status === 401 && { 'WWW-Authenticate': 'Basic realm="PL Studio", charset="UTF-8"', 'Cache-Control': 'no-store' }) });
       res.end(JSON.stringify({ error: status === 500 ? 'Internal error' : e.message }));
     }
   });

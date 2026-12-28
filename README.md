@@ -15,6 +15,10 @@ npm test
 
 `PORT` changes the port. `PLSTUDIO_DB` changes the database file (default `data/plstudio.db`).
 
+It only answers this computer. To open it to others, set `HOST=0.0.0.0` and a `PASSWORD`. A browser then asks for the
+user `swarm`, or the one in `LOGIN`, and that password. It goes over the network as it is, so put HTTPS in front. The `Dockerfile` makes an image that
+runs like this on port 5173, with the database in the volume `/data`.
+
 ## The simulator is real
 
 The code you see is not a template with colors on top. For each design there is a working
