@@ -22,7 +22,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   moduleUnit: 'file', importStyle: 'qualified', resolution: 'relative', cycles: 'forbid', entryPoint: 'main',
   memory: 'gc', cleanup: 'defer', errors: 'result', unusedResult: 'error',
   concurrency: 'async_await', awaitStyle: 'prefix', channelOps: 'arrow',
-  actorForm: 'server', handlers: 'split', protocol: 'checked', protocols: 'none', messageSyntax: 'operator', messageTypes: 'fixed', delegation: 'none', laterReplies: 'none', startHandler: 'none', takenNames: 'crash', nodeNames: 'own', messageWords: 'none', emptyMessage: 'parens', messageCalls: 'none', tasks: 'none', sharedTables: 'none', addressKind: 'none', actorAddress: 'ref', actorState: 'next', replyStyle: 'value', addressForm: 'call', mailbox: 'unbounded', onCrash: 'supervisor', superviseStyle: 'otp',
+  actorForm: 'server', actorWord: 'server', handlers: 'split', protocol: 'checked', protocols: 'none', messageSyntax: 'operator', messageTypes: 'fixed', delegation: 'none', laterReplies: 'none', startHandler: 'none', takenNames: 'crash', nodeNames: 'own', messageWords: 'none', emptyMessage: 'parens', messageCalls: 'none', tasks: 'none', sharedTables: 'none', addressKind: 'none', actorAddress: 'ref', actorState: 'next', replyStyle: 'value', addressForm: 'call', mailbox: 'unbounded', onCrash: 'supervisor', superviseStyle: 'otp',
   monitoring: 'both', downStyle: 'message', askResult: 'crash', askTimeout: 'limit', lostMessage: 'drop', unknownMessage: 'crash',
   sharing: 'copy', scheduling: 'preempt', programEnd: 'wait',
   manifest: 'toml', registry: 'central', depStore: 'project', versioning: 'newest', lockfile: 'lock',
@@ -33,6 +33,9 @@ export const DEFAULT_CONFIG = Object.freeze({
 });
 
 const opt = (value, label, desc) => ({ value, label, desc });
+/** Texts say "server" for what a design with the keyword `actor` calls an actor. Machines, and what speaks HTTP, stay servers. */
+export const sayActor = (text, c) => (c.actorWord !== 'actor' || !isServer(c) ? text
+  : text.replace(/(?<!(?:HTTP|[Ww]eb|[Ll]anguage|mail|other|another|No) )\b([Aa] )?([Ss])erver(s?)\b(?![-(.]\w)/g, (_, a, s, many) => `${{ 'a ': 'an ', 'A ': 'An ' }[a] ?? ''}${s === 'S' ? 'A' : 'a'}ctor${many}`));
 
 const isActors = (c) => c.concurrency === 'actors';
 const isServer = (c) => isActors(c) && c.actorForm === 'server';
@@ -904,6 +907,12 @@ export const STEPS = [
         ],
       },
       {
+        key: 'actorWord', label: 'Keyword', under: ['actorForm', 'server'], when: isServer, options: [
+          opt('server', 'server Counter', 'The word of Erlang and Elixir, as in gen_server. It can be confused with a machine, or with an HTTP server.'),
+          opt('actor', 'actor Counter', 'The word of the actor model. Akka, Pony, Swift.'),
+        ],
+      },
+      {
         key: 'handlers', label: 'Message handlers', under: ['actorForm', 'server'], when: isServer, options: [
           opt('split', 'call and cast', 'The server declares which messages get a reply. GenServer.'),
           opt('shared', 'One kind: on', 'The server only declares a handler, and the sender decides whether to wait for the reply. Akka.'),
@@ -1373,7 +1382,7 @@ export const applies = (key, cfg) => fieldOf(key).when?.(cfg) ?? true;
 export function labelOf(key, cfg) {
   const field = FIELD_BY_KEY.get(key);
   if (!field?.options) return String(cfg[key] ?? '');
-  return field.options.find((o) => o.value === cfg[key])?.label ?? String(cfg[key]);
+  return sayActor(field.options.find((o) => o.value === cfg[key])?.label ?? String(cfg[key]), cfg);
 }
 
 export const cleanName = (v) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 32);
@@ -1384,7 +1393,7 @@ export const cleanExt = (v) => String(v ?? '').toLowerCase().replace(/[^a-z0-9]/
 /** What an option means in this design. Handing data over changes little where nothing can change. */
 export const meaningOf = (key, cfg) => (key === 'sharing' && cfg.mutability === 'pure_immutable'
   ? { copy: 'Every task has its own heap, garbage collected separately. Programs cannot tell, because all data is immutable.', share: 'Every task reads the same data. That is safe, because all data is immutable.', move: 'The data moves without being copied, and is copied only if the sender still needs it. Programs cannot tell, because all data is immutable.' }[cfg.sharing]
-  : fieldOf(key).options.find((o) => o.value === cfg[key])?.desc ?? '');
+  : sayActor(fieldOf(key).options.find((o) => o.value === cfg[key])?.desc ?? '', cfg));
 
 /** Something worth knowing about a setting that does have an effect. */
 export const remarkOn = (key, cfg) => (key === 'annotations' && hasNotes(cfg) && cfg.reflection !== 'none' && !hasServices(cfg) ? 'Reflection is only part of the specification here. The simulator has the module `reflection` together with the library for services.' : key === 'services' && hasServices(cfg) ? 'The simulator runs all of it in memory. A request to the program itself reaches its server. Other hosts cannot be reached, and it does not know SQL.' : key === 'decoding' && cfg.decoding === 'types' && !readsTypes(cfg)

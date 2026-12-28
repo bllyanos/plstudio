@@ -1,5 +1,5 @@
-import { applies, hasCLibraries, checksMessages, hasTypes, describes } from './schema.js';
-import { canMonitor, hasMacros, hasRegistries, hasSupervisors, isServerLanguage, listsTypes, variantWord } from './lexer.js';
+import { sayActor, applies, hasCLibraries, checksMessages, hasTypes, describes } from './schema.js';
+import { actorKeyword, canMonitor, hasMacros, hasRegistries, hasSupervisors, isServerLanguage, listsTypes, variantWord } from './lexer.js';
 
 const isActors = (c) => c.concurrency === 'actors';
 const hasTasks = (c) => applies('sharing', c);
@@ -128,7 +128,7 @@ const LEVEL_ORDER = { warn: 0, info: 1, good: 2 };
 
 export function insights(cfg) {
   return RULES.filter(([, fits]) => fits(cfg))
-    .map(([level, , title, text, fields]) => ({ level, title, text: typeof text === 'function' ? text(cfg) : text, fields }))
+    .map(([level, , title, text, fields]) => ({ level, title: sayActor(title, cfg), text: sayActor(typeof text === 'function' ? text(cfg) : text, cfg), fields }))
     .sort((a, b) => LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level]);
 }
 
@@ -421,7 +421,7 @@ export function recommendedStack(cfg) {
     async_await: ['Concurrency', 'State-machine transform on an event loop', 'libuv or io_uring underneath.'],
     csp_channels: ['Concurrency', scheduler, turns],
     actors: cfg.actorForm === 'server'
-      ? ['Concurrency', `${scheduler}, with ${heaps}`, cfg.onCrash === 'restart' || hasSupervisors(cfg) ? `Keep the start arguments of every server, so ${hasSupervisors(cfg) ? 'its supervisor' : 'the runtime'} can restart it.` : 'Handlers compile to a dispatch table from message to function.']
+      ? ['Concurrency', `${scheduler}, with ${heaps}`, cfg.onCrash === 'restart' || hasSupervisors(cfg) ? `Keep the start arguments of every ${actorKeyword(cfg)}, so ${hasSupervisors(cfg) ? 'its supervisor' : 'the runtime'} can restart it.` : 'Handlers compile to a dispatch table from message to function.']
       : ['Concurrency', `${scheduler}, with ${heaps}`, hasSupervisors(cfg) ? 'Get supervisors right on one machine before connecting several.' : 'Add supervision before distribution.'],
   }[cfg.concurrency];
   const hosted = applies('target', cfg) && HOSTED[cfg.target]?.(cfg);
@@ -442,7 +442,7 @@ export function roadmap(cfg) {
   const native = { llvm: 'through LLVM', cranelift: 'through Cranelift', both: 'through Cranelift, and through LLVM for releases', qbe: 'through QBE', own: 'with your own code generator' }[cfg.backend];
   const target = { aot: `native code ${native}`, vm: 'a bytecode VM', interpreted: 'a tree-walk evaluator', transpiled: `${cfg.target === 'erlang' ? 'an' : 'a'} ${TARGETS[cfg.target].name} emitter` }[cfg.execution];
   const mem = { gc: 'a mark-sweep collector', ownership: 'the borrow checker', arc: 'reference counting', manual: 'the allocator and a leak checker' }[cfg.memory];
-  const conc = { async_await: 'an async event loop', csp_channels: 'the task scheduler and channels', actors: `${cfg.actorForm === 'server' ? 'servers with mailboxes' : 'actor mailboxes'}${hasSupervisors(cfg) ? ', then supervisors' : ''}` }[cfg.concurrency];
+  const conc = { async_await: 'an async event loop', csp_channels: 'the task scheduler and channels', actors: `${cfg.actorForm === 'server' ? `${actorKeyword(cfg)}s with mailboxes` : 'actor mailboxes'}${hasSupervisors(cfg) ? ', then supervisors' : ''}` }[cfg.concurrency];
   const err = { result: 'Result with ? propagation', exceptions: 'exception unwinding', multi_return: 'multiple return values' }[cfg.errors];
   return [
     { title: lisp ? 'Reader and lists' : 'Lexer and parser', time: lisp ? 'Week 1' : 'Weeks 1–3', text: `Turn the exported EBNF into ${lisp ? 'a reader and macro expander' : cfg.blocks === 'indent' ? 'an indentation-aware lexer and a Pratt parser' : 'a Pratt parser'}. Use the sample programs as golden tests.` },

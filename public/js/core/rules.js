@@ -1,5 +1,5 @@
 import { ignoreMark, ignoresByComment } from './names.js';
-import { applies, asksWhetherTaken, namesNodes, hasCLibraries, hasServices, asksKind, opensActors, bareMessages, callsMessages, givesTasks, sharesTables, checksMessages, hasPatterns, hasProtocols, hasTraits, hasTypes, delegates, repliesLater, takesTuples, hasFieldValues, writesHtml, runsStart, genericMessages, importsLibrary, describes, hasNotes, joinsInPatterns, packsBytes, readsTypes, saysMessages, saysVoid, wholeSign } from './schema.js';
+import { sayActor, applies, asksWhetherTaken, namesNodes, hasCLibraries, hasServices, asksKind, opensActors, bareMessages, callsMessages, givesTasks, sharesTables, checksMessages, hasPatterns, hasProtocols, hasTraits, hasTypes, delegates, repliesLater, takesTuples, hasFieldValues, writesHtml, runsStart, genericMessages, importsLibrary, describes, hasNotes, joinsInPatterns, packsBytes, readsTypes, saysMessages, saysVoid, wholeSign } from './schema.js';
 import { commentPrefix, endsWithState, callsRegistries, concatSign, constructStyle, declaresMessages, hasChars, hasRegistries, hasSupervisors, isServerLanguage, lambdaExample, listsTypes, recordWord, setsNextState, templateMark, traitWord, variantWord } from './lexer.js';
 import { BUILTINS, builtin, homesOf, inModules, libraryModules, onlyFunctions, packageOf } from './builtins.js';
 import { convertName } from './naming.js';
@@ -245,7 +245,7 @@ const spell = (text, cfg) => text.replace(/`[^`]+`/g, (code) => code.replace(/\b
 
 /** @returns {{title: string, rules: string[]}[]} */
 export const fixedRules = (cfg) => RULES
-  .map(([title, rules]) => ({ title, rules: rules.filter(([fits]) => fits(cfg)).map(([, text]) => spell(typeof text === 'function' ? text(cfg) : text, cfg)) }))
+  .map(([title, rules]) => ({ title, rules: rules.filter(([fits]) => fits(cfg)).map(([, text]) => spell(sayActor(typeof text === 'function' ? text(cfg) : text, cfg), cfg)) }))
   .filter((g) => g.rules.length);
 
 // ---- standard library -----------------------------------------------------
@@ -275,7 +275,7 @@ export function standardLibrary(cfg) {
     const text = b.constant ? name : cfg.blocks === 'sexpr' ? `(${[name, ...inputs].join(' ')})${gives}` : `${name}(${inputs.join(', ')})${gives}`;
     const pack = packageOf(key, cfg);
     if (!groups.has(group)) groups.set(group, { title: group, pack, rows: [] });
-    groups.get(group).rows.push({ text, about: b.about });
+    groups.get(group).rows.push({ text, about: sayActor(b.about, cfg) });
   }
   return [...[...groups.values()].filter((g) => !own.some((m) => m.title === g.title)), ...own];
 }

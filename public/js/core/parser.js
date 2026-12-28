@@ -1,6 +1,6 @@
 import { joinVersions, namedOnce, patternNames } from './patterns.js';
-import { applies, asksWhetherTaken, namesNodes, callsMessages, saysMessages, checksMessages, repliesLater, genericMessages, hasNotes, hasPatterns, hasTraits, hasTypes, joinsInPatterns, packsBytes, wholeSign, loopsOverParts, takesTuples, saysVoid, LOOP_ITEM, hasCLibraries } from './schema.js';
-import { endsWithState, armSeparator, bytesValue, canUpdate, concatSign, constructStyle, elseIfWord, errorWords, hasDownHandler, hasMacros, hasRegistries, hasSupervisors, isChar, isTrivia, lambdaExample, marksFields, methodsInside, mutableKeyword, newWord, nullLiteral, numberValue, recordWord, setsNextState, stringValue, supervisorWords, templateParts, tokenize, traitWord, usesArrows, variantWord } from './lexer.js';
+import { sayActor, applies, asksWhetherTaken, namesNodes, callsMessages, saysMessages, checksMessages, repliesLater, genericMessages, hasNotes, hasPatterns, hasTraits, hasTypes, joinsInPatterns, packsBytes, wholeSign, loopsOverParts, takesTuples, saysVoid, LOOP_ITEM, hasCLibraries } from './schema.js';
+import { isServerLanguage, endsWithState, armSeparator, bytesValue, canUpdate, concatSign, constructStyle, elseIfWord, errorWords, hasDownHandler, hasMacros, hasRegistries, hasSupervisors, isChar, isTrivia, lambdaExample, marksFields, methodsInside, mutableKeyword, newWord, nullLiteral, numberValue, recordWord, setsNextState, stringValue, supervisorWords, templateParts, tokenize, traitWord, usesArrows, variantWord } from './lexer.js';
 import { PLError, foreignWordHint } from './errors.js';
 import { canonicalName, convertName } from './naming.js';
 import { parseSexpr } from './parser-sexpr.js';
@@ -195,7 +195,7 @@ class Parser {
 
   fail(message, tok = this.tok) {
     const hint = [this.prev, tok].filter((t) => t?.type === 'ident' || t?.type === 'type').map((t) => foreignWordHint(t.value, this.cfg)).find(Boolean);
-    throw new PLError(hint ?? message, tok, 'syntax');
+    throw new PLError(hint ?? sayActor(message, this.cfg), tok, 'syntax');
   }
 
   expect(value, why = '') {
@@ -1062,8 +1062,7 @@ class Parser {
       const node = this.node('TypeDecl', t, { kind: 'adt', name, vis, ...marks, ...generic, variants });
       return kw === 'enum' ? node : this.unclosed = node;
     }
-    if (kw === 'actor') return this.actor(t, name, vis);
-    if (kw === 'server') return this.server(t, name, vis);
+    if (kw === 'actor' || kw === 'server') return isServerLanguage(this.cfg) ? this.server(t, name, vis) : this.actor(t, name, vis);
     if (kw === 'supervisor') return this.supervisor(t, name, vis);
     if (kw === 'protocol') return this.protocol(t, name, vis);
     if (kw === 'impl') {

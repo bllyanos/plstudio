@@ -18,7 +18,7 @@ pub struct Row do
   name: String
 end
 
-pub server Keeper(row: Row) do
+pub actor Keeper(row: Row) do
   on Get() Row, do: row
 end`,
   'src/sessions.swr': `
@@ -32,7 +32,7 @@ pub struct Row do
   code: Int
 end
 
-pub server Keeper(row: Row) do
+pub actor Keeper(row: Row) do
   on Get() Row, do: row
 end`,
 };

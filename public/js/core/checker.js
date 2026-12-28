@@ -1,5 +1,5 @@
 import { leadsTo } from './nodes.js';
-import { LOOP_ITEM, hasServices, hasFieldValues, writesHtml, repliesLater, runsStart, givesTasks, sharesTables, applies, checksMessages, hasNotes, hasTraits, hasTypes, readsTypes, saysVoid } from './schema.js';
+import { sayActor, LOOP_ITEM, hasServices, hasFieldValues, writesHtml, repliesLater, runsStart, givesTasks, sharesTables, applies, checksMessages, hasNotes, hasTraits, hasTypes, readsTypes, saysVoid } from './schema.js';
 import { canonicalName, convertName } from './naming.js';
 import { PLError, foreignWordHint } from './errors.js';
 import { asFunction, builtin, byteType, characterType, onlyFunctions } from './builtins.js';
@@ -134,7 +134,7 @@ class Checker {
   }
 
   report(message, loc) {
-    if (!this.isQuiet && this.errors.length < 20) this.errors.push(new PLError(message, loc, 'check'));
+    if (!this.isQuiet && this.errors.length < 20) this.errors.push(new PLError(sayActor(message, this.cfg), loc, 'check'));
     return null;
   }
 

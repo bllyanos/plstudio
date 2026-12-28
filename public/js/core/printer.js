@@ -1,6 +1,6 @@
 import { printComment } from './docs.js';
 import { bareMessages, callsMessages, importsLibrary, saysMessages, wholeSign, saysVoid, LOOP_ITEM } from './schema.js';
-import { callsRegistries, armSeparator, concatOp, concatSign, constructStyle, elseIfWord, errorWords, mutableKeyword, nullLiteral, recordWord, supervisorWords, templateMark, traitWord, usesArrows, variantWord } from './lexer.js';
+import { actorKeyword, callsRegistries, armSeparator, concatOp, concatSign, constructStyle, elseIfWord, errorWords, mutableKeyword, nullLiteral, recordWord, supervisorWords, templateMark, traitWord, usesArrows, variantWord } from './lexer.js';
 import { homesOf } from './builtins.js';
 import { convertName, fieldName, functionName, functionVisibility, visibilityModifier } from './naming.js';
 import { printSexpr, printSexprPattern, printSexprType } from './printer-sexpr.js';
@@ -277,7 +277,7 @@ export class Printer {
       const arms = versionsOf(m);
       return arms ? this.versions(m, arms, this.accepts(m), startOf(m)) : this.whole(this.accepts(m), m);
     });
-    return this.block(this.modified(node.vis, `server ${node.name}${this.inputs(node)}`), [state, ...handlers].filter(Boolean).join('\n\n'));
+    return this.block(this.modified(node.vis, `${actorKeyword(this.cfg)} ${node.name}${this.inputs(node)}`), [state, ...handlers].filter(Boolean).join('\n\n'));
   }
 
   /** What a server takes, and what it gives for that. */

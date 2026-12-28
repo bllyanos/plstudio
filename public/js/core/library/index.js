@@ -41,7 +41,7 @@ export function describedIn(tokens, cfg) {
         while (tokens[at] && (tokens[at].line === line || tokens[at].type === 'whitespace' || tokens[at].type === 'comment' || tokens[at].type === 'NEWLINE')) at++;
       }
       const names = tokens.slice(at).filter((x) => x.type !== 'whitespace').slice(0, 5);
-      const words = new Set(['|', 'pub', 'extern', 'on', cfg.fnKeyword, 'struct', 'type', 'server', 'protocol', 'annotation', 'newtype', 'alias', 'supervisor', 'state']);
+      const words = new Set(['|', 'pub', 'extern', 'on', cfg.fnKeyword, 'struct', 'type', 'actor', 'server', 'protocol', 'annotation', 'newtype', 'alias', 'supervisor', 'state']);
       out.push({ line: names[0]?.line ?? t.line, name: names.find((x) => !words.has(x.value))?.value, text: text.filter((l) => !l.startsWith(`${plain}|`)).join('\n') });
       text = null;
     }

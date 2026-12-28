@@ -1,4 +1,5 @@
 import { Printer } from '../printer.js';
+import { actorKeyword } from '../lexer.js';
 import { sourceModule, sourceNames } from './index.js';
 import { SOURCES } from './sources.js';
 
@@ -11,7 +12,7 @@ import { SOURCES } from './sources.js';
 export function signatureOf(n, cfg, isShown = () => true) {
   const p = new Printer(new Map(), cfg);
   if (n.type === 'Fn' || n.type === 'ExternDecl') return p.signature(n);
-  if (n.type === 'ServerDecl') return [p.modified(n.vis, `server ${n.name}${p.inputs(n)}`), ...n.handlers.filter(isShown).map((m) => p.indent(p.accepts(m)))].join('\n');
+  if (n.type === 'ServerDecl') return [p.modified(n.vis, `${actorKeyword(cfg)} ${n.name}${p.inputs(n)}`), ...n.handlers.filter(isShown).map((m) => p.indent(p.accepts(m)))].join('\n');
   if (n.type === 'Let') return n.names.join(', ');
   return p.statement(n);
 }
