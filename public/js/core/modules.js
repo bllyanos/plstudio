@@ -264,7 +264,7 @@ function rewriter(mod, file, order, cfg) {
     const home = order.find((m) => has(m) && !m.library) ?? order.find(has);
     if (!home) return null;
     if (!home.decls.get(name).public) fail(`\`${name}\` is private to module \`${home.name}\``, loc);
-    if (!mod.imports.some((i) => i.file === file && (i.target === home || (home.library && i.library === home.name)) && (!i.node.names || i.node.names.includes(name)))) fail(`\`${name}\` belongs to module \`${home.name}\` and is not imported here`, loc);
+    if (!mod.library && !mod.imports.some((i) => i.file === file && (i.target === home || (home.library && i.library === home.name)) && (!i.node.names || i.node.names.includes(name)))) fail(`\`${name}\` belongs to module \`${home.name}\` and is not imported here`, loc);
     return home;
   };
   /** Which annotation is meant, and whether it can be used here. */

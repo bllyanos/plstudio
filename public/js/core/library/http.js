@@ -426,8 +426,6 @@ export const ONLY_HTTP2 = new Set(['begin_many', 'hear_many', 'await_many', 'nex
 export const HTTP = {
   ...Object.fromEntries(Object.entries(both).map(([name, fn]) => [`http.${name}`, fn])),
   'http.as_json': (rt, [value], loc) => jsonText(dataOf(rt, value, loc), false, loc),
-  'http.encode': (rt, [text]) => encoded(text),
-  'http.decode': (rt, [text]) => plain(text),
   'http.phrase': (rt, [status]) => phrase(Number(status)),
   'http.length_of': (rt, [data]) => data.data.length,
   'http.joined': (rt, [all]) => { const out = []; for (const b of all) extend(out, b.data); rt.costs(out.length); return new Bytes(out); },

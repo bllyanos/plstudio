@@ -1,4 +1,4 @@
-import { asResult, dataOf, fit, jsonText, parseJson, problemsOf, treeOf } from '../formats.js';
+import { Digits, asResult, dataOf, fieldKey, fit, isSingle, jsonText, parseJson, plainOf, problemsOf, put, shapesIn, treeOf, varsOf } from '../formats.js';
 import { PLError } from '../errors.js';
 import { printType } from '../printer.js';
 import { NONE, dict, format, shortName, struct, variant } from '../values.js';
@@ -111,7 +111,38 @@ const build = (as) => function* (rt, [of, fields], loc) {
   return yield* asResult(() => fit(rt, data, { name: of.name, args: [] }, '', loc, as));
 };
 
+/** Whether one text can stand for a value: strings, numbers and variants without fields, or an Option of them. */
+function isCell(rt, type) {
+  const of = plainOf(type, rt.decls), decl = rt.decls.get(of.name);
+  if (of.name === 'Option') return isCell(rt, of.args[0]);
+  if (decl) return !isSingle(decl) && decl.variants.every((v) => !v.fields.length);
+  return !['List', 'Set', 'Map', 'Tuple', 'Unit', 'Function'].includes(of.name);
+}
+/** What the columns are called for a struct that is a row of a table, and what is in them. */
+function rowOf(rt, type, loc) {
+  const decl = rt.decls.get(type.name), vars = varsOf(decl, type);
+  return shapesIn(decl, rt.decls)[0].fields.map((f) => {
+    const of = put(f.ann, vars);
+    if (!isCell(rt, of)) throw new PLError(`\`${f.name}\` in ${printType(shorten(type), rt.cfg)} is ${printType(shorten(of), rt.cfg)}, and a cell of CSV holds a single value`, loc);
+    return { key: fieldKey(f, rt.cfg, 'csv'), of };
+  });
+}
+/** The cells of a row, as data for a struct. */
+function cellsOf(rt, header, cells, type, loc) {
+  const out = new Map();
+  for (const { key, of } of rowOf(rt, type, loc)) {
+    const at = header.indexOf(key), own = plainOf(of, rt.decls), is = plainOf(own.name === 'Option' ? own.args[0] : own, rt.decls);
+    if (at === -1 || at >= cells.length) continue;
+    const isNumber = ['Int', 'Float', 'Decimal'].includes(is.name) || rt.sizes.has(is.name);
+    out.set(key, own.name === 'Option' && cells[at] === '' ? null : isNumber ? cells[at].trim() : is.name === 'Bool' ? cells[at].trim().toLowerCase() : cells[at]);
+  }
+  return out;
+}
+
 export const DATA = {
+  'csv.build': (rt, [header, cells], loc, type) => asResult(() => fit(rt, cellsOf(rt, header, cells, type, loc), type, '', loc, 'csv')),
+  'csv.header': (rt, [rows], loc, type, vars) => rowOf(rt, vars?.get('A') ?? { name: rows[0].type }, loc).map((c) => c.key),
+  'csv.cells': (rt, [row], loc) => [...dataOf(rt, row, loc, 'csv').values()].map((d) => (d === null ? '' : typeof d === 'string' ? d : d instanceof Digits ? d.text : String(d))),
   'json.parse': (rt, [text], loc) => asResult(function* () { return treeOf(rt, parseJson(text, true), loc); }),
   'json.from': (rt, [value], loc) => treeOf(rt, dataOf(rt, value, loc), loc),
   'json.pretty': (rt, [value], loc) => jsonText(dataOf(rt, value, loc), true, loc),

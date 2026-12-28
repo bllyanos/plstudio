@@ -380,6 +380,9 @@ pub extern fn slice(data: Bytes, from: Int, to: Int) Bytes
 ## \`\`\`
 pub extern fn find(data: Bytes, part: Bytes) Option[Int]
 
+## Returns the index of the last occurrence of \`part\`, or \`None\` if there is none.
+pub extern fn find_last(data: Bytes, part: Bytes) Option[Int]
+
 ## Returns \`true\` if \`data\` starts with the prefix \`start\`.
 pub extern fn starts_with(data: Bytes, start: Bytes) Bool
 
@@ -405,6 +408,26 @@ pub extern fn to_base64(data: Bytes) String
 
 ## Decodes Base64. Returns an \`Err\` if \`text\` is invalid.
 pub extern fn from_base64(text: String) Result[Bytes, String]
+
+## Encodes bytes as Base64 for URLs and file names, as in a JSON Web Token: with \`-\` and \`_\` instead of \`+\` and \`/\`, and without \`=\`
+## at the end.
+##
+## \`\`\`amerta
+## bytes.to_base64_url(b"\\xfb\\xff~")  # => "-_9-"
+## \`\`\`
+pub fn to_base64_url(data: Bytes) String do
+  to_base64(data) |> strings.replace("+", "-") |> strings.replace("/", "_") |> strings.replace("=", "")
+end
+
+## Decodes Base64 for URLs, with or without \`=\` at the end. Returns an \`Err\` if \`text\` is invalid.
+pub fn from_base64_url(text: String) Result[Bytes, String] do
+  if strings.contains(text, "+") or strings.contains(text, "/") do
+    return Err("this is no Base64 for URLs")
+  end
+  plain = regex.replace(text, r"=+$", "") |> strings.replace("-", "+") |> strings.replace("_", "/")
+  missing = math.mod(-strings.length(plain), 4)
+  from_base64(plain + strings.repeat("=", missing)) |> results.map_err(_ -> "this is no Base64 for URLs")
+end
 
 ## Compresses bytes with gzip, the format of \`.gz\` files. Data with repetitions gets small, like text and JSON, while
 ## pictures and videos are compressed already.
@@ -930,6 +953,356 @@ pub extern fn seal(key: Bytes, data: Bytes) Result[Bytes, String]
 
 ## Decrypts the output of \`seal\`. Returns an \`Err\` if the key is wrong, or the data was changed.
 pub extern fn open(key: Bytes, sealed: Bytes) Result[Bytes, String]
+`,
+
+  csv: `# Encoding and decoding of CSV, the format of spreadsheets and exports (RFC 4180). A row can be read directly into a struct,
+# whose fields are named in the first line:
+#
+# \`\`\`amerta
+# #| struct Order do
+# #|   item: String
+# #|   @csv.Name("unit price")
+# #|   price: Decimal
+# #|   note: Option[String]
+# #| end
+# text = "item,unit price,note\\ntea,2.50,\\n\\"jam, red\\",3.10,\\"a \\"\\"big\\"\\" jar\\"\\n"
+# orders: Result[List[Order], String] = csv.read(text)
+# results.unwrap(orders) |> lists.map(o -> o.price) |> lists.sum      # => 5.60
+# \`\`\`
+#
+# A cell in quotes can contain the separator, line breaks, and quotes, which are doubled. Everything is read strictly: a quote in the
+# wrong place is an error with its line, and not a guess. Empty lines are skipped, and so is the byte order mark that
+# Excel writes. Text has to be UTF-8.
+#
+# Every function takes the separator as an optional last argument, for files with \`;\` or tabs.
+
+import files
+import lists
+import results
+import strings
+
+## Sets the name of a column, if it is not that of the field: \`@csv.Name("unit price")\`.
+pub annotation Name(value: String)
+
+# So many bytes one row may have. Without a limit, one quote too many would make a row of all that follows.
+MOST = 1_048_576
+
+# What is read of a file at once.
+PIECE = 65_536
+
+## Decodes rows into a list of structs. The first line has the names of the columns, in any order. Columns without a field are ignored,
+## and a missing one gives the default value of its field. An empty cell is \`None\` in an \`Option\`. The
+## error says in which line a value does not fit: \`line 3, price: expected a number, got "x"\`.
+pub fn read[A](text: String) Result[List[A], String], do: read(text, ",")
+
+pub fn read[A](text: String, separator: String) Result[List[A], String] do
+  match rows(text, separator)? do
+    [] -> Ok([])
+    [(line, first) | rest] -> do
+      header = header_of(line, first)?
+      built(rest, header, 0, [])
+    end
+  end
+end
+
+fn built[A](rows: List[(Int, List[String])], header: List[String], i: Int, done: List[A]) Result[List[A], String] do
+  if i == lists.length(rows) do
+    return Ok(done)
+  end
+  line, cells = rows[i]
+  built(rows, header, i + 1, lists.append(done, one(line, header, cells)?))
+end
+
+fn one[A](line: Int, header: List[String], cells: List[String]) Result[A, String] do
+  if lists.length(cells) != lists.length(header) do
+    return Err("line #{line}: this row has #{lists.length(cells)} cells, and there are #{lists.length(header)} columns")
+  end
+  build(header, cells) |> results.map_err(why -> "line #{line}, #{why}")
+end
+
+fn header_of(line: Int, cells: List[String]) Result[List[String], String] do
+  names = lists.map(cells, strings.trim)
+  match lists.frequencies(names) |> maps.entries |> lists.find((name, count) -> count > 1 and name != "") do
+    Some((name, _)) -> Err("line #{line}: there are two columns called \`#{name}\`")
+    None -> Ok(names)
+  end
+end
+
+## Creates a struct from the cells of one row and the names of its columns. For rows from \`csv.parse\` or \`csv.feed\`.
+pub extern fn build[A](header: List[String], cells: List[String]) Result[A, String]
+
+## Encodes structs as CSV, with the names of the fields in the first line. \`None\` is an empty cell. Lines
+## end with \`\\r\\n\`.
+##
+## \`\`\`amerta
+## #| struct Item do
+## #|   name: String
+## #|   count: Int
+## #| end
+## csv.write([Item(name: "tea, green", count: 3)])  # => "name,count\\r\\n\\"tea, green\\",3\\r\\n"
+## \`\`\`
+##
+## A spreadsheet runs a cell that begins with \`=\`, \`+\`, \`-\` or \`@\` as a formula, also if a stranger typed it as their name. Put a \`'\`
+## in front of such texts if the file is for people who open it in one.
+pub fn write[A](rows: List[A]) String, do: write(rows, ",")
+
+pub fn write[A](rows: List[A], separator: String) String do
+  checked(separator)
+  lists.reduce(rows, line_of(header(rows), separator), (text, row) -> text + line_of(cells(row), separator))
+end
+
+## Returns the names of the columns for a list of structs, also if it is empty.
+pub extern fn header[A](rows: List[A]) List[String]
+
+## Returns the cells of a struct, in the order of \`csv.header\`.
+pub extern fn cells[A](row: A) List[String]
+
+## Encodes the cells of one row, with a line break at the end. Good for writing row by row.
+##
+## \`\`\`amerta
+## csv.line(["tea", "2.50", "a \\"big\\" cup"])  # => "tea,2.50,\\"a \\"\\"big\\"\\" cup\\"\\r\\n"
+## \`\`\`
+pub fn line(cells: List[String]) String, do: line(cells, ",")
+
+pub fn line(cells: List[String], separator: String) String do
+  checked(separator)
+  line_of(cells, separator)
+end
+
+fn line_of(cells: List[String], separator: String) String
+# An empty line would be no row.
+fn line_of([""], _), do: "\\"\\"\\r\\n"
+fn line_of(cells, separator), do: lists.join(lists.map(cells, cell -> quoted(cell, separator)), separator) + "\\r\\n"
+
+fn quoted(cell: String, separator: String) String do
+  if strings.contains(cell, "\\"") or strings.contains(cell, separator) or strings.contains(cell, "\\n") or strings.contains(cell, "\\r") do
+    "\\"" + strings.replace(cell, "\\"", "\\"\\"") + "\\""
+  else
+    cell
+  end
+end
+
+fn checked(separator: String) do
+  if strings.length(separator) != 1 or strings.contains("\\"\\r\\n", separator) do
+    panic("a separator of CSV is one character and no quote or line break, and not #{json.write(separator)}")
+  end
+end
+
+## Parses CSV into its rows, each a list of cells. The first line is a row like any other, and rows can have different lengths.
+##
+## \`\`\`amerta
+## csv.parse("a,b\\n1,\\"2,5\\"\\n")       # => Ok([["a", "b"], ["1", "2,5"]])
+## csv.parse("a;b\\n1;2,5\\n", ";")    # => Ok([["a", "b"], ["1", "2,5"]])
+## csv.parse("a,b\\n1,\\"2\\n")          # => Err("line 2: this quote has no end")
+## \`\`\`
+pub fn parse(text: String) Result[List[List[String]], String], do: parse(text, ",")
+
+pub fn parse(text: String, separator: String) Result[List[List[String]], String] do
+  rows(text, separator) |> results.map(all -> lists.map(all, row -> row[1]))
+end
+
+# Rows with the number of the line where they begin.
+fn rows(text: String, separator: String) Result[List[(Int, List[String])], String] do
+  all, left = through(strings.split(text, "\\n"), 0, reader(separator), "", [])?
+  if left.open == "" do Ok(all) else Err("line #{left.began}: this quote has no end") end
+end
+
+## Reads a large file row by row into structs, without having all of it in memory. \`f\` gets the accumulator, which starts as \`first\`, and
+## a row, and an \`Err\` ends it at once.
+##
+## \`\`\`amerta
+## #| struct Order do
+## #|   price: Decimal
+## #| end
+## fn add(sum: Decimal, order: Order) Result[Decimal, String], do: Ok(sum + order.price)
+##
+## total = csv.fold("orders.csv", Decimal(0), add)
+## \`\`\`
+pub fn fold[A, B](path: String, first: B, f: fn(B, A) Result[B, String]) Result[B, String], do: fold(path, first, f, ",")
+
+pub fn fold[A, B](path: String, first: B, f: fn(B, A) Result[B, String], separator: String) Result[B, String] do
+  start: (List[String], B) = ([], first)
+  over(path, separator, start, (so_far, (line, cells)) -> do
+    header, value = so_far
+    if header == [] do
+      Ok((header_of(line, cells)?, value))
+    else
+      row = one(line, header, cells)?
+      Ok((header, f(value, row) |> results.map_err(why -> "line #{line}: #{why}")?))
+    end
+  end) |> results.map(done -> done[1])
+end
+
+## The same with the cells of each row as they are, and the first line is a row like any other.
+pub fn fold_rows[B](path: String, first: B, f: fn(B, List[String]) Result[B, String]) Result[B, String] do
+  fold_rows(path, first, f, ",")
+end
+
+pub fn fold_rows[B](path: String, first: B, f: fn(B, List[String]) Result[B, String], separator: String) Result[B, String] do
+  over(path, separator, first, (value, (line, cells)) -> f(value, cells) |> results.map_err(why -> "line #{line}: #{why}"))
+end
+
+fn over[B](path: String, separator: String, first: B, f: fn(B, (Int, List[String])) Result[B, String]) Result[B, String] do
+  file = files.open(path, Reading)?
+  done = pieces(file, reader(separator), first, f)
+  cast Close on file
+  done
+end
+
+fn pieces[B](file: Address[OpenFile], reader: Reader, value: B, f: fn(B, (Int, List[String])) Result[B, String]) Result[B, String] do
+  match call Read(PIECE) on file? do
+    Some(piece) -> do
+      rows, reader = fed(reader, piece)?
+      pieces(file, reader, each(rows, 0, value, f)?, f)
+    end
+    None -> each(last(reader)?, 0, value, f)
+  end
+end
+
+fn each[A, B](rows: List[A], i: Int, value: B, f: fn(B, A) Result[B, String]) Result[B, String] do
+  if i == lists.length(rows) do Ok(value) else each(rows, i + 1, f(value, rows[i])?, f) end
+end
+
+## Reads CSV that arrives in pieces, like an upload: \`csv.feed\` returns the rows that a piece completes, and \`csv.finish\` the last one.
+pub struct Reader do
+  separator: String
+  # How many lines are done, and the line where the unfinished row begins.
+  lines: Int = 0
+  began: Int = 0
+  # The lines of a row that has an open quote, and the start of a line.
+  open: String = ""
+  rest: Bytes = b""
+end
+
+## Returns a \`Reader\` at the start of the data.
+pub fn reader() Reader, do: reader(",")
+
+pub fn reader(separator: String) Reader do
+  checked(separator)
+  Reader(separator:)
+end
+
+## Reads the next piece of the data, which can end anywhere. Returns the rows that are complete now, and the reader for the next piece. A row
+## has at most 1 MB.
+##
+## \`\`\`amerta
+## fn main() do
+##   io.print(count(csv.reader(), [b"a,b\\n1,", b"2\\n3,4"], 0))  # => Ok(3)
+## end
+##
+## fn count(reader: Reader, pieces: List[Bytes], sum: Int) Result[Int, String]
+## fn count(reader, [], sum), do: Ok(sum + lists.length(csv.finish(reader)?))
+## fn count(reader, [piece | rest], sum) do
+##   rows, reader = csv.feed(reader, piece)?
+##   count(reader, rest, sum + lists.length(rows))
+## end
+## \`\`\`
+pub fn feed(reader: Reader, piece: Bytes) Result[(List[List[String]], Reader), String] do
+  rows, reader = fed(reader, piece)?
+  Ok((lists.map(rows, row -> row[1]), reader))
+end
+
+## Returns the last row, if the data did not end with a line break. An \`Err\` says that a quote has no end.
+pub fn finish(reader: Reader) Result[List[List[String]], String] do
+  last(reader) |> results.map(rows -> lists.map(rows, row -> row[1]))
+end
+
+fn fed(reader: Reader, piece: Bytes) Result[(List[(Int, List[String])], Reader), String] do
+  match bytes.find_last(piece, b"\\n") do
+    None -> do
+      if bytes.length(reader.rest) + bytes.length(piece) > MOST do
+        return Err(too_long(reader.lines + 1))
+      end
+      Ok(([], reader with (rest: reader.rest + piece)))
+    end
+    Some(at) -> do
+      text = text_of(reader, reader.rest + bytes.slice(piece, 0, at))?
+      rest = bytes.slice(piece, at + 1, bytes.length(piece))
+      through(strings.split(text, "\\n"), 0, reader with (rest:), "", [])
+    end
+  end
+end
+
+fn last(reader: Reader) Result[List[(Int, List[String])], String] do
+  text = text_of(reader, reader.rest)?
+  rows, left = through([text], 0, reader, "", [])?
+  if left.open == "" do Ok(rows) else Err("line #{left.began}: this quote has no end") end
+end
+
+fn text_of(reader: Reader, data: Bytes) Result[String, String] do
+  strings.from_bytes(data) |> results.map_err(_ -> "in line #{reader.lines + 1} or later, this is no text in UTF-8. Export the file with that encoding")
+end
+
+fn too_long(line: Int) String, do: "line #{line}: this row has more than 1 MB. Maybe a quote has no end"
+
+# Goes through whole lines. \`open\` is that of the reader, but nobody else holds it, so it grows in place.
+fn through(all: List[String], i: Int, reader: Reader, open: String, done: List[(Int, List[String])]) Result[(List[(Int, List[String])], Reader), String] do
+  if i == 0 and reader.open != "" do
+    return on_with(all, 0, reader with (open: ""), reader.open, bytes.length(strings.bytes(reader.open)), done)
+  end
+  if i == lists.length(all) do
+    return Ok((done, reader with (lines: reader.lines + i, open:)))
+  end
+  number = reader.lines + i + 1
+  line = if number == 1 do strings.trim_prefix(all[i], "\\u{feff}") else all[i] end
+  if not strings.contains(line, "\\"") do
+    line = strings.trim_suffix(line, "\\r")
+    through(all, i + 1, reader, "", if line == "" do done else lists.append(done, (number, strings.split(line, reader.separator))) end)
+  elsif strings.count(line, "\\"") % 2 == 0 do
+    through(all, i + 1, reader, "", lists.append(done, (number, unquoted(strings.trim_suffix(line, "\\r"), reader.separator, number)?)))
+  else
+    on_with(all, i + 1, reader with (began: number), line, bytes.length(strings.bytes(line)), done)
+  end
+end
+
+# Adds lines to a row until its last quote is closed.
+fn on_with(all: List[String], i: Int, reader: Reader, open: String, size: Int, done: List[(Int, List[String])]) Result[(List[(Int, List[String])], Reader), String] do
+  if size > MOST do
+    return Err(too_long(reader.began))
+  end
+  if i == lists.length(all) do
+    return through(all, i, reader, open, done)
+  end
+  size = size + 1 + bytes.length(strings.bytes(all[i]))
+  open = open + "\\n" + all[i]
+  if strings.count(all[i], "\\"") % 2 == 0 do
+    on_with(all, i + 1, reader, open, size, done)
+  else
+    row = unquoted(strings.trim_suffix(open, "\\r"), reader.separator, reader.began)?
+    through(all, i + 1, reader, "", lists.append(done, (reader.began, row)))
+  end
+end
+
+# The cells of a row that has quotes. A separator inside of quotes splits it too, so these parts are put together again.
+fn unquoted(row: String, separator: String, line: Int) Result[List[String], String] do
+  cells_from(strings.split(row, separator), 0, separator, line, [])
+end
+
+fn cells_from(parts: List[String], i: Int, separator: String, line: Int, done: List[String]) Result[List[String], String] do
+  if i == lists.length(parts) do
+    return Ok(done)
+  end
+  if strings.starts_with(parts[i], "\\"") do
+    cell, to = closed(parts, i + 1, separator, parts[i], strings.count(parts[i], "\\""))
+    inner = strings.slice(cell, 1, strings.length(cell) - 1)
+    if not strings.ends_with(cell, "\\"") or strings.contains(strings.replace(inner, "\\"\\"", ""), "\\"") do
+      return Err("line #{line}, cell #{lists.length(done) + 1}: there is something behind the closing quote")
+    end
+    cells_from(parts, to, separator, line, lists.append(done, strings.replace(inner, "\\"\\"", "\\"")))
+  elsif strings.contains(parts[i], "\\"") do
+    Err("line #{line}, cell #{lists.length(done) + 1}: a quote inside of a cell. The whole cell needs quotes, and the one in there is doubled")
+  else
+    cells_from(parts, i + 1, separator, line, lists.append(done, parts[i]))
+  end
+end
+
+fn closed(parts: List[String], i: Int, separator: String, cell: String, quotes: Int) (String, Int) do
+  if quotes % 2 == 0 or i == lists.length(parts) do
+    (cell, i)
+  else
+    closed(parts, i + 1, separator, cell + separator + parts[i], quotes + strings.count(parts[i], "\\""))
+  end
+end
 `,
 
   files: `# Files and folders. \`files.read\` and \`files.write\` take a path and read or write a whole
@@ -1724,17 +2097,11 @@ pub struct Cookie do
   is_readable: Bool = false
 end
 
-## Decodes a URL-encoded string, the inverse of \`http.encode\`.
-pub extern fn decode(text: String) String
-
-## URL-encodes a string, so it is safe in any part of a URL: \`"/search?q=" + http.encode(words)\`.
-pub extern fn encode(text: String) String
-
 ## Returns the cookies of a request, by name.
 pub fn cookies(request: Request) Map[String, String] do
   sent = options.unwrap_or(maps.get(request.headers, "cookie"), "")
   strings.split(sent, ";") |> lists.reduce({}, (found, one) -> match strings.split(strings.trim(one), "=") do
-    [name | [first | more]] -> maps.put(found, name, decode(lists.join([first] + more, "=")))
+    [name | [first | more]] -> maps.put(found, name, urls.decode(lists.join([first] + more, "=")))
     _ -> found
   end)
 end
@@ -1747,7 +2114,7 @@ pub fn with_cookie(response: Response, cookie: Cookie) Response do
   end
   secure = if cookie.is_secure do "; Secure" else "" end
   hidden = if cookie.is_readable do "" else "; HttpOnly" end
-  line = "#{encode(cookie.name)}=#{encode(cookie.value)}; Path=#{cookie.path}#{age}#{secure}#{hidden}; SameSite=Lax"
+  line = "#{urls.encode(cookie.name)}=#{urls.encode(cookie.value)}; Path=#{cookie.path}#{age}#{secure}#{hidden}; SameSite=Lax"
   response with (headers: lists.append(response.headers, ("set-cookie", line)))
 end
 
@@ -2853,6 +3220,87 @@ actor HttpRequest(route: fn(Request) Response, to: Address[HttpConnection]) do
 end
 `,
 
+  ids: `# UUIDs: identifiers with 128 bits that can be made anywhere without asking anybody, as RFC 9562 defines them.
+#
+# \`\`\`amerta
+# #| struct Order do
+# #|   id: Uuid
+# #|   item: String
+# #| end
+# order = Order(id: ids.v7(), item: "tea")
+# strings.length(order.id.value)      # => 36
+# \`\`\`
+#
+# Use \`ids.v7\` for keys in a database: it begins with the time, so new rows stand next to each other, and an index stays
+# fast. Use \`ids.v4\` if nobody may learn from an identifier when it was made. An identifier is no secret: for links and sessions
+# take \`crypto.token\`.
+
+import bytes
+import random
+import regex
+import results
+import strings
+import time
+import validations
+
+## A UUID, as its usual text with small letters: \`f47ac10b-58cc-4372-a567-0e02b2c3d479\`. Create one with \`ids.v4\`, \`ids.v7\` or
+## \`ids.parse\`. In JSON and in a database it is a string. \`validations.json\` checks its form, and \`json.read\` does not.
+pub newtype Uuid = String
+
+impl Rules for Uuid do
+  fn of(id), do: [Holds(is_uuid(id.value), "is no UUID")]
+end
+
+## Returns a random UUID (version 4).
+pub fn v4() Uuid, do: of_version(4, random.bytes(16))
+
+## Returns a UUID that begins with the current time in milliseconds, and is random otherwise (version 7). They sort by the time when they
+## were made, but those of the same millisecond have no order.
+pub fn v7() Uuid, do: of_version(7, <<time.now(): Bits(48), random.bytes(10): Bytes>>)
+
+fn of_version(version: Int, data: Bytes) Uuid do
+  match data do
+    <<a: Bits(48), _: Bits(4), b: Bits(12), _: Bits(2), c: Bits(62)>> ->
+      written(<<a: Bits(48), version: Bits(4), b: Bits(12), 2: Bits(2), c: Bits(62)>>)
+    _ -> panic("a UUID has 16 bytes")
+  end
+end
+
+fn written(data: Bytes) Uuid do
+  hex = bytes.to_hex(data)
+  part = (from, to) -> strings.slice(hex, from, to)
+  Uuid("#{part(0, 8)}-#{part(8, 12)}-#{part(12, 16)}-#{part(16, 20)}-#{part(20, 32)}")
+end
+
+## Parses a UUID of any version, in small or capital letters. Returns \`None\` if \`text\` is something else.
+##
+## \`\`\`amerta
+## ids.parse("F47AC10B-58CC-4372-A567-0E02B2C3D479")  # => Some(Uuid("f47ac10b-58cc-4372-a567-0e02b2c3d479"))
+## ids.parse("f47ac10b")                              # => None
+## \`\`\`
+pub fn parse(text: String) Option[Uuid], do: if is_uuid(text) do Some(Uuid(strings.lower(text))) else None end
+
+fn is_uuid(text: String) Bool, do: regex.matches(text, r"[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
+
+## Returns the moment that a UUID of version 7 begins with, or \`None\` for all others.
+##
+## \`\`\`amerta
+## ids.parse("017f22e2-79b0-7cc3-98c4-dc0c0c07398f") |> options.then(ids.moment) |> options.map(time.to_iso)  # => Some("2022-02-22T19:22:22.000Z")
+## \`\`\`
+pub fn moment(id: Uuid) Option[Int] do
+  match to_bytes(id) do
+    <<at: Bits(48), 7: Bits(4), _: Bits(12) | _>> -> Some(at)
+    _ -> None
+  end
+end
+
+## Returns the 16 bytes of a UUID, for binary formats.
+pub fn to_bytes(id: Uuid) Bytes, do: strings.replace(id.value, "-", "") |> bytes.from_hex |> results.unwrap_or(b"")
+
+## Creates a UUID from its 16 bytes, or returns \`None\` if there are more or fewer.
+pub fn from_bytes(data: Bytes) Option[Uuid], do: if bytes.length(data) == 16 do Some(written(data)) else None end
+`,
+
   io: `# Standard input and output.
 
 ## Writes its arguments on one line, with spaces between them.
@@ -3735,6 +4183,39 @@ pub extern fn contains[A](list: List[A], item: A) Bool
 ## \`\`\`
 pub extern fn append[A](list: List[A], item: A) List[A]
 
+## Returns \`list\` with the item at the index \`position\` replaced. An index out of bounds is a crash, as with \`list[9]\`. It
+## takes constant time if \`list\` is uniquely referenced, and else copies it.
+##
+## \`\`\`amerta
+## ["a", "b"] |> lists.put(1, "z")  # => ["a", "z"]
+## \`\`\`
+pub extern fn put[A](list: List[A], position: Int, item: A) List[A]
+
+## Returns \`list\` with \`item\` inserted before the index \`position\`. Indices out of bounds are clamped.
+##
+## \`\`\`amerta
+## ["a", "c"] |> lists.insert(1, "b")  # => ["a", "b", "c"]
+## \`\`\`
+pub fn insert[A](list: List[A], position: Int, item: A) List[A] do
+  slice(list, 0, position) + [item] + slice(list, math.max(position, 0), length(list))
+end
+
+## Returns \`list\` without the item at the index \`position\`. If it is out of bounds, nothing is removed.
+##
+## \`\`\`amerta
+## ["a", "b", "c"] |> lists.remove(1)  # => ["a", "c"]
+## \`\`\`
+pub fn remove[A](list: List[A], position: Int) List[A] do
+  if position < 0 do list else slice(list, 0, position) + slice(list, position + 1, length(list)) end
+end
+
+## Returns a list with \`item\` as often as \`times\` says.
+##
+## \`\`\`amerta
+## lists.repeat(0, 3)  # => [0, 0, 0]
+## \`\`\`
+pub fn repeat[A](item: A, times: Int) List[A], do: map(1..times, _ -> item)
+
 ## Returns the items of \`list\` in reverse order.
 ##
 ## \`\`\`amerta
@@ -3756,7 +4237,8 @@ pub extern fn join[A](list: List[A], separator: String) String
 ## \`\`\`
 pub extern fn sum[A: Num](list: List[A]) A
 
-## Sorts \`list\` in ascending order. The sort is stable: equal items keep their order.
+## Sorts \`list\` in ascending order. The sort is stable: equal items keep their order. A \`Float\` that is not a
+## number, like the root of -1, comes last.
 ##
 ## \`\`\`amerta
 ## lists.sort([3, 1, 2])  # => [1, 2, 3]
@@ -3771,6 +4253,50 @@ pub extern fn sort[A: Ord](list: List[A]) List[A]
 pub fn sort_by[A, B: Ord](list: List[A], f: fn(A) B) List[A], do: sort_with(list, map(list, f))
 
 extern fn sort_with[A, B](list: List[A], keys: List[B]) List[A]
+
+## Searches a sorted list in logarithmic time. Returns \`Ok\` with the index of \`item\`, or \`Err\` with the index where it
+## would have to be inserted. Of equal items it finds the first.
+##
+## \`\`\`amerta
+## lists.binary_search([1, 3, 5], 3)  # => Ok(1)
+## lists.binary_search([1, 3, 5], 4)  # => Err(2)
+## \`\`\`
+pub fn binary_search[A: Ord](list: List[A], item: A) Result[Int, Int], do: binary_search_by(list, item, x -> x)
+
+## The same for a list that is sorted by the key that \`f\` returns for each item.
+##
+## \`\`\`amerta
+## [("jam", 3), ("tea", 5)] |> lists.binary_search_by("tea", (name, _) -> name)  # => Ok(1)
+## \`\`\`
+pub fn binary_search_by[A, B: Ord](list: List[A], key: B, f: fn(A) B) Result[Int, Int] do
+  at = first_from(list, key, f, 0, length(list))
+  if at < length(list) and f(list[at]) == key do Ok(at) else Err(at) end
+end
+
+# The first index whose key is not smaller.
+fn first_from[A, B: Ord](list: List[A], key: B, f: fn(A) B, low: Int, high: Int) Int do
+  if low >= high do
+    return low
+  end
+  middle = (low + high) / 2
+  if f(list[middle]) < key do
+    first_from(list, key, f, middle + 1, high)
+  else
+    first_from(list, key, f, low, middle)
+  end
+end
+
+## Inserts \`item\` into a sorted list, so that it stays sorted. To add many items, append them all and sort once.
+##
+## \`\`\`amerta
+## [1, 3, 5] |> lists.insert_sorted(4)  # => [1, 3, 4, 5]
+## \`\`\`
+pub fn insert_sorted[A: Ord](list: List[A], item: A) List[A] do
+  match binary_search(list, item) do
+    Ok(at) -> insert(list, at, item)
+    Err(at) -> insert(list, at, item)
+  end
+end
 
 ## Applies a function to every item.
 ##
@@ -3887,6 +4413,41 @@ end
 ## \`\`\`
 pub fn unique[A](list: List[A]) List[A], do: maps.keys(maps.from(map(list, item -> (item, true))))
 
+## Removes items with the same key, which \`f\` returns for each. The first one of each key stays.
+##
+## \`\`\`amerta
+## ["tea", "jam", "milk"] |> lists.unique_by(strings.length)  # => ["tea", "milk"]
+## \`\`\`
+pub fn unique_by[A, B](list: List[A], f: fn(A) B) List[A], do: unique_from(list, f, 0, {}, [])
+
+fn unique_from[A, B](list: List[A], f: fn(A) B, i: Int, seen: Map[B, Bool], done: List[A]) List[A] do
+  if i == length(list) do
+    return done
+  end
+  item = list[i]
+  key = f(item)
+  if maps.has_key(seen, key) do
+    unique_from(list, f, i + 1, seen, done)
+  else
+    unique_from(list, f, i + 1, maps.put(seen, key, true), append(done, item))
+  end
+end
+
+## Counts how often each item occurs, in the order of their first occurrence.
+##
+## \`\`\`amerta
+## lists.frequencies(["tea", "jam", "tea"])  # => {"tea": 2, "jam": 1}
+## \`\`\`
+pub fn frequencies[A](list: List[A]) Map[A, Int], do: reduce(list, {}, (all, item) -> maps.update(all, item, 1, n -> n + 1))
+
+## Creates a map from the key that \`f\` returns for each item to the item. If several have the same key, the last one wins.
+## \`lists.group_by\` keeps them all.
+##
+## \`\`\`amerta
+## ["tea", "milk"] |> lists.index_by(strings.length)  # => {3: "tea", 4: "milk"}
+## \`\`\`
+pub fn index_by[A, B](list: List[A], f: fn(A) B) Map[B, A], do: maps.from(map(list, item -> (f(item), item)))
+
 ## Returns the first item for which \`f\` returns \`true\`, or \`None\` if there is none.
 ##
 ## \`\`\`amerta
@@ -3899,6 +4460,23 @@ pub fn find[A](list: List[A], f: fn(A) Bool) Option[A] do
     end
   end
   None
+end
+
+## Returns the index of the first item for which \`f\` returns \`true\`, or \`None\` if there is none.
+##
+## \`\`\`amerta
+## ["tea", "jam"] |> lists.find_index(name -> name == "jam")  # => Some(1)
+## \`\`\`
+pub fn find_index[A](list: List[A], f: fn(A) Bool) Option[Int], do: index_from(list, f, 0)
+
+fn index_from[A](list: List[A], f: fn(A) Bool, i: Int) Option[Int] do
+  if i == length(list) do
+    None
+  elsif f(list[i]) do
+    Some(i)
+  else
+    index_from(list, f, i + 1)
+  end
 end
 
 ## Returns \`true\` if \`f\` returns \`true\` for at least one item. It stops at the first one.
@@ -4005,6 +4583,24 @@ pub fn take[A](list: List[A], count: Int) List[A], do: slice(list, 0, count)
 ## \`\`\`
 pub fn drop[A](list: List[A], count: Int) List[A], do: slice(list, count, length(list))
 
+## Returns the items before the first one for which \`f\` returns \`false\`.
+##
+## \`\`\`amerta
+## [1, 2, 9, 1] |> lists.take_while(n -> n < 5)  # => [1, 2]
+## \`\`\`
+pub fn take_while[A](list: List[A], f: fn(A) Bool) List[A], do: take(list, count_while(list, f))
+
+## Returns the items from the first one on for which \`f\` returns \`false\`.
+##
+## \`\`\`amerta
+## [1, 2, 9, 1] |> lists.drop_while(n -> n < 5)  # => [9, 1]
+## \`\`\`
+pub fn drop_while[A](list: List[A], f: fn(A) Bool) List[A], do: drop(list, count_while(list, f))
+
+fn count_while[A](list: List[A], f: fn(A) Bool) Int do
+  find_index(list, item -> not f(item)) |> options.unwrap_or(length(list))
+end
+
 ## Splits \`list\` into chunks of \`size\` items. The last one can have fewer.
 ##
 ## \`\`\`amerta
@@ -4026,6 +4622,19 @@ fn chunk_from[A](list: List[A], size: Int, from: Int, done: List[List[A]]) List[
   end
 end
 
+## Returns all runs of \`size\` neighbours, each starting one item after the last (a sliding window). It is empty if
+## \`list\` is shorter than that. The windows share the items with \`list\`.
+##
+## \`\`\`amerta
+## lists.window([1, 2, 3, 4], 2)  # => [[1, 2], [2, 3], [3, 4]]
+## \`\`\`
+pub fn window[A](list: List[A], size: Int) List[List[A]] do
+  if size < 1 do
+    panic("lists.window looks at 1 item at least, and not at #{size}")
+  end
+  map(0..length(list) - size, from -> slice(list, from, from + size))
+end
+
 ## Reduces \`list\` to one value: calls \`f\` with the accumulator, which starts as \`first\`, and each item.
 ##
 ## \`\`\`amerta
@@ -4039,6 +4648,21 @@ fn reduce_from[A, B](list: List[A], value: B, f: fn(B, A) B, i: Int) B do
   else
     reduce_from(list, f(value, list[i]), f, i + 1)
   end
+end
+
+## Like \`reduce\`, but returns the accumulator after each item, for example for running totals.
+##
+## \`\`\`amerta
+## [1, 2, 3] |> lists.scan(0, (sum, n) -> sum + n)  # => [1, 3, 6]
+## \`\`\`
+pub fn scan[A, B](list: List[A], first: B, f: fn(B, A) B) List[B], do: scan_from(list, first, f, 0, [])
+
+fn scan_from[A, B](list: List[A], value: B, f: fn(B, A) B, i: Int, done: List[B]) List[B] do
+  if i == length(list) do
+    return done
+  end
+  now = f(value, list[i])
+  scan_from(list, now, f, i + 1, append(done, now))
 end
 
 ## Calls \`f\` for every item, for its side effects.
@@ -4079,6 +4703,13 @@ fn zip_from[A, B](list: List[A], other: List[B], i: Int, count: Int, done: List[
     zip_from(list, other, i + 1, count, append(done, (list[i], other[i])))
   end
 end
+
+## Splits a list of pairs into two lists, the inverse of \`lists.zip\`.
+##
+## \`\`\`amerta
+## lists.unzip([("tea", 3), ("jam", 5)])  # => (["tea", "jam"], [3, 5])
+## \`\`\`
+pub fn unzip[A, B](pairs: List[(A, B)]) (List[A], List[B]), do: (map(pairs, pair -> pair[0]), map(pairs, pair -> pair[1]))
 `,
 
   log: `# Structured logging, for people and for other programs.
@@ -4162,6 +4793,7 @@ import results
 import strings
 import tcp
 import time
+import urls
 
 ## A mail. An address is \`ada@example.com\`, or \`Ada Lovelace <ada@example.com>\` with a display name. Recipients in
 ## \`bcc\` are hidden from all others. With both \`text\` and \`html\`, the mail program of the reader picks one.
@@ -4212,22 +4844,23 @@ struct Reply do
 end
 
 ## Parses the URL of a mail server: \`smtp://user:password@mail.example.com:587\`, or with \`smtps://\` for TLS from the
-## start. Special characters in the password are URL-encoded, as \`http.encode\` does it. With
+## start. Special characters in the password are URL-encoded, as \`urls.encode\` does it. With
 ## \`smtp://localhost\` there is no TLS, as for a server that only displays mails during development.
 pub fn from_url(url: String) Result[MailServer, String] do
-  shape = r"^(smtps?)://(?:([^:@/]*)(?::([^@/]*))?@)?(\\[[0-9a-fA-F:.]+\\]|[^:@/\\[\\]\\s]+)(?::(\\d{1,5}))?/?$"
   # The error message does not contain the password.
-  found = regex.find(url, shape) |> options.ok_or("the address of a mail server looks like \`smtp://user:password@mail.example.com:587\`")?
-  part = n -> lists.get(found.groups, n) |> options.unwrap_or(None) |> options.unwrap_or("")
-  host = part(3) |> strings.replace("[", "") |> strings.replace("]", "")
-  is_tls = part(0) == "smtps"
-  security = match lists.contains(["localhost", "127.0.0.1", "::1"], host) do
+  wrong = "the address of a mail server looks like \`smtp://user:password@mail.example.com:587\`"
+  parts = urls.parse(url) |> results.map_err(_ -> wrong)?
+  is_tls = parts.scheme == "smtps"
+  if not (is_tls or parts.scheme == "smtp") or not lists.contains(["", "/"], parts.path) or parts.query != [] or parts.host == "" do
+    return Err(wrong)
+  end
+  security = match lists.contains(["localhost", "127.0.0.1", "::1"], parts.host) do
     _ when is_tls -> Tls
     true -> Unprotected
     false -> StartTls
   end
-  port = strings.parse_int(part(4)) |> options.unwrap_or(if is_tls do 465 else 587 end)
-  Ok(MailServer(host:, port:, user: http.decode(part(1)), password: http.decode(part(2)), security:))
+  port = parts.port |> options.unwrap_or(if is_tls do 465 else 587 end)
+  Ok(MailServer(host: parts.host, port:, user: options.unwrap_or(parts.user, ""), password: options.unwrap_or(parts.password, ""), security:))
 end
 
 ## Sends a mail. \`Ok\` means that the server has accepted it and is responsible for the delivery. If it refuses one of
@@ -4426,7 +5059,7 @@ fn attached(file: Attachment) Result[String, String] do
   name = clean(file.name)
   # Old mail programs only support the first one.
   plain = regex.replace(name, r"[^ !\\x23-\\x5b\\x5d-\\x7e]", "_")
-  names = "filename=\\"#{plain}\\"" + if plain == name do "" else ";\\r\\n filename*=UTF-8''#{http.encode(name)}" end
+  names = "filename=\\"#{plain}\\"" + if plain == name do "" else ";\\r\\n filename*=UTF-8''#{urls.encode(name)}" end
   Ok("Content-Type: #{kind}\\r\\nContent-Transfer-Encoding: base64\\r\\nContent-Disposition: attachment;\\r\\n #{names}\\r\\n\\r\\n#{in_lines(file.data)}")
 end
 
@@ -4604,6 +5237,15 @@ pub fn entries[K, V](map: Map[K, V]) List[(K, V)], do: lists.zip(keys(map), valu
 ## \`\`\`
 pub fn merge[K, V](map: Map[K, V], other: Map[K, V]) Map[K, V], do: add_from(entries(other), 0, map)
 
+## Merges two maps. If a key is in both, \`f\` gets the value of \`map\` and that of \`other\`, and returns the one to store.
+##
+## \`\`\`amerta
+## maps.merge({"tea": 1, "jam": 2}, {"tea": 5}, (a, b) -> a + b)  # => {"tea": 6, "jam": 2}
+## \`\`\`
+pub fn merge[K, V](map: Map[K, V], other: Map[K, V], f: fn(V, V) V) Map[K, V] do
+  lists.reduce(entries(other), map, (all, (key, value)) -> update(all, key, value, old -> f(old, value)))
+end
+
 ## Applies \`f\` to every value. The keys stay the same.
 ##
 ## \`\`\`amerta
@@ -4621,7 +5263,22 @@ pub fn filter[K, V](map: Map[K, V], f: fn(K, V) Bool) Map[K, V] do
 end
 `,
 
-  math: `# Mathematical functions: conversion, rounding and comparison of numbers.
+  math: `# Mathematical functions: conversion, rounding, comparison, powers and logarithms, trigonometry, and the bits of
+# integers.
+#
+# \`\`\`amerta
+# area = math.PI * math.pow(2.5, 2)
+# math.format(area, 2)  # => "19.63"
+# \`\`\`
+#
+# Arithmetic that is not defined, like \`math.sqrt(-1.0)\`, gives \`nan\`, and what is too large for a \`Float\` gives \`inf\`. For \`Int\` and
+# \`Decimal\` both do not exist, and there it is a crash.
+
+## The ratio of the circumference of a circle to its diameter.
+pub PI = 3.141592653589793
+
+## The base of the natural logarithm.
+pub E = 2.718281828459045
 
 ## Converts a number to a \`Float\`.
 ##
@@ -4643,6 +5300,29 @@ pub extern fn to_int[A: Num](number: A) Int
 ## math.round(2.7)  # => 3
 ## \`\`\`
 pub extern fn round[A: Num](number: A) Int
+
+## Rounds to so many decimals, from 0 to 1000. Halves are rounded up. A \`Float\` is rounded by the digits that \`io.print\`
+## shows, and for display \`math.format\` is better, as it keeps the zeros at the end.
+##
+## \`\`\`amerta
+## math.round(2.675, 2)             # => 2.68
+## math.round(Decimal("19.995"), 2)  # => 20.00
+## \`\`\`
+pub extern fn round[A: Num](number: A, decimals: Int) A
+
+## Rounds down to an integer.
+##
+## \`\`\`amerta
+## math.floor(-2.5)  # => -3
+## \`\`\`
+pub extern fn floor[A: Num](number: A) Int
+
+## Rounds up to an integer.
+##
+## \`\`\`amerta
+## math.ceil(2.1)  # => 3
+## \`\`\`
+pub extern fn ceil[A: Num](number: A) Int
 
 ## Returns the square root.
 ##
@@ -4671,6 +5351,203 @@ pub extern fn min[A: Ord](a: A, b: A) A
 ## math.max(3, 5)  # => 5
 ## \`\`\`
 pub extern fn max[A: Ord](a: A, b: A) A
+
+## Limits a number to the range from \`low\` to \`high\`, inclusive.
+##
+## \`\`\`amerta
+## math.clamp(12, 0, 10)  # => 10
+## \`\`\`
+pub fn clamp[A: Ord](number: A, low: A, high: A) A do
+  if low > high do
+    panic("math.clamp needs a range, and #{low} is more than #{high}")
+  end
+  max(low, min(number, high))
+end
+
+## Returns the modulus, which has the sign of \`by\`. So it stays in the range from 0 to \`by\`, also for a negative
+## \`number\`, unlike the remainder \`number % by\`.
+##
+## \`\`\`amerta
+## math.mod(-1, 7)  # => 6
+## -1 % 7           # => -1
+## \`\`\`
+pub fn mod[A: Num + Ord](number: A, by: A) A do
+  rest = number % by
+  zero = rest - rest
+  if rest != zero and (rest < zero) != (by < zero) do
+    rest + by
+  else
+    rest
+  end
+end
+
+## Raises a number to a power. An \`Int\` or a \`Decimal\` takes an integer as exponent and the result is exact. A \`Float\`
+## takes any exponent. The result of a \`Decimal\` has at most 10,000 digits.
+##
+## \`\`\`amerta
+## math.pow(2, 10)             # => 1024
+## math.pow(2.0, 0.5)          # => 1.4142135623730951
+## math.pow(Decimal("1.05"), 2)  # => 1.1025
+## \`\`\`
+pub extern fn pow[A: Num](number: A, exponent: A) A
+
+## Returns \`E\` raised to the power of \`number\`, the inverse of \`math.log\`.
+pub extern fn exp(number: Float) Float
+
+## Returns the natural logarithm.
+##
+## \`\`\`amerta
+## math.log(math.E)  # => 1.0
+## \`\`\`
+pub extern fn log(number: Float) Float
+
+## Returns the logarithm to base 2.
+##
+## \`\`\`amerta
+## math.log2(1024.0)  # => 10.0
+## \`\`\`
+pub extern fn log2(number: Float) Float
+
+## Returns the logarithm to base 10.
+##
+## \`\`\`amerta
+## math.log10(1000.0)  # => 3.0
+## \`\`\`
+pub extern fn log10(number: Float) Float
+
+## Returns the sine of an angle in radians.
+##
+## \`\`\`amerta
+## math.sin(math.PI / 2)  # => 1.0
+## \`\`\`
+pub extern fn sin(angle: Float) Float
+
+## Returns the cosine of an angle in radians.
+pub extern fn cos(angle: Float) Float
+
+## Returns the tangent of an angle in radians.
+pub extern fn tan(angle: Float) Float
+
+## Returns the angle in radians with this sine, from \`-PI / 2\` to \`PI / 2\`.
+pub extern fn asin(number: Float) Float
+
+## Returns the angle in radians with this cosine, from 0 to \`PI\`.
+pub extern fn acos(number: Float) Float
+
+## Returns the angle in radians with this tangent, from \`-PI / 2\` to \`PI / 2\`.
+pub extern fn atan(number: Float) Float
+
+## Returns the angle in radians from the x-axis to the point \`(x, y)\`, from \`-PI\` to \`PI\`. Note the order: \`y\`
+## comes first, as in other languages.
+##
+## \`\`\`amerta
+## math.atan2(1.0, -1.0) / math.PI  # => 0.75
+## \`\`\`
+pub extern fn atan2(y: Float, x: Float) Float
+
+## Returns \`true\` if a number is \`nan\`, which is not equal to anything, not even to itself.
+##
+## \`\`\`amerta
+## math.sqrt(-1.0) |> math.is_nan  # => true
+## \`\`\`
+pub fn is_nan(number: Float) Bool, do: number != number
+
+## Formats a number with exactly so many decimals, from 0 to 1000. It is rounded like \`math.round\`.
+##
+## \`\`\`amerta
+## math.format(3, 2)       # => "3.00"
+## math.format(0.1267, 2)  # => "0.13"
+## \`\`\`
+pub extern fn format[A: Num](number: A, decimals: Int) String
+
+## The same with \`group\` between groups of three digits, and \`point\` before the decimals.
+##
+## \`\`\`amerta
+## math.format(1234567.891, 2, ",", ".")  # => "1,234,567.89"
+## math.format(1500000, 0, ".", ",")      # => "1.500.000"
+## \`\`\`
+pub fn format[A: Num](number: A, decimals: Int, group: String, point: String) String do
+  text = format(number, decimals)
+  whole, part = strings.split_once(text, ".") |> options.unwrap_or((text, ""))
+  # \`nan\` and \`inf\` are shorter than a group.
+  sign, digits = if strings.starts_with(whole, "-") do ("-", strings.slice(whole, 1, strings.length(whole))) else ("", whole) end
+  count = strings.length(digits)
+  first = mod(count, 3)
+  groups = strings.chars(strings.slice(digits, first, count)) |> lists.chunk(3) |> lists.map(three -> lists.join(three, ""))
+  all = if first == 0 do groups else [strings.slice(digits, 0, first) | groups] end
+  sign + lists.join(all, group) + (if part == "" do "" else point + part end)
+end
+
+## Writes an integer in another base, from 2 to 36, with small letters. \`strings.parse_int(text, base)\` is the inverse.
+##
+## \`\`\`amerta
+## math.to_base(255, 16)  # => "ff"
+## math.to_base(-5, 2)    # => "-101"
+## \`\`\`
+pub fn to_base(number: Int, base: Int) String do
+  if base < 2 or base > 36 do
+    panic("a base goes from 2 to 36, and not to #{base}")
+  end
+  if number < 0 do "-" + in_base(number, base, "") else in_base(number, base, "") end
+end
+
+# The rest of a negative number is negative too. To change the sign first would be too much for the smallest Int.
+fn in_base(number: Int, base: Int, done: String) String do
+  at = abs(number % base)
+  all = strings.slice("0123456789abcdefghijklmnopqrstuvwxyz", at, at + 1) + done
+  if number / base == 0 do all else in_base(number / base, base, all) end
+end
+
+## Returns the bits that are 1 in both integers.
+##
+## \`\`\`amerta
+## math.bit_and(0b1100, 0b1010) |> math.to_base(2)  # => "1000"
+## \`\`\`
+pub extern fn bit_and[A: Num](a: A, b: A) A
+
+## Returns the bits that are 1 in at least one of two integers.
+##
+## \`\`\`amerta
+## math.bit_or(0b1100, 0b1010) |> math.to_base(2)  # => "1110"
+## \`\`\`
+pub extern fn bit_or[A: Num](a: A, b: A) A
+
+## Returns the bits that are 1 in exactly one of two integers.
+##
+## \`\`\`amerta
+## math.bit_xor(0b1100, 0b1010) |> math.to_base(2)  # => "110"
+## \`\`\`
+pub extern fn bit_xor[A: Num](a: A, b: A) A
+
+## Inverts all bits of an integer.
+##
+## \`\`\`amerta
+## math.bit_not(U8(0b1100))  # => 243
+## \`\`\`
+pub extern fn bit_not[A: Num](number: A) A
+
+## Shifts the bits of an integer to the left. Bits that leave its width are lost, which is no overflow.
+##
+## \`\`\`amerta
+## math.shift_left(1, 10)    # => 1024
+## math.shift_left(U8(255), 4)  # => 240
+## \`\`\`
+pub extern fn shift_left[A: Num](number: A, by: Int) A
+
+## Shifts the bits of an integer to the right. A negative number stays negative.
+##
+## \`\`\`amerta
+## math.shift_right(1024, 3)  # => 128
+## math.shift_right(-8, 1)    # => -4
+## \`\`\`
+pub extern fn shift_right[A: Num](number: A, by: Int) A
+
+## Returns the number of bits that are 1.
+##
+## \`\`\`amerta
+## math.bit_count(0b1011)  # => 3
+## \`\`\`
+pub extern fn bit_count[A: Num](number: A) Int
 `,
 
   metrics: `# Metrics of a running program: counters for events, gauges for current values, and histograms for
@@ -4786,6 +5663,7 @@ import options
 import regex
 import results
 import strings
+import urls
 
 ## The description of an API. \`servers\` are the URLs where it runs, and \`about\` is a description in Markdown.
 pub struct Api do
@@ -4881,7 +5759,7 @@ pub fn takes_form[A](example: A) Option[Body] do
     end)
     _ -> []
   end
-  text = lists.map(fields, (name, value) -> "#{http.encode(name)}=#{http.encode(value)}") |> lists.join("&")
+  text = urls.encode_query(fields)
   Some(Body(kind: "application/x-www-form-urlencoded", text:, example: json.from(example), schema: schema_of(example)))
 end
 
@@ -5038,13 +5916,13 @@ end
 
 fn request_of(one: Operation) Request do
   pairs = place -> one.parameters |> lists.filter(p -> p.place == place) |> lists.map(p -> (p.name, plain(p.example)))
-  path = lists.reduce(pairs("path"), one.path, (path, (name, value)) -> strings.replace(path, "{#{name}}", http.encode(value)))
+  path = lists.reduce(pairs("path"), one.path, (path, (name, value)) -> strings.replace(path, "{#{name}}", urls.encode(value)))
   headers = maps.from([("host", "localhost")] + lists.map(pairs("header"), (name, value) -> (strings.lower(name), value)))
   kind = one.takes |> options.map(body -> body.kind) |> options.unwrap_or("")
   text = one.takes |> options.map(body -> body.text) |> options.unwrap_or("")
   http.Request(
     method: one.method,
-    path: strings.split(path, "/") |> lists.filter(part -> part != "") |> lists.map(http.decode),
+    path: strings.split(path, "/") |> lists.filter(part -> part != "") |> lists.map(urls.decode),
     query: maps.from(pairs("query")),
     headers: if kind == "" do headers else maps.put(headers, "content-type", kind) end,
     body: http.Here(strings.bytes(text)),
@@ -5144,6 +6022,100 @@ fn gather[A](list: List[Option[A]], at: Int, found: List[A]) Option[List[A]] do
   match lists.get(list, at) do
     Some(one) -> gather(list, at + 1, lists.append(found, one?))
     None -> Some(found)
+  end
+end
+`,
+
+  queues: `# Priority queues: immutable collections that return the item with the smallest priority first, as a binary heap. For what is
+# due next, for the shortest path, or for the best of many.
+#
+# \`\`\`amerta
+# queue = queues.new() |> queues.put(5, "sweep") |> queues.put(1, "open the shop") |> queues.put(5, "count the cups")
+# queues.first(queue)                      # => Some("open the shop")
+# queues.to_list(queue)                    # => ["open the shop", "sweep", "count the cups"]
+# \`\`\`
+#
+# Priorities are numbers, strings or tuples of them. For the largest one first, use the negative number. A queue without
+# priorities needs no module: append to a list, and take \`[first | rest]\` from it.
+
+import lists
+import math
+import options
+
+## A queue of items of the type \`A\`, with priorities of the type \`P\`.
+pub struct PriorityQueue[P, A] do
+  # A binary heap: the item at \`i\` comes before those at \`2 * i + 1\` and \`2 * i + 2\`. Of equal priorities the smaller number goes first.
+  heap: List[(P, Int, A)] = []
+  added: Int = 0
+end
+
+## Returns an empty queue.
+pub fn new[P, A]() PriorityQueue[P, A], do: PriorityQueue()
+
+## Returns the number of items, in constant time.
+pub fn length[P, A](queue: PriorityQueue[P, A]) Int, do: lists.length(queue.heap)
+
+## Returns \`true\` if \`queue\` has no items.
+pub fn is_empty[P, A](queue: PriorityQueue[P, A]) Bool, do: queue.heap == []
+
+## Returns \`queue\` with \`item\` in it, in logarithmic time. Items with the same priority keep the order in which they were added.
+pub fn put[P: Ord, A](queue: PriorityQueue[P, A], priority: P, item: A) PriorityQueue[P, A]
+pub fn put(PriorityQueue(heap:, added:), priority, item) do
+  entry = (priority, added, item)
+  PriorityQueue(heap: up(lists.append(heap, entry), lists.length(heap), entry), added: added + 1)
+end
+
+## Returns the item with the smallest priority, or \`None\` if \`queue\` is empty. Takes constant time.
+pub fn first[P, A](queue: PriorityQueue[P, A]) Option[A], do: lists.first(queue.heap) |> options.map(entry -> entry[2])
+
+## Returns the smallest priority, or \`None\` if \`queue\` is empty.
+pub fn first_priority[P, A](queue: PriorityQueue[P, A]) Option[P], do: lists.first(queue.heap) |> options.map(entry -> entry[0])
+
+## Removes the item with the smallest priority, in logarithmic time. Returns it and the rest of the queue, or \`None\` if it is empty.
+##
+## \`\`\`amerta
+## match queues.new() |> queues.put(2, "b") |> queues.put(1, "a") |> queues.pop do
+##   Some((item, rest)) -> io.print(item, queues.length(rest))      # => a 1
+##   None -> io.print("empty")
+## end
+## \`\`\`
+pub fn pop[P: Ord, A](queue: PriorityQueue[P, A]) Option[(A, PriorityQueue[P, A])]
+pub fn pop(PriorityQueue(heap:, added:)) do
+  _, _, item = lists.first(heap)?
+  last = heap[lists.length(heap) - 1]
+  rest = lists.take(heap, lists.length(heap) - 1)
+  Some((item, PriorityQueue(heap: if rest == [] do rest else down(rest, 0, last) end, added:)))
+end
+
+## Returns all items, in the order in which \`queues.pop\` would return them.
+pub fn to_list[P: Ord, A](queue: PriorityQueue[P, A]) List[A] do
+  queue.heap |> lists.sort_by((priority, number, _) -> (priority, number)) |> lists.map((_, _, item) -> item)
+end
+
+fn is_before[P: Ord, A](a: (P, Int, A), b: (P, Int, A)) Bool, do: a[0] < b[0] or not (b[0] < a[0]) and a[1] < b[1]
+
+# Moves an entry from \`i\` towards the start, past all that come after it.
+fn up[P: Ord, A](heap: List[(P, Int, A)], i: Int, entry: (P, Int, A)) List[(P, Int, A)] do
+  above = (i - 1) / 2
+  if i > 0 and is_before(entry, heap[above]) do
+    up(lists.put(heap, i, heap[above]), above, entry)
+  else
+    lists.put(heap, i, entry)
+  end
+end
+
+# Moves an entry from \`i\` towards the end, past all that come before it.
+fn down[P: Ord, A](heap: List[(P, Int, A)], i: Int, entry: (P, Int, A)) List[(P, Int, A)] do
+  left = 2 * i + 1
+  if left >= lists.length(heap) do
+    return lists.put(heap, i, entry)
+  end
+  right = math.min(left + 1, lists.length(heap) - 1)
+  below = if is_before(heap[right], heap[left]) do right else left end
+  if is_before(heap[below], entry) do
+    down(lists.put(heap, i, heap[below]), below, entry)
+  else
+    lists.put(heap, i, entry)
   end
 end
 `,
@@ -5573,6 +6545,88 @@ end
 fn hashed(token: String) String, do: strings.bytes(token) |> crypto.sha256 |> bytes.to_hex
 `,
 
+  sets: `# Sets: immutable collections of distinct items, in insertion order. Lookup, adding and removing take constant time.
+#
+# \`\`\`amerta
+# seen = sets.from(["tea", "jam", "tea"])
+# sets.length(seen)              # => 2
+# sets.contains(seen, "jam")     # => true
+# \`\`\`
+#
+# Two sets are equal if they have the same items, in any order. To iterate, or to use the functions of \`lists\`, convert with
+# \`sets.to_list\`. Do that for JSON too, as a set would become an object.
+
+import lists
+import maps
+
+## A set of items of one type.
+pub newtype Set[A] = Map[A, Bool]
+
+## Creates a set from a list. Duplicates are dropped.
+##
+## \`\`\`amerta
+## sets.from([2, 1, 2]) |> sets.to_list  # => [2, 1]
+## \`\`\`
+pub fn from[A](list: List[A]) Set[A], do: lists.reduce(list, Set({}), put)
+
+## Returns the items as a list, in insertion order.
+pub fn to_list[A](set: Set[A]) List[A], do: maps.keys(set.value)
+
+## Returns the number of items, in constant time.
+pub fn length[A](set: Set[A]) Int, do: maps.length(set.value)
+
+## Returns \`true\` if \`set\` has no items.
+pub fn is_empty[A](set: Set[A]) Bool, do: maps.is_empty(set.value)
+
+## Returns \`true\` if \`item\` is in \`set\`. Takes constant time.
+pub fn contains[A](set: Set[A], item: A) Bool, do: maps.has_key(set.value, item)
+
+## Returns \`set\` with \`item\` in it.
+##
+## \`\`\`amerta
+## sets.from([1]) |> sets.put(2) |> sets.to_list  # => [1, 2]
+## \`\`\`
+pub fn put[A](set: Set[A], item: A) Set[A], do: Set(maps.put(set.value, item, true))
+
+## Returns \`set\` without \`item\`.
+##
+## \`\`\`amerta
+## sets.from([1, 2]) |> sets.remove(1) |> sets.to_list  # => [2]
+## \`\`\`
+pub fn remove[A](set: Set[A], item: A) Set[A], do: Set(maps.remove(set.value, item))
+
+## Returns the items that are in at least one of the sets.
+##
+## \`\`\`amerta
+## sets.union(sets.from([1, 2]), sets.from([2, 3])) |> sets.to_list  # => [1, 2, 3]
+## \`\`\`
+pub fn union[A](set: Set[A], other: Set[A]) Set[A], do: Set(maps.merge(set.value, other.value))
+
+## Returns the items that are in both sets.
+##
+## \`\`\`amerta
+## sets.intersection(sets.from([1, 2]), sets.from([2, 3])) |> sets.to_list  # => [2]
+## \`\`\`
+pub fn intersection[A](set: Set[A], other: Set[A]) Set[A], do: filter(set, item -> contains(other, item))
+
+## Returns the items of \`set\` that are not in \`other\`.
+##
+## \`\`\`amerta
+## sets.difference(sets.from([1, 2]), sets.from([2, 3])) |> sets.to_list  # => [1]
+## \`\`\`
+pub fn difference[A](set: Set[A], other: Set[A]) Set[A], do: filter(set, item -> not contains(other, item))
+
+## Returns the items for which \`f\` returns \`true\`.
+pub fn filter[A](set: Set[A], f: fn(A) Bool) Set[A], do: from(lists.filter(to_list(set), f))
+
+## Returns \`true\` if every item of \`set\` is in \`other\`.
+##
+## \`\`\`amerta
+## sets.from(["read"]) |> sets.is_subset(sets.from(["read", "write"]))  # => true
+## \`\`\`
+pub fn is_subset[A](set: Set[A], other: Set[A]) Bool, do: lists.all(to_list(set), item -> contains(other, item))
+`,
+
   sqlite: `# SQLite databases: a whole database in one file, with nothing to install.
 #
 # \`\`\`amerta
@@ -5771,6 +6825,22 @@ pub extern fn ends_with(text: String, part: String) Bool
 ## \`\`\`
 pub extern fn find(text: String, part: String) Option[Int]
 
+## Returns the index of the last occurrence of \`part\`, or \`None\` if there is none.
+##
+## \`\`\`amerta
+## strings.find_last("a/b/c", "/")  # => Some(3)
+## \`\`\`
+pub extern fn find_last(text: String, part: String) Option[Int]
+
+## Returns the number of occurrences of \`part\` that do not overlap.
+##
+## \`\`\`amerta
+## strings.count("banana", "an")  # => 2
+## \`\`\`
+pub fn count(text: String, part: String) Int do
+  if is_empty(part) do length(text) + 1 else lists.length(split(text, part)) - 1 end
+end
+
 ## Returns the substring from the index \`from\` up to \`to\`, exclusive. Indices out of bounds are
 ## clamped. It counts characters from the start each time, so to iterate over all characters,
 ## use \`chars\`.
@@ -5790,6 +6860,16 @@ pub fn split_once(text: String, separator: String) Option[(String, String)] do
   Some((slice(text, 0, at), slice(text, at + length(separator), length(text))))
 end
 
+## Splits \`text\` at the last occurrence of \`separator\`, or returns \`None\` if there is none.
+##
+## \`\`\`amerta
+## strings.split_last("backup.tar.gz", ".")  # => Some(("backup.tar", "gz"))
+## \`\`\`
+pub fn split_last(text: String, separator: String) Option[(String, String)] do
+  at = find_last(text, separator)?
+  Some((slice(text, 0, at), slice(text, at + length(separator), length(text))))
+end
+
 ## Splits \`text\` at every occurrence of \`separator\`.
 ##
 ## \`\`\`amerta
@@ -5803,6 +6883,13 @@ pub extern fn split(text: String, separator: String) List[String]
 ## strings.lines("tea\\r\\njam\\n")  # => ["tea", "jam"]
 ## \`\`\`
 pub extern fn lines(text: String) List[String]
+
+## Splits \`text\` at whitespace, however much of it there is. No word is empty.
+##
+## \`\`\`amerta
+## strings.words("  green   tea\\n")  # => ["green", "tea"]
+## \`\`\`
+pub extern fn words(text: String) List[String]
 
 ## Removes leading and trailing whitespace.
 ##
@@ -5824,6 +6911,24 @@ pub extern fn trim_start(text: String) String
 ## strings.trim_end("  tea ")  # => "  tea"
 ## \`\`\`
 pub extern fn trim_end(text: String) String
+
+## Removes \`start\` if \`text\` starts with it.
+##
+## \`\`\`amerta
+## strings.trim_prefix("v1.2", "v")  # => "1.2"
+## \`\`\`
+pub fn trim_prefix(text: String, start: String) String do
+  if starts_with(text, start) do slice(text, length(start), length(text)) else text end
+end
+
+## Removes \`part\` if \`text\` ends with it.
+##
+## \`\`\`amerta
+## strings.trim_suffix("notes.txt", ".txt")  # => "notes"
+## \`\`\`
+pub fn trim_suffix(text: String, part: String) String do
+  if ends_with(text, part) do slice(text, 0, length(text) - length(part)) else text end
+end
 
 ## Pads \`text\` at the start with \`by\` until it has \`width\` characters. A longer string is not
 ## truncated.
@@ -5854,6 +6959,18 @@ pub extern fn repeat(text: String, times: Int) String
 ## \`\`\`
 pub extern fn replace(text: String, old: String, by: String) String
 
+## Replaces the first occurrence of \`old\` with \`by\`.
+##
+## \`\`\`amerta
+## strings.replace_first("a-b-c", "-", "+")  # => "a+b-c"
+## \`\`\`
+pub fn replace_first(text: String, old: String, by: String) String do
+  match split_once(text, old) do
+    Some((before, rest)) -> before + by + rest
+    None -> text
+  end
+end
+
 ## Converts \`text\` to upper case.
 ##
 ## \`\`\`amerta
@@ -5864,12 +6981,94 @@ pub extern fn upper(text: String) String
 ## Converts \`text\` to lower case.
 pub extern fn lower(text: String) String
 
+## Converts the first character to upper case. The others stay as they are.
+##
+## \`\`\`amerta
+## strings.capitalize("green tea")  # => "Green tea"
+## \`\`\`
+pub fn capitalize(text: String) String, do: upper(slice(text, 0, 1)) + slice(text, 1, length(text))
+
+## Truncates \`text\` to at most \`width\` characters. The last one is \`…\` if something is missing.
+##
+## \`\`\`amerta
+## strings.truncate("chamomile", 6)  # => "chamo…"
+## \`\`\`
+pub fn truncate(text: String, width: Int) String do
+  if length(text) <= width do
+    text
+  else
+    slice(text, 0, width - 1) + (if width > 0 do "…" else "" end)
+  end
+end
+
+## Wraps \`text\` at whitespace into lines of at most \`width\` characters. A longer word gets a line of its own. Line breaks in
+## \`text\` stay.
+##
+## \`\`\`amerta
+## strings.wrap("two cups of green tea", 11)  # => "two cups of\\ngreen tea"
+## \`\`\`
+pub fn wrap(text: String, width: Int) String do
+  lines(text) |> lists.flat_map(line -> filled(words(line), width, 0, 0, "", [])) |> lists.join("\\n")
+end
+
+fn filled(all: List[String], width: Int, i: Int, used: Int, line: String, done: List[String]) List[String] do
+  if i == lists.length(all) do
+    return lists.append(done, line)
+  end
+  size = length(all[i])
+  if i == 0 do
+    filled(all, width, 1, size, all[0], done)
+  elsif used + 1 + size <= width do
+    filled(all, width, i + 1, used + 1 + size, line + " " + all[i], done)
+  else
+    filled(all, width, i + 1, size, all[i], lists.append(done, line))
+  end
+end
+
+## Puts \`by\` in front of every line that is not empty.
+##
+## \`\`\`amerta
+## strings.indent("a:\\nb", "  ")  # => "  a:\\n  b"
+## \`\`\`
+pub fn indent(text: String, by: String) String do
+  split(text, "\\n") |> lists.map(line -> if line == "" do "" else by + line end) |> lists.join("\\n")
+end
+
+## Returns the edit distance (Levenshtein): how many characters have to be inserted, deleted or replaced to turn one
+## string into the other. Good for "did you mean" messages. It takes time in proportion to the product of both lengths.
+##
+## \`\`\`amerta
+## strings.distance("kitten", "sitting")  # => 3
+## \`\`\`
+pub fn distance(text: String, other: String) Int do
+  b = chars(other)
+  # \`row\` has the distances from the first characters of \`text\` to every start of \`other\`.
+  row = lists.reduce(chars(text), 0..lists.length(b), (row, char) -> next_row(b, char, row, 0, [row[0] + 1]))
+  row[lists.length(b)]
+end
+
+fn next_row(b: List[String], char: String, row: List[Int], i: Int, done: List[Int]) List[Int] do
+  if i == lists.length(b) do
+    return done
+  end
+  replaced = if b[i] == char do row[i] else row[i] + 1 end
+  best = math.min(replaced, math.min(row[i + 1], done[i]) + 1)
+  next_row(b, char, row, i + 1, lists.append(done, best))
+end
+
 ## Parses an integer. Returns \`None\` if \`text\` is not one, or on overflow of \`Int\`.
 ##
 ## \`\`\`amerta
 ## strings.parse_int("42")  # => Some(42)
 ## \`\`\`
 pub extern fn parse_int(text: String) Option[Int]
+
+## Parses an integer in another base, from 2 to 36. \`math.to_base\` is the inverse.
+##
+## \`\`\`amerta
+## strings.parse_int("ff", 16)  # => Some(255)
+## \`\`\`
+pub extern fn parse_int(text: String, base: Int) Option[Int]
 
 ## Parses a floating-point number like \`3\`, \`-0.5\` or \`1e6\`. Returns \`None\` if \`text\` is not one, or on overflow.
 ##
@@ -5892,6 +7091,20 @@ pub extern fn parse_decimal(text: String) Option[Decimal]
 ## strings.chars("Zoë")  # => ["Z", "o", "ë"]
 ## \`\`\`
 pub extern fn chars(text: String) List[String]
+
+## Returns the numbers of the characters in Unicode.
+##
+## \`\`\`amerta
+## strings.code_points("Aë")  # => [65, 235]
+## \`\`\`
+pub extern fn code_points(text: String) List[Int]
+
+## Makes a string of characters given by their numbers in Unicode, or returns \`None\` if one of them is no character.
+##
+## \`\`\`amerta
+## strings.from_code_points([84, 101, 97])  # => Some("Tea")
+## \`\`\`
+pub extern fn from_code_points(numbers: List[Int]) Option[String]
 
 ## Returns the UTF-8 encoding of \`text\`.
 ##
@@ -6517,6 +7730,144 @@ pub extern fn id() Option[String]
 
 extern fn begin(name: String) Int
 extern fn finish(number: Int)
+`,
+
+  urls: `# URLs: their parts, query parameters, and percent-encoding. \`http\` reads its addresses with the same code, so a host that a program
+# has checked is the one that is connected to.
+#
+# \`\`\`amerta
+# url = urls.parse("https://shop.example/search?q=green+tea&page=2") |> results.unwrap
+# io.print(url.host, url.path)                      # => shop.example /search
+# urls.get(url, "q")                                # => Some("green tea")
+# url |> urls.put("page", "3") |> urls.write        # => "https://shop.example/search?q=green%20tea&page=3"
+# \`\`\`
+
+import lists
+import maps
+import options
+import regex
+import results
+import strings
+
+## The parts of a URL. \`path\` is as written, so a \`/\` within a segment stays \`%2F\`. All others are decoded. \`port\` is \`None\` if
+## the URL has none, and the usual one of the scheme applies.
+pub struct Url do
+  scheme: String = "https"
+  host: String
+  port: Option[Int] = None
+  path: String = "/"
+  query: List[(String, String)] = []
+  fragment: Option[String] = None
+  user: Option[String] = None
+  password: Option[String] = None
+end
+
+extern fn split(text: String) Result[List[Option[String]], String]
+
+extern fn pairs(query: String) Result[List[(String, String)], String]
+
+## Parses an absolute URL, with a scheme and \`://\`. Scheme and host become lower case, and characters that need it are
+## percent-encoded. An address without a host, like \`mailto:ada@example.com\`, is an \`Err\`, and so are names
+## with letters outside of ASCII, which have to be written in Punycode.
+##
+## \`\`\`amerta
+## urls.parse("postgres://app:s%40fe@db:5432/shop") |> results.map(url -> (url.host, url.port, url.password))  # => Ok(("db", Some(5432), Some("s@fe")))
+## urls.parse("shop.example")  # => Err("an address starts with a scheme, like https://")
+## \`\`\`
+pub fn parse(text: String) Result[Url, String] do
+  parts = split(text)?
+  part = i -> parts[i]
+  user, password = match part(1) do
+    None -> (None, None)
+    Some(both) -> match strings.split_once(both, ":") do
+      Some((user, password)) -> (Some(decode(user)), Some(decode(password)))
+      None -> (Some(decode(both)), None)
+    end
+  end
+  Ok(Url(
+    scheme: options.unwrap_or(part(0), ""),
+    host: options.unwrap_or(part(2), ""),
+    port: part(3) |> options.then(strings.parse_int),
+    path: options.unwrap_or(part(4), ""),
+    query: decode_query(options.unwrap_or(part(5), ""))?,
+    fragment: options.map(part(6), decode),
+    user:,
+    password:,
+  ))
+end
+
+## Returns a URL as a string. Everything is encoded where it needs to be.
+##
+## \`\`\`amerta
+## urls.write(urls.Url(host: "shop.example", path: "/tea", query: [("sort", "price & name")]))  # => "https://shop.example/tea?sort=price%20%26%20name"
+## \`\`\`
+pub fn write(url: Url) String do
+  user = match (url.user, url.password) do
+    (None, None) -> ""
+    (user, None) -> encode(options.unwrap_or(user, "")) + "@"
+    (user, Some(password)) -> encode(options.unwrap_or(user, "")) + ":" + encode(password) + "@"
+  end
+  host = if strings.contains(url.host, ":") do "[#{url.host}]" else encode(url.host) end
+  port = options.map(url.port, n -> ":#{n}") |> options.unwrap_or("")
+  # What is no part of a path would end it, like a \`?\`.
+  path = regex.replace_with(url.path, r"[^A-Za-z0-9\\-._~!$&'()*+,;=:@%/]", m -> encode(m.text))
+  slash = if path == "" or strings.starts_with(path, "/") do "" else "/" end
+  query = if url.query == [] do "" else "?" + encode_query(url.query) end
+  fragment = options.map(url.fragment, text -> "#" + encode(text)) |> options.unwrap_or("")
+  "#{url.scheme}://#{user}#{host}#{port}#{slash}#{path}#{query}#{fragment}"
+end
+
+## Returns the first query parameter called \`name\`, or \`None\` if there is none.
+pub fn get(url: Url, name: String) Option[String] do
+  lists.find(url.query, (key, _) -> key == name) |> options.map(found -> found[1])
+end
+
+## Returns \`url\` with one query parameter called \`name\`. Others with this name are removed.
+pub fn put(url: Url, name: String, value: String) Url do
+  others = lists.filter(url.query, (key, _) -> key != name)
+  at = lists.find_index(url.query, (key, _) -> key == name) |> options.unwrap_or(lists.length(others))
+  url with (query: lists.insert(others, at, (name, value)))
+end
+
+## Resolves a link that stands on the page \`base\`, as a browser does it. A link that leads to no address with a host, like
+## \`javascript:...\`, is an \`Err\`.
+##
+## \`\`\`amerta
+## urls.join("https://shop.example/tea/green", "../cups?new")  # => Ok("https://shop.example/cups?new")
+## \`\`\`
+pub extern fn join(base: String, link: String) Result[String, String]
+
+## Encodes a string so that it is safe in any part of a URL.
+##
+## \`\`\`amerta
+## "/search?q=" + urls.encode("tea & jam")  # => "/search?q=tea%20%26%20jam"
+## \`\`\`
+pub extern fn encode(text: String) String
+
+## Decodes percent-encoding, the inverse of \`urls.encode\`. A string that is not encoded correctly stays as it is.
+##
+## \`\`\`amerta
+## urls.decode("tea%20%26%20jam")  # => "tea & jam"
+## \`\`\`
+pub extern fn decode(text: String) String
+
+## Encodes query parameters. \`maps.entries\` turns a map into such a list.
+##
+## \`\`\`amerta
+## urls.encode_query([("q", "tea & jam"), ("page", "2")])  # => "q=tea%20%26%20jam&page=2"
+## \`\`\`
+pub fn encode_query(pairs: List[(String, String)]) String do
+  pairs |> lists.map((name, value) -> encode(name) + "=" + encode(value)) |> lists.join("&")
+end
+
+## Decodes query parameters, in their order. A \`+\` is a space. \`maps.from\` turns them into a map, where the last one wins.
+##
+## \`\`\`amerta
+## urls.decode_query("q=green+tea&new")  # => Ok([("q", "green tea"), ("new", "")])
+## \`\`\`
+pub fn decode_query(text: String) Result[List[(String, String)], String] do
+  pairs(text) |> results.map_err(_ -> "in this query, a \`%\` is not followed by two digits, or it is no UTF-8")
+end
 `,
 
   validations: `# Validation rules for the values of a type, as annotations in its declaration.

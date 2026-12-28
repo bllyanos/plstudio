@@ -57,11 +57,11 @@ export function fromBase64(text) {
     return toBase64(out) === text ? out : null;
   } catch { return null; }
 }
-const put = (t, vars) => (!t ? t : vars.has(t.name) ? vars.get(t.name) : { ...t, args: (t.args ?? []).map((a) => put(a, vars)) });
-const varsOf = (decl, t) => new Map((decl.typeParams ?? []).map((p, i) => [p.name, t.args?.[i]]));
+export const put = (t, vars) => (!t ? t : vars.has(t.name) ? vars.get(t.name) : { ...t, args: (t.args ?? []).map((a) => put(a, vars)) });
+export const varsOf = (decl, t) => new Map((decl.typeParams ?? []).map((p, i) => [p.name, t.args?.[i]]));
 
 /** What a type is that only has a name of its own. */
-const plainOf = (t, decls) => { const decl = decls.get(t?.name); return decl?.distinct ? plainOf(decl.variants[0].fields[0].ann, decls) : t; };
+export const plainOf = (t, decls) => { const decl = decls.get(t?.name); return decl?.distinct ? plainOf(decl.variants[0].fields[0].ann, decls) : t; };
 
 /** Why data can never be read into a type, or null if it can. */
 export function unreadable(type, decls, sizes, seen = new Set()) {
@@ -216,7 +216,7 @@ function* everyOne(items, one) {
 
 /** Data as a value of a type. `as` says whose names the fields have; as `texts`, numbers can be written as a text. */
 export function* fit(rt, d, t, path, loc, as = 'json') {
-  if (as === 'texts' && typeof d === 'string') {
+  if ((as === 'texts' || as === 'csv') && typeof d === 'string') {
     const isNumber = ['Int', 'Float', 'Decimal'].includes(t.name) || rt.sizes.has(t.name);
     if (isNumber && /^-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?$/.test(d)) d = new Digits(d);
     else if (t.name === 'Bool' && (d === 'true' || d === 'false')) d = d === 'true';

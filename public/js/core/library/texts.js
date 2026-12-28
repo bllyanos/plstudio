@@ -32,9 +32,26 @@ export const TEXTS = {
   'strings.repeat': (rt, [text, times], loc) => repeated(rt, text, times, loc),
   // One that does not fit is none, and no crash.
   'strings.parse_int': (rt, [text]) => { const s = text.trim(), n = /^[+-]?\d+$/.test(s) ? BigInt(s) : null; return some(n === null || n !== BigInt.asIntN(64, n) ? null : rt.fit(n)); },
+  'strings.parse_int/2': (rt, [text, base], loc) => {
+    if (base < 2 || base > 36) throw new PLError(`a base goes from 2 to 36, and not to ${base}`, loc);
+    const [, sign, digits] = /^([+-]?)([\da-z]+)$/i.exec(text.trim()) ?? [], all = [...digits ?? ''].map((d) => parseInt(d, 36));
+    if (!all.length || all.some((d) => d >= base)) return NONE;
+    const size = all.reduce((sum, d) => sum * BigInt(base) + BigInt(d), 0n), n = sign === '-' ? -size : size;
+    return some(n !== BigInt.asIntN(64, n) ? null : rt.fit(n));
+  },
+  'strings.words': (rt, [text]) => text.split(/[\s\x85]+/u).filter(Boolean),
+  'strings.code_points': (rt, [text]) => [...text].map((c) => c.codePointAt(0)),
+  'strings.from_code_points': (rt, [numbers]) => some(numbers.every((n) => n >= 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff)) ? numbers.map((n) => String.fromCodePoint(Number(n))).join('') : null),
+  'strings.find_last': (rt, [text, part]) => { const at = text.lastIndexOf(part); return some(at === -1 ? null : [...text.slice(0, at)].length); },
   'strings.parse_float': (rt, [text]) => { const s = text.trim(), n = /^[+-]?\d+(\.\d+)?([eE][+-]?\d+)?$/.test(s) ? Number(s) : NaN; return some(Number.isFinite(n) ? float(n) : null); },
   'strings.parse_decimal': (rt, [text]) => some(parseDecimal(text)),
+  'lists.put': (rt, [list, at, item], loc) => {
+    if (at < 0 || at >= list.length) throw new PLError(`index ${at} is out of bounds, the length is ${list.length}`, loc);
+    rt.costs(list.length);
+    return list.with(Number(at), item);
+  },
   'lists.slice': (rt, [list, from, to]) => within(list, from, to),
+  'bytes.find_last': (rt, [{ data }, { data: part }]) => { for (let i = data.length - part.length; i >= 0; i--) if (part.every((b, k) => data[i + k] === b)) return some(i); return NONE; },
   'bytes.gzip': (rt, [data]) => { rt.costs(data.data.length * 8); return new Bytes(pack(data.data)); },
   'bytes.gunzip': (rt, [data, most]) => { rt.costs(data.data.length * 8); const all = unpack(data.data, Math.max(0, Number(most))); return typeof all === 'string' ? variant('Err', all) : variant('Ok', new Bytes(all)); },
 };
