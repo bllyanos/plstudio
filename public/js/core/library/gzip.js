@@ -65,6 +65,13 @@ export function pack(data) {
   to.align();
   return HEAD.concat(to.out, inFour(crc(data)), inFour(data.length));
 }
+/** Without the head and the sum. */
+export function deflate(data) {
+  const to = new Bits();
+  squeeze(to, data, true);
+  to.align();
+  return to.out;
+}
 /** The next piece, and what has to be known for the one after it: the sum and the size so far. Whoever gets it can read all of it at once. */
 export function packMore(known, data, isLast) {
   const before = (at) => (known.length ? known[at] + known[at + 1] * 256 + known[at + 2] * 65_536 + known[at + 3] * 16_777_216 : 0);
@@ -215,6 +222,20 @@ export function unpack(data, most) {
   try { from.next(most); } catch (e) { if (e instanceof Stop) return e.message; throw e; }
   if (from.out.length > most) return `there are more than ${most} bytes in this gzip`;
   return from.isDone ? from.out : SHORT;
+}
+/** The other direction of `deflate`. What follows the end is not read. */
+export function inflate(data, most) {
+  const from = new Unpacker();
+  from.add(data);
+  from.stage = 'block';
+  from.begins = 1;
+  try {
+    while (from.stage !== 'end' && from.out.length <= most) from.step();
+  } catch (e) {
+    if (e instanceof Stop) return e.message === SHORT ? 'the end of the compressed data is missing' : 'this data is not compressed with DEFLATE, or a part of it is broken';
+    throw e;
+  }
+  return from.out.length > most ? `there are more than ${most} bytes in this data` : from.out;
 }
 /** Whether a mistake comes from here. */
 export const isBroken = (e) => e instanceof Stop;

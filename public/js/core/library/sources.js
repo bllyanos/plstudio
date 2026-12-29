@@ -492,6 +492,19 @@ pub extern fn gzip(data: Bytes) Bytes
 ## are an \`Err\`, and so is corrupt or truncated data.
 pub extern fn gunzip(data: Bytes, most: Int) Result[Bytes, String]
 
+## Compresses bytes with DEFLATE, which is what gzip has inside, without its head and its checksum. For formats that have it as a
+## part, like zlib, PNG and PDF.
+pub extern fn deflate(data: Bytes) Bytes
+
+## Decompresses DEFLATE data, up to \`most\` bytes. What follows after its end is ignored, like the checksum of zlib. Zlib
+## has two bytes in front, which have to be cut off:
+##
+## \`\`\`terium
+## zlib = bytes.from_base64("eJzLSM3JyQcABiwCFQ==") |> results.unwrap
+## bytes.inflate(bytes.slice(zlib, 2, bytes.length(zlib)), 1000)  # => Ok(b"hello")
+## \`\`\`
+pub extern fn inflate(data: Bytes, most: Int) Result[Bytes, String]
+
 ## Encodes bytes as hexadecimal, with two digits for each byte, like \`ff00\`.
 ##
 ## \`\`\`terium
