@@ -1,6 +1,6 @@
 import { PLError } from '../errors.js';
 import { Bytes, NONE, float, parseDecimal, variant } from '../values.js';
-import { pack, unpack } from './gzip.js';
+import { deflate, inflate, pack, unpack } from './gzip.js';
 
 /** Texts, parts of lists, and bytes in less room. A character is a code point, and positions count those. */
 
@@ -53,5 +53,7 @@ export const TEXTS = {
   'lists.slice': (rt, [list, from, to]) => within(list, from, to),
   'bytes.find_last': (rt, [{ data }, { data: part }]) => { for (let i = data.length - part.length; i >= 0; i--) if (part.every((b, k) => data[i + k] === b)) return some(i); return NONE; },
   'bytes.gzip': (rt, [data]) => { rt.costs(data.data.length * 8); return new Bytes(pack(data.data)); },
+  'bytes.deflate': (rt, [data]) => { rt.costs(data.data.length * 8); return new Bytes(deflate(data.data)); },
+  'bytes.inflate': (rt, [data, most]) => { rt.costs(data.data.length * 8); const all = inflate(data.data, Math.max(0, Number(most))); return typeof all === 'string' ? variant('Err', all) : variant('Ok', new Bytes(all)); },
   'bytes.gunzip': (rt, [data, most]) => { rt.costs(data.data.length * 8); const all = unpack(data.data, Math.max(0, Number(most))); return typeof all === 'string' ? variant('Err', all) : variant('Ok', new Bytes(all)); },
 };

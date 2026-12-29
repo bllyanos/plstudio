@@ -4,7 +4,7 @@ import zlib from 'node:zlib';
 import { fails, prints } from './helpers.js';
 import { compile, run } from '../public/js/core/engine.js';
 import { LIBRARY_DESIGN } from '../public/js/core/library/design.js';
-import { BROKEN, SHORT, Unpacker, pack, packMore, unpack } from '../public/js/core/library/gzip.js';
+import { BROKEN, SHORT, Unpacker, deflate, inflate, pack, packMore, unpack } from '../public/js/core/library/gzip.js';
 import { acceptsGzip, canBePacked, visitorOf } from '../public/js/core/library/wire.js';
 import { normalizeConfig } from '../public/js/core/schema.js';
 
@@ -23,6 +23,17 @@ test('texts are counted in characters', () => prints(cfg, main(`  name = "a🐈�
   io.print(lists.max(["a", "c", "b"]), lists.partition(1..5, n -> n > 2))`, 'io lists strings'),
 '["🐈ë", "a", "z", ""]', '(Some(3), None, Some(("path", "a=b")))', '("aba🐈", "tea...", "tea", "ababab", "")', '(["tea", "jam"], [], "a ", " a")',
 'Some(2.5) None None Some(0.10) None Some(-9223372036854775808)', '[2, 3] [1, 2] []', 'Some("c") ([3, 4, 5], [1, 2])'));
+
+test('DEFLATE without a head, as in zlib', () => {
+  const data = text('many words, many many words. '.repeat(50)), theirs = [...zlib.deflateRawSync(Buffer.from(data))];
+  assert.deepEqual([...zlib.inflateRawSync(Buffer.from(deflate(data)))], data);
+  assert.deepEqual(inflate([...theirs, 1, 2, 3], data.length), data);
+  assert.equal(inflate(theirs, 10), 'there are more than 10 bytes in this data');
+  assert.equal(inflate(theirs.slice(0, 5), 5000), 'the end of the compressed data is missing');
+  assert.equal(inflate([255], 9), 'this data is not compressed with DEFLATE, or a part of it is broken');
+  return prints(cfg, main('  io.print(bytes.inflate(bytes.deflate(b"many many many") + b"x", 20), bytes.inflate(b"", 1))', 'bytes io'),
+    'Ok(b"many many many") Err("the end of the compressed data is missing")');
+});
 
 test('gzip packs what others can read, and reads what others packed', () => {
   for (const data of [[], [1], text('aaa'), Array(70_000).fill(97), text('many words, many many words. '.repeat(500)), Array.from({ length: 3000 }, (_, i) => (i * i * 7919) % 251)]) {
