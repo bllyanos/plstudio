@@ -16,7 +16,7 @@ npm test
 `PORT` changes the port. `PLSTUDIO_DB` changes the database file (default `data/plstudio.db`).
 
 It only answers this computer. To open it to others, set `HOST=0.0.0.0` and a `PASSWORD`. A browser then asks for the
-user `amerta`, or the one in `LOGIN`, and that password. It goes over the network as it is, so put HTTPS in front. The `Dockerfile` makes an image that
+user `terium`, or the one in `LOGIN`, and that password. It goes over the network as it is, so put HTTPS in front. The `Dockerfile` makes an image that
 runs like this on port 5173, with the database in the volume `/data`.
 
 ## The simulator is real
@@ -59,19 +59,19 @@ What you pick there shows in the advice, the notes and the scores.
 Every choice, edited sample and open view is saved as you go, and comes back with the next visit. The browser holds
 a copy until the database has all of it. **Save** puts a version in the library, with its history.
 
-`npm run export -- Amerta ../amerta-lang` writes the specification and the blueprint of a saved design into a folder.
+`npm run export -- Tetramorium ../tetramorium-lang` writes the specification and the blueprint of a saved design into a folder.
 PL Studio does not have to run for it.
 
 ## The library for services
 
-A design with the same meaning as Amerta can bring a web server, SQLite, a store, jobs, YAML, cryptography and more along:
+A design with the same meaning as Tetramorium can bring a web server, SQLite, a store, jobs, YAML, cryptography and more along:
 the option is **Library for services**. That library is written in the language itself. PL Studio keeps a copy of its sources, and
 takes the specification from them. The simulator runs them as they are, and only implements what they declare as `extern`.
 
 ```
-npm run library -- compare ../amerta-lang        what is new or different there, and what the simulator cannot do
-npm run library -- update ../amerta-lang         takes the sources over
-npm run library -- run ../amerta-lang [names]    its programs in the simulator, next to what they really print
+npm run library -- compare ../tetramorium-lang        what is new or different there, and what the simulator cannot do
+npm run library -- update ../tetramorium-lang         takes the sources over
+npm run library -- run ../tetramorium-lang [names]    its programs in the simulator, next to what they really print
 ```
 
 Everything happens in memory. A program reaches the servers that it starts itself, over HTTP, WebSockets and TCP, but no

@@ -7,7 +7,7 @@ import { printProgram } from './printer.js';
  */
 
 /** The language's name as a command or file name. */
-export const cliName = (name) => name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'lang';
+export const cliName = (cfg) => cfg.command || cfg.name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'lang';
 
 export const PROJECT = 'hello';
 /** What a new project says about the language it is written for. */
@@ -65,7 +65,7 @@ export const packageRef = (cfg, by, name) => (cfg.manifest === 'none' ? `${addre
 // ---- files ----------------------------------------------------------------
 export function manifestFile(cfg) {
   const deps = Object.entries(REQUIRES[PROJECT]);
-  const base = cliName(cfg.name);
+  const base = cliName(cfg);
   const target = writtenFor(cfg);
   switch (cfg.manifest) {
     case 'none': return null;
@@ -87,7 +87,7 @@ const checksum = (text) => [0x811c9dc5, 0x01234567].map((seed) => [...text].redu
 
 export function lockFile(cfg, solution = solve(cfg)) {
   if (cfg.lockfile === 'none') return null;
-  return { path: `${cliName(cfg.name)}.lock`, text: solution.packages.map((p) => `${p.name} ${p.version} ${checksum(`${p.name}@${p.version}`)}`).join('\n') };
+  return { path: `${cliName(cfg)}.lock`, text: solution.packages.map((p) => `${p.name} ${p.version} ${checksum(`${p.name}@${p.version}`)}`).join('\n') };
 }
 
 /** Settings a configurable formatter would read. */
@@ -96,7 +96,7 @@ export const formatFile = (cfg) => (cfg.formatter === 'configurable' ? { path: '
 // ---- commands -------------------------------------------------------------
 /** What people type, by task. A task the language has no tool for is null. */
 export function commands(cfg) {
-  const cli = cliName(cfg.name);
+  const cli = cliName(cfg);
   const single = cfg.toolchain === 'single';
   const compiled = cfg.execution === 'aot' || cfg.execution === 'transpiled';
   return {

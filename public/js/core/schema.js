@@ -143,6 +143,7 @@ export const STEPS = [
     fields: [
       { key: 'name', kind: 'text', label: 'Language name', placeholder: 'Aether', maxLength: 32 },
       { key: 'ext', kind: 'text', label: 'File extension', placeholder: 'ae', maxLength: 8, prefix: '.' },
+      { key: 'command', kind: 'text', label: 'Command', placeholder: 'from the name', maxLength: 32 },
       { key: 'color', kind: 'color', label: 'Color' },
       {
         key: 'paradigm', label: 'Primary paradigm', options: [
@@ -1342,7 +1343,7 @@ export const STEPS = [
       {
         key: 'ffi', label: 'Foreign function interface (C)', options: [
           opt('extern', 'Declared with extern', 'Then a C function is called like any other. Rust, Zig.'),
-          opt('library', 'Blocks for each library', 'A block names the library, its functions and its opaque pointer types. Out parameters become part of the return value. Amerta.'),
+          opt('library', 'Blocks for each library', 'A block names the library, its functions and its opaque pointer types. Out parameters become part of the return value. Tetramorium.'),
           opt('none', 'Not possible', 'Safe and portable, but everything has to be written again.'),
         ],
       },
@@ -1389,6 +1390,8 @@ export const cleanName = (v) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g
 /** A color of its own, like #64906c. Without one it follows from the design. */
 export const cleanColor = (v) => (/^#[0-9a-f]{6}$/i.test(v ?? '') ? v.toLowerCase() : '');
 export const cleanExt = (v) => String(v ?? '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8);
+/** What people type to run it, like `rustc`. Without one it follows from the name. */
+export const cleanCommand = (v) => String(v ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 32);
 
 /** What an option means in this design. Handing data over changes little where nothing can change. */
 export const meaningOf = (key, cfg) => (key === 'sharing' && cfg.mutability === 'pure_immutable'
@@ -1405,6 +1408,7 @@ export function normalizeConfig(raw) {
   const out = {
     name: cleanName(src.name) || DEFAULT_CONFIG.name,
     ext: cleanExt(src.ext) || DEFAULT_CONFIG.ext,
+    ...(cleanCommand(src.command) && { command: cleanCommand(src.command) }),
     ...(cleanColor(src.color) && { color: cleanColor(src.color) }),
   };
   for (const f of CHOICE_FIELDS) {
