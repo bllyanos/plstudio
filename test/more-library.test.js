@@ -119,3 +119,13 @@ test('whoever monitors too late hears it too', () => {
     'actor Room do\n  on Get Int, do: 1\nend\nregistry rooms: Room\nfn work() do\nend\n');
   assert.deepEqual([error?.message, output], [undefined, ['true', 'nobody is registered as rooms("none")']]);
 });
+
+test('dates and money are written as in a country', () => {
+  const locale = (tag) => `locales.Locale(tag: "${tag}")`;
+  says('io locales results time', [
+    [`locales.date(${locale('id-ID')}, 1798531200000, results.unwrap(time.zone("Asia/Jakarta")), Full)`, 'Selasa, 29 Desember 2026'],
+    [`locales.date(${locale('th-TH')}, 1798531200000, results.unwrap(time.zone("UTC")), Long)`, '29 ธันวาคม 2569'],
+    [`locales.money(${locale('id-ID')}, Decimal("15000"), "IDR"), locales.money(${locale('en-US')}, Decimal("-1.5"), "USD")`, 'Rp\u00a015.000 -$1.50'],
+    [`locales.relative(${locale('en-GB')}, 0, 172_800_000), locales.choose("fr, ms;q=0.5", locales.all()).tag`, '2 days ago ms-MY'],
+  ]);
+});

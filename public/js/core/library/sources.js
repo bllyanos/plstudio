@@ -5427,6 +5427,671 @@ end
 pub fn unzip[A, B](pairs: List[(A, B)]) (List[A], List[B]), do: (map(pairs, pair -> pair[0]), map(pairs, pair -> pair[1]))
 `,
 
+  locales: `# Dates, numbers and money as people in a country write them. There is English, and the languages of Southeast Asia. A
+# program keeps moments as timestamps and amounts as \`Decimal\`, and only turns them into text where somebody reads them.
+
+import lists
+import math
+import options
+import results
+import strings
+import time
+
+## A language and a country, like \`id-ID\`. \`locales.get\` returns one.
+pub struct Locale do
+  tag: String
+end
+
+## How much of a date is written: \`Tuesday, December 29, 2026\`, \`December 29, 2026\`, \`Dec 29, 2026\` or \`12/29/26\`.
+pub type Style = Full | Long | Medium | Short
+
+# How a locale writes. Lists are texts with \`|\` between their parts, so nothing is made that nobody asks for.
+struct Data do
+  tag: String
+  months: String
+  short_months: String
+  weekdays: String # from Monday
+  halves: String
+  dates: String # one for each \`Style\`
+  clock: String
+  both: String
+  era: Int # how many years the calendar is ahead
+  group: String
+  point: String
+  least: Int # from here on there is something between the groups of a number
+  digits: String # empty if they are the common ones
+  money: String
+  debt: String
+  symbols: String
+  now: String
+  one_ago: String # from seconds to years
+  ago: String
+  in_one: String
+  in_some: String
+end
+
+## Finds a locale by its tag. A language alone is enough, and \`_\` works as well as \`-\`, as in the variable \`LANG\`. English of
+## a country that is not here is written like in Britain, as most countries do.
+##
+## The tags are \`en-US\`, \`en-GB\`, \`en-SG\`, \`en-PH\`, \`id-ID\`, \`ms-MY\`, \`ms-BN\`, \`fil-PH\`, \`th-TH\`, \`vi-VN\`, \`km-KH\`, \`lo-LA\`,
+## \`my-MM\` and \`pt-TL\`.
+##
+## \`\`\`amerta
+## locales.get("id")     # => Ok(Locale(tag: "id-ID"))
+## locales.get("en-AU")  # => Ok(Locale(tag: "en-GB"))
+## locales.get("fr")     # => Err("there is no locale \`fr\` yet")
+## \`\`\`
+pub fn get(tag: String) Result[Locale, String] do
+  match find(tag, all()) do
+    Some(locale) -> Ok(locale)
+    None -> Err("there is no locale \`#{tag}\` yet")
+  end
+end
+
+## Returns all locales.
+pub fn all() List[Locale], do: lists.map(TAGS, tag -> Locale(tag:))
+
+## Chooses the locale that somebody prefers, out of those that a program offers. \`wanted\` is what a browser sends in the header
+## \`accept-language\`. If nothing fits, it is the first one.
+##
+## \`\`\`amerta
+## offered = [locales.Locale(tag: "en-US"), locales.Locale(tag: "id-ID")]
+## locales.choose("fr, id;q=0.9, en;q=0.8", offered)  # => Locale(tag: "id-ID")
+## locales.choose("", offered)                        # => Locale(tag: "en-US")
+## \`\`\`
+pub fn choose(wanted: String, offered: List[Locale]) Locale do
+  match offered do
+    [] -> panic("there has to be at least one locale to choose from")
+    [first | _] -> do
+      strings.split(wanted, ",")
+        |> lists.filter_map(preference)
+        |> lists.sort_by((_, weight) -> -weight)
+        |> lists.filter_map((tag, _) -> find(tag, offered))
+        |> lists.first
+        |> options.unwrap_or(first)
+    end
+  end
+end
+
+fn preference(text: String) Option[(String, Float)] do
+  tag, weight = strings.split_once(text, ";") |> options.unwrap_or((text, "q=1"))
+  match strings.split_once(strings.trim(weight), "q=") do
+    Some(("", number)) -> do
+      q = strings.parse_float(strings.trim(number)) |> options.unwrap_or(0.0)
+      if q > 0.0 and q <= 1.0 do Some((strings.trim(tag), q)) else None end
+    end
+    _ -> None
+  end
+end
+
+fn find(tag: String, offered: List[Locale]) Option[Locale] do
+  language, country = parts(tag)
+  same = lists.filter(offered, l -> parts(l.tag)[0] == language)
+  match lists.find(same, l -> parts(l.tag)[1] == country) do
+    Some(locale) -> Some(locale)
+    None -> do
+      # All but a few countries write English like the British.
+      usual = if language == "en" and country != "" do "gb" else "" end
+      match lists.find(same, l -> parts(l.tag)[1] == usual) do
+        Some(locale) -> Some(locale)
+        None -> lists.first(same)
+      end
+    end
+  end
+end
+
+# \`id_ID.UTF-8\` is \`("id", "id")\`. In between there can be a script, as in \`ms-Latn-MY\`.
+fn parts(tag: String) (String, String) do
+  text = strings.replace(tag, "_", "-") |> strings.lower
+  name = strings.split_once(text, ".") |> options.map((before, _) -> before) |> options.unwrap_or(text)
+  match strings.split(name, "-") do
+    [language | rest] -> do
+      country = lists.find(rest, part -> strings.length(part) == 2) |> options.unwrap_or("")
+      (if language == "tl" do "fil" else language end, country)
+    end
+    [] -> ("", "")
+  end
+end
+
+## Writes the date of a timestamp in a time zone. In Thailand the years are those of the Buddhist calendar.
+##
+## \`\`\`amerta
+## jakarta = results.unwrap(time.zone("Asia/Jakarta"))
+## locales.date(locales.Locale(tag: "id-ID"), 1798531200000, jakarta, Full)   # => "Selasa, 29 Desember 2026"
+## locales.date(locales.Locale(tag: "en-US"), 1798531200000, jakarta, Short)  # => "12/29/26"
+## locales.date(locales.Locale(tag: "th-TH"), 1798531200000, jakarta, Long)   # => "29 ธันวาคม 2569"
+## \`\`\`
+pub fn date(locale: Locale, moment: Int, zone: Zone, style: Style) String do
+  data = data(locale.tag)
+  own_digits(data, date_in(data, moment, zone, style))
+end
+
+## Writes the time of day of a timestamp in a time zone, without seconds.
+##
+## \`\`\`amerta
+## jakarta = results.unwrap(time.zone("Asia/Jakarta"))
+## locales.time_of_day(locales.Locale(tag: "id-ID"), 1798531200000, jakarta)  # => "15.00"
+## locales.time_of_day(locales.Locale(tag: "en-US"), 1798531200000, jakarta)  # => "3:00 PM"
+## \`\`\`
+pub fn time_of_day(locale: Locale, moment: Int, zone: Zone) String do
+  data = data(locale.tag)
+  own_digits(data, time_in(data, moment, zone))
+end
+
+## Writes the date and the time of day.
+##
+## \`\`\`amerta
+## jakarta = results.unwrap(time.zone("Asia/Jakarta"))
+## locales.date_time(locales.Locale(tag: "id-ID"), 1798531200000, jakarta, Long)    # => "29 Desember 2026 pukul 15.00"
+## locales.date_time(locales.Locale(tag: "en-US"), 1798531200000, jakarta, Medium)  # => "Dec 29, 2026, 3:00 PM"
+## \`\`\`
+pub fn date_time(locale: Locale, moment: Int, zone: Zone, style: Style) String do
+  data = data(locale.tag)
+  text = part(data.both, place(style))
+    |> strings.replace("{date}", date_in(data, moment, zone, style))
+    |> strings.replace("{time}", time_in(data, moment, zone))
+  own_digits(data, text)
+end
+
+fn date_in(data: Data, moment: Int, zone: Zone, style: Style) String do
+  date = time.date(moment, zone)
+  year = date.year + data.era
+  part(data.dates, place(style))
+    |> strings.replace("{weekday}", part(data.weekdays, time.weekday(moment, zone) - 1))
+    |> strings.replace("{month}", part(data.months, date.month - 1))
+    |> strings.replace("{mon}", part(data.short_months, date.month - 1))
+    |> strings.replace("{0m}", two(date.month))
+    |> strings.replace("{m}", "#{date.month}")
+    |> strings.replace("{0d}", two(date.day))
+    |> strings.replace("{d}", "#{date.day}")
+    |> strings.replace("{year}", "#{year}")
+    |> strings.replace("{yy}", two(math.mod(year, 100)))
+end
+
+fn time_in(data: Data, moment: Int, zone: Zone) String do
+  date = time.date(moment, zone)
+  data.clock
+    |> strings.replace("{0H}", two(date.hour))
+    |> strings.replace("{H}", "#{date.hour}")
+    |> strings.replace("{h}", "#{(date.hour + 11) % 12 + 1}")
+    |> strings.replace("{min}", two(date.minute))
+    |> strings.replace("{half}", part(data.halves, date.hour / 12))
+end
+
+fn place(style: Style) Int
+fn place(Full), do: 0
+fn place(Long), do: 1
+fn place(Medium), do: 2
+fn place(Short), do: 3
+
+fn two(n: Int) String, do: strings.pad_start("#{n}", 2, "0")
+
+fn part(all: String, at: Int) String, do: strings.split(all, "|") |> lists.get(at) |> options.unwrap
+
+## Returns the names of the months, beginning with January.
+##
+## \`\`\`amerta
+## locales.months(locales.Locale(tag: "ms-MY")) |> lists.take(3)  # => ["Januari", "Februari", "Mac"]
+## \`\`\`
+pub fn months(locale: Locale) List[String], do: strings.split(data(locale.tag).months, "|")
+
+## Returns the names of the days of the week, beginning with Monday, as \`time.weekday\` counts them.
+##
+## \`\`\`amerta
+## locales.weekdays(locales.Locale(tag: "id-ID")) |> lists.take(2)  # => ["Senin", "Selasa"]
+## \`\`\`
+pub fn weekdays(locale: Locale) List[String], do: strings.split(data(locale.tag).weekdays, "|")
+
+## Writes a number, with at most three decimals.
+##
+## \`\`\`amerta
+## locales.number(locales.Locale(tag: "id-ID"), 1234567.891)  # => "1.234.567,891"
+## locales.number(locales.Locale(tag: "en-US"), 1234567)      # => "1,234,567"
+## \`\`\`
+pub fn number[A: Num](locale: Locale, n: A) String do
+  text = math.format(n, 3)
+  decimals = lists.find([0, 1, 2], count -> strings.ends_with(text, strings.repeat("0", 3 - count))) |> options.unwrap_or(3)
+  number(locale, n, decimals)
+end
+
+## The same with exactly so many decimals. It is rounded like \`math.round\`.
+##
+## \`\`\`amerta
+## locales.number(locales.Locale(tag: "vi-VN"), 1234.5, 2)  # => "1.234,50"
+## \`\`\`
+pub fn number[A: Num](locale: Locale, n: A, decimals: Int) String do
+  data = data(locale.tag)
+  own_digits(data, written(data, math.format(n, decimals)))
+end
+
+## Writes a share of one as a percentage, without decimals.
+##
+## \`\`\`amerta
+## locales.percent(locales.Locale(tag: "en-US"), 0.256)  # => "26%"
+## \`\`\`
+pub fn percent(locale: Locale, share: Float) String, do: number(locale, share * 100.0, 0) + "%"
+
+## Writes an amount of money. The currency is a code like \`IDR\`, and says how many decimals there are. The space that belongs
+## between some symbols and the number is a non-breaking one, \`\\u{a0}\`, so a line never ends there.
+##
+## \`\`\`amerta
+## locales.money(locales.Locale(tag: "id-ID"), Decimal("15000"), "IDR")   # => "Rp 15.000"
+## locales.money(locales.Locale(tag: "id-ID"), Decimal("1234.5"), "USD")  # => "US$1.234,50"
+## locales.money(locales.Locale(tag: "en-US"), Decimal("-9.99"), "USD")   # => "-$9.99"
+## locales.money(locales.Locale(tag: "vi-VN"), 50000, "VND")              # => "50.000 ₫"
+## \`\`\`
+pub fn money[A: Num](locale: Locale, amount: A, currency: String) String do
+  if strings.length(currency) != 3 or not lists.all(strings.chars(currency), c -> strings.contains(LETTERS, c)) do
+    panic("a currency is a code like \`IDR\` or \`USD\`, and not \`#{currency}\`")
+  end
+  data = data(locale.tag)
+  decimals = if strings.contains(WHOLE, currency) do 0 elsif strings.contains(THREE, currency) do 3 else 2 end
+  text = written(data, math.format(amount, decimals))
+  symbol = symbol(data, currency)
+  pattern, digits = if strings.starts_with(text, "-") do (data.debt, strings.slice(text, 1, strings.length(text))) else (data.money, text) end
+  # Letters need a space before or after them, and signs do not.
+  before = if is_letter(strings.slice(symbol, strings.length(symbol) - 1, strings.length(symbol))) do symbol + "\\u{a0}" else symbol end
+  after = if is_letter(strings.slice(symbol, 0, 1)) do "\\u{a0}" + symbol else symbol end
+  shown = pattern
+    |> strings.replace("{c}\\u{a0}", symbol + "\\u{a0}")
+    |> strings.replace("\\u{a0}{c}", "\\u{a0}" + symbol)
+    |> strings.replace("{n}{c}", "{n}" + after)
+    |> strings.replace("{c}{n}", before + "{n}")
+    |> strings.replace("{c}", symbol)
+    |> strings.replace("{n}", digits)
+  own_digits(data, shown)
+end
+
+LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+fn symbol(data: Data, currency: String) String do
+  match strings.split_once(" " + data.symbols, " #{currency}=") do
+    Some((_, rest)) -> strings.split_once(rest, " ") |> options.map((symbol, _) -> symbol) |> options.unwrap_or(rest)
+    None -> currency
+  end
+end
+
+fn is_letter(char: String) Bool, do: strings.upper(char) != strings.lower(char)
+
+# Puts the signs of a country into a number like \`-1234.50\`.
+fn written(data: Data, text: String) String do
+  sign, rest = if strings.starts_with(text, "-") do ("-", strings.slice(text, 1, strings.length(text))) else ("", text) end
+  whole, decimals = strings.split_once(rest, ".") |> options.unwrap_or((rest, ""))
+  count = strings.length(whole)
+  first = count % 3
+  groups = strings.chars(strings.slice(whole, first, count)) |> lists.chunk(3) |> lists.map(three -> lists.join(three, ""))
+  all = if first == 0 do groups else [strings.slice(whole, 0, first) | groups] end
+  between = if count < strings.length("#{data.least}") do "" else data.group end
+  sign + lists.join(all, between) + (if decimals == "" do "" else data.point + decimals end)
+end
+
+# Nothing but numbers has the common digits where others are used.
+fn own_digits(data: Data, text: String) String do
+  if data.digits == "" do
+    text
+  else
+    lists.reduce(0..9, text, (text, n) -> strings.replace(text, "#{n}", strings.slice(data.digits, n, n + 1)))
+  end
+end
+
+## Says how far a moment is away from another one, which is mostly \`time.now()\`: in seconds, minutes, hours, days, weeks, months
+## or years, and only in full ones.
+##
+## \`\`\`amerta
+## now = 1798531200000
+## locales.relative(locales.Locale(tag: "id-ID"), now - 2 * 86_400_000, now)  # => "2 hari yang lalu"
+## locales.relative(locales.Locale(tag: "en-US"), now + 3_600_000, now)       # => "in 1 hour"
+## locales.relative(locales.Locale(tag: "en-US"), now, now)                   # => "now"
+## \`\`\`
+pub fn relative(locale: Locale, moment: Int, now: Int) String do
+  data = data(locale.tag)
+  seconds = (moment - now) / 1000
+  if seconds == 0 do
+    return data.now
+  end
+  # The smallest Int has no positive one.
+  far = if seconds < 0 do -seconds else seconds end
+  unit, count = lists.find([(6, 31_557_600), (5, 2_629_800), (4, 604_800), (3, 86_400), (2, 3600), (1, 60)], (_, size) -> far >= size)
+    |> options.map((unit, size) -> (unit, far / size))
+    |> options.unwrap_or((0, far))
+  all = match (seconds < 0, count == 1) do
+    (true, true) -> data.one_ago
+    (true, false) -> data.ago
+    (false, true) -> data.in_one
+    (false, false) -> data.in_some
+  end
+  own_digits(data, part(all, unit) |> strings.replace("{0}", written(data, "#{count}")))
+end
+
+# ---- data
+# Written by ci/locales.py, from the CLDR of Unicode. See THIRD-PARTY-LICENSES.txt.
+
+TAGS = ["en-US", "en-GB", "en-SG", "en-PH", "id-ID", "ms-MY", "ms-BN", "fil-PH", "th-TH", "vi-VN", "km-KH", "lo-LA", "my-MM", "pt-TL"]
+
+# Amounts in these have no decimals, and in those three. All others have two.
+WHOLE = "ADP AFN ALL BIF BYR CLP COP DJF ESP GNF HUF IDR IQD IRR ISK ITL JPY KMF KPW KRW LAK LBP LUF MGA MGF MMK MRO PYG RWF SLL SOS STD SYP TMM TRL UGX UYI VND VUV XAF XOF XPF YER ZMK ZWD"
+THREE = "BHD JOD KWD LYD OMR TND"
+
+fn data(tag: String) Data do
+  match tag do
+    "en-US" -> en_us()
+    "en-GB" -> en_gb()
+    "en-SG" -> en_sg()
+    "en-PH" -> en_ph()
+    "id-ID" -> id_id()
+    "ms-MY" -> ms_my()
+    "ms-BN" -> ms_bn()
+    "fil-PH" -> fil_ph()
+    "th-TH" -> th_th()
+    "vi-VN" -> vi_vn()
+    "km-KH" -> km_kh()
+    "lo-LA" -> lo_la()
+    "my-MM" -> my_mm()
+    "pt-TL" -> pt_tl()
+    _ -> panic("there is no locale \`#{tag}\`. \`locales.get\` finds one")
+  end
+end
+
+fn en_us() Data do
+  Data(
+    tag: "en-US",
+    months: "January|February|March|April|May|June|July|August|September|October|November|December",
+    short_months: "Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec",
+    weekdays: "Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday",
+    halves: "AM|PM",
+    dates: "{weekday}, {month} {d}, {year}|{month} {d}, {year}|{mon} {d}, {year}|{m}/{d}/{yy}",
+    clock: "{h}:{min} {half}",
+    both: "{date} at {time}|{date} at {time}|{date}, {time}|{date}, {time}",
+    era: 0,
+    group: ",",
+    point: ".",
+    least: 1000,
+    digits: "",
+    money: "{c}{n}",
+    debt: "-{c}{n}",
+    symbols: "AUD=A$ BRL=R$ CAD=CA$ CNY=CN¥ EUR=€ GBP=£ HKD=HK$ ILS=₪ INR=₹ JPY=¥ KRW=₩ MXN=MX$ NZD=NZ$ PHP=₱ TWD=NT$ USD=$ VND=₫ XAF=FCFA XCD=EC$ XCG=Cg. XOF=F\\u{202f}CFA XPF=CFPF",
+    now: "now",
+    one_ago: "{0} second ago|{0} minute ago|{0} hour ago|{0} day ago|{0} week ago|{0} month ago|{0} year ago",
+    ago: "{0} seconds ago|{0} minutes ago|{0} hours ago|{0} days ago|{0} weeks ago|{0} months ago|{0} years ago",
+    in_one: "in {0} second|in {0} minute|in {0} hour|in {0} day|in {0} week|in {0} month|in {0} year",
+    in_some: "in {0} seconds|in {0} minutes|in {0} hours|in {0} days|in {0} weeks|in {0} months|in {0} years",
+  )
+end
+
+fn en_gb() Data do
+  en_us() with (
+    tag: "en-GB",
+    short_months: "Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sept|Oct|Nov|Dec",
+    halves: "am|pm",
+    dates: "{weekday}, {d} {month} {year}|{d} {month} {year}|{d} {mon} {year}|{0d}/{0m}/{year}",
+    clock: "{0H}:{min}",
+    symbols: "AUD=A$ BRL=R$ CAD=CA$ CNY=CN¥ EUR=€ GBP=£ HKD=HK$ ILS=₪ INR=₹ JPY=JP¥ KRW=₩ MXN=MX$ NZD=NZ$ PHP=₱ TWD=NT$ USD=US$ VND=₫ XAF=FCFA XCD=EC$ XCG=Cg. XOF=F\\u{202f}CFA XPF=CFPF",
+  )
+end
+
+fn en_sg() Data do
+  en_us() with (
+    tag: "en-SG",
+    short_months: "Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sept|Oct|Nov|Dec",
+    halves: "am|pm",
+    dates: "{weekday}, {d} {month} {year}|{d} {month} {year}|{d} {mon} {year}|{d}/{m}/{yy}",
+    symbols: "AUD=A$ BRL=R$ CAD=CA$ CNY=CN¥ EUR=€ GBP=£ HKD=HK$ ILS=₪ INR=₹ JPY=JP¥ KRW=₩ MXN=MX$ NZD=NZ$ PHP=₱ SGD=$ TWD=NT$ USD=US$ VND=₫ XAF=FCFA XCD=EC$ XCG=Cg. XOF=F\\u{202f}CFA XPF=CFPF",
+  )
+end
+
+fn en_ph() Data do
+  en_us() with (
+    tag: "en-PH",
+  )
+end
+
+fn id_id() Data do
+  Data(
+    tag: "id-ID",
+    months: "Januari|Februari|Maret|April|Mei|Juni|Juli|Agustus|September|Oktober|November|Desember",
+    short_months: "Jan|Feb|Mar|Apr|Mei|Jun|Jul|Agu|Sep|Okt|Nov|Des",
+    weekdays: "Senin|Selasa|Rabu|Kamis|Jumat|Sabtu|Minggu",
+    halves: "AM|PM",
+    dates: "{weekday}, {0d} {month} {year}|{d} {month} {year}|{d} {mon} {year}|{d}/{m}/{yy}",
+    clock: "{0H}.{min}",
+    both: "{date} pukul {time}|{date} pukul {time}|{date} {time}|{date} {time}",
+    era: 0,
+    group: ".",
+    point: ",",
+    least: 1000,
+    digits: "",
+    money: "{c}{n}",
+    debt: "-{c}{n}",
+    symbols: "AUD=AU$ BRL=R$ CAD=CA$ CNY=CN¥ EUR=€ GBP=£ HKD=HK$ IDR=Rp ILS=₪ INR=Rs JPY=JP¥ KRW=₩ MXN=MX$ NZD=NZ$ THB=฿ TWD=NT$ USD=US$ VND=₫ XAF=FCFA XCD=EC$ XCG=Cg. XOF=F\\u{202f}CFA XPF=CFPF",
+    now: "sekarang",
+    one_ago: "{0} detik yang lalu|{0} menit yang lalu|{0} jam yang lalu|{0} hari yang lalu|{0} minggu yang lalu|{0} bulan yang lalu|{0} tahun yang lalu",
+    ago: "{0} detik yang lalu|{0} menit yang lalu|{0} jam yang lalu|{0} hari yang lalu|{0} minggu yang lalu|{0} bulan yang lalu|{0} tahun yang lalu",
+    in_one: "dalam {0} detik|dalam {0} menit|dalam {0} jam|dalam {0} hari|dalam {0} minggu|dalam {0} bulan|dalam {0} tahun",
+    in_some: "dalam {0} detik|dalam {0} menit|dalam {0} jam|dalam {0} hari|dalam {0} minggu|dalam {0} bulan|dalam {0} tahun",
+  )
+end
+
+fn ms_my() Data do
+  Data(
+    tag: "ms-MY",
+    months: "Januari|Februari|Mac|April|Mei|Jun|Julai|Ogos|September|Oktober|November|Disember",
+    short_months: "Jan|Feb|Mac|Apr|Mei|Jun|Jul|Ogo|Sep|Okt|Nov|Dis",
+    weekdays: "Isnin|Selasa|Rabu|Khamis|Jumaat|Sabtu|Ahad",
+    halves: "PG|PTG",
+    dates: "{weekday}, {d} {month} {year}|{d} {month} {year}|{d} {mon} {year}|{d}/{0m}/{yy}",
+    clock: "{h}:{min} {half}",
+    both: "{date} pada {time}|{date} pada {time}|{date}, {time}|{date}, {time}",
+    era: 0,
+    group: ",",
+    point: ".",
+    least: 1000,
+    digits: "",
+    money: "{c}{n}",
+    debt: "-{c}{n}",
+    symbols: "AUD=A$ BRL=R$ CNY=CN¥ EUR=€ GBP=£ HKD=HK$ ILS=₪ INR=₹ JPY=JP¥ KRW=₩ MYR=RM NZD=NZ$ TWD=NT$ VND=₫ XAF=FCFA XCD=EC$ XCG=Cg. XOF=F\\u{202f}CFA XPF=CFPF",
+    now: "sekarang",
+    one_ago: "{0} saat lalu|{0} minit lalu|{0} jam lalu|{0} hari lalu|{0} minggu lalu|{0} bulan lalu|{0} tahun lalu",
+    ago: "{0} saat lalu|{0} minit lalu|{0} jam lalu|{0} hari lalu|{0} minggu lalu|{0} bulan lalu|{0} tahun lalu",
+    in_one: "dalam {0} saat|dalam {0} minit|dalam {0} jam|dalam {0} hari|dalam {0} minggu|dalam {0} bulan|dalam {0} tahun",
+    in_some: "dalam {0} saat|dalam {0} minit|dalam {0} jam|dalam {0} hari|dalam {0} minggu|dalam {0} bulan|dalam {0} tahun",
+  )
+end
+
+fn ms_bn() Data do
+  ms_my() with (
+    tag: "ms-BN",
+    dates: "{0d} {month} {year}|{d} {month} {year}|{d} {mon} {year}|{d}/{0m}/{yy}",
+    group: ".",
+    point: ",",
+    money: "{c}\\u{a0}{n}",
+    debt: "-{c}\\u{a0}{n}",
+    symbols: "AUD=A$ BND=$ BRL=R$ CNY=CN¥ EUR=€ GBP=£ HKD=HK$ ILS=₪ INR=₹ JPY=JP¥ KRW=₩ MYR=RM NZD=NZ$ TWD=NT$ VND=₫ XAF=FCFA XCD=EC$ XCG=Cg. XOF=F\\u{202f}CFA XPF=CFPF",
+  )
+end
+
+fn fil_ph() Data do
+  Data(
+    tag: "fil-PH",
+    months: "Enero|Pebrero|Marso|Abril|Mayo|Hunyo|Hulyo|Agosto|Setyembre|Oktubre|Nobyembre|Disyembre",
+    short_months: "Ene|Peb|Mar|Abr|May|Hun|Hul|Ago|Set|Okt|Nob|Dis",
+    weekdays: "Lunes|Martes|Miyerkules|Huwebes|Biyernes|Sabado|Linggo",
+    halves: "AM|PM",
+    dates: "{weekday}, {month} {d}, {year}|{month} {d}, {year}|{mon} {d}, {year}|{m}/{d}/{yy}",
+    clock: "{h}:{min} {half}",
+    both: "{date} nang {time}|{date} nang {time}|{date}, {time}|{date}, {time}",
+    era: 0,
+    group: ",",
+    point: ".",
+    least: 1000,
+    digits: "",
+    money: "{c}{n}",
+    debt: "-{c}{n}",
+    symbols: "AUD=A$ BRL=R$ CAD=CA$ CNY=CN¥ EUR=€ GBP=£ HKD=HK$ ILS=₪ INR=₹ JPY=¥ KRW=₩ MXN=MX$ NZD=NZ$ PHP=₱ THB=฿ TWD=NT$ USD=$ VND=₫ XAF=FCFA XCD=EC$ XCG=Cg. XOF=F\\u{202f}CFA XPF=CFPF",
+    now: "ngayon",
+    one_ago: "{0} segundo ang nakalipas|{0} minuto ang nakalipas|{0} oras ang nakalipas|{0} araw ang nakalipas|{0} linggo ang nakalipas|{0} buwan ang nakalipas|{0} taon ang nakalipas",
+    ago: "{0} segundo ang nakalipas|{0} minuto ang nakalipas|{0} oras ang nakalipas|{0} araw ang nakalipas|{0} linggo ang nakalipas|{0} buwan ang nakalipas|{0} taon ang nakalipas",
+    in_one: "sa {0} segundo|sa {0} minuto|sa {0} oras|sa {0} araw|sa {0} linggo|sa {0} buwan|sa {0} taon",
+    in_some: "sa {0} segundo|sa {0} minuto|sa {0} oras|sa {0} araw|sa {0} linggo|sa {0} buwan|sa {0} taon",
+  )
+end
+
+fn th_th() Data do
+  Data(
+    tag: "th-TH",
+    months: "มกราคม|กุมภาพันธ์|มีนาคม|เมษายน|พฤษภาคม|มิถุนายน|กรกฎาคม|สิงหาคม|กันยายน|ตุลาคม|พฤศจิกายน|ธันวาคม",
+    short_months: "ม.ค.|ก.พ.|มี.ค.|เม.ย.|พ.ค.|มิ.ย.|ก.ค.|ส.ค.|ก.ย.|ต.ค.|พ.ย.|ธ.ค.",
+    weekdays: "วันจันทร์|วันอังคาร|วันพุธ|วันพฤหัสบดี|วันศุกร์|วันเสาร์|วันอาทิตย์",
+    halves: "AM|PM",
+    dates: "{weekday}ที่ {d} {month} พ.ศ. {year}|{d} {month} {year}|{d} {mon} {year}|{d}/{m}/{yy}",
+    clock: "{0H}:{min} น.",
+    both: "{date} เวลา {time}|{date} เวลา {time}|{date} {time}|{date} {time}",
+    era: 543,
+    group: ",",
+    point: ".",
+    least: 1000,
+    digits: "",
+    money: "{c}{n}",
+    debt: "-{c}{n}",
+    symbols: "AUD=AU$ BRL=R$ CAD=CA$ CNY=CN¥ EUR=€ GBP=£ HKD=HK$ ILS=₪ INR=₹ JPY=¥ KRW=₩ MXN=MX$ NZD=NZ$ THB=฿ TWD=NT$ USD=US$ VND=₫ XAF=FCFA XCD=EC$ XCG=Cg. XOF=F\\u{202f}CFA XPF=CFPF",
+    now: "ขณะนี้",
+    one_ago: "{0} วินาทีที่ผ่านมา|{0} นาทีที่ผ่านมา|{0} ชั่วโมงที่ผ่านมา|{0} วันที่ผ่านมา|{0} สัปดาห์ที่ผ่านมา|{0} เดือนที่ผ่านมา|{0} ปีที่แล้ว",
+    ago: "{0} วินาทีที่ผ่านมา|{0} นาทีที่ผ่านมา|{0} ชั่วโมงที่ผ่านมา|{0} วันที่ผ่านมา|{0} สัปดาห์ที่ผ่านมา|{0} เดือนที่ผ่านมา|{0} ปีที่แล้ว",
+    in_one: "ในอีก {0} วินาที|ในอีก {0} นาที|ในอีก {0} ชั่วโมง|ในอีก {0} วัน|ในอีก {0} สัปดาห์|ในอีก {0} เดือน|ในอีก {0} ปี",
+    in_some: "ในอีก {0} วินาที|ในอีก {0} นาที|ในอีก {0} ชั่วโมง|ในอีก {0} วัน|ในอีก {0} สัปดาห์|ในอีก {0} เดือน|ในอีก {0} ปี",
+  )
+end
+
+fn vi_vn() Data do
+  Data(
+    tag: "vi-VN",
+    months: "tháng 1|tháng 2|tháng 3|tháng 4|tháng 5|tháng 6|tháng 7|tháng 8|tháng 9|tháng 10|tháng 11|tháng 12",
+    short_months: "thg 1|thg 2|thg 3|thg 4|thg 5|thg 6|thg 7|thg 8|thg 9|thg 10|thg 11|thg 12",
+    weekdays: "Thứ Hai|Thứ Ba|Thứ Tư|Thứ Năm|Thứ Sáu|Thứ Bảy|Chủ Nhật",
+    halves: "SA|CH",
+    dates: "{weekday}, {d} {month}, {year}|{d} {month}, {year}|{d} {mon}, {year}|{d}/{m}/{yy}",
+    clock: "{0H}:{min}",
+    both: "lúc {time} {date}|lúc {time} {date}|{time} {date}|{time} {date}",
+    era: 0,
+    group: ".",
+    point: ",",
+    least: 1000,
+    digits: "",
+    money: "{n}\\u{a0}{c}",
+    debt: "-{n}\\u{a0}{c}",
+    symbols: "AUD=AU$ BRL=R$ CAD=CA$ CNY=CN¥ EUR=€ GBP=£ HKD=HK$ ILS=₪ INR=₹ JPY=¥ KRW=₩ MXN=MX$ NZD=NZ$ THB=฿ TWD=NT$ USD=US$ VND=₫ XAF=FCFA XCD=EC$ XCG=Cg. XOF=F\\u{202f}CFA XPF=CFPF",
+    now: "bây giờ",
+    one_ago: "{0} giây trước|{0} phút trước|{0} giờ trước|{0} ngày trước|{0} tuần trước|{0} tháng trước|{0} năm trước",
+    ago: "{0} giây trước|{0} phút trước|{0} giờ trước|{0} ngày trước|{0} tuần trước|{0} tháng trước|{0} năm trước",
+    in_one: "sau {0} giây nữa|sau {0} phút nữa|sau {0} giờ nữa|sau {0} ngày nữa|sau {0} tuần nữa|sau {0} tháng nữa|sau {0} năm nữa",
+    in_some: "sau {0} giây nữa|sau {0} phút nữa|sau {0} giờ nữa|sau {0} ngày nữa|sau {0} tuần nữa|sau {0} tháng nữa|sau {0} năm nữa",
+  )
+end
+
+fn km_kh() Data do
+  Data(
+    tag: "km-KH",
+    months: "មករា|កុម្ភៈ|មីនា|មេសា|ឧសភា|មិថុនា|កក្កដា|សីហា|កញ្ញា|តុលា|វិច្ឆិកា|ធ្នូ",
+    short_months: "មករា|កុម្ភៈ|មីនា|មេសា|ឧសភា|មិថុនា|កក្កដា|សីហា|កញ្ញា|តុលា|វិច្ឆិកា|ធ្នូ",
+    weekdays: "ច័ន្ទ|អង្គារ|ពុធ|ព្រហស្បតិ៍|សុក្រ|សៅរ៍|អាទិត្យ",
+    halves: "AM|PM",
+    dates: "{weekday} {d} {month} {year}|{d} {month} {year}|{d} {mon} {year}|{d}/{m}/{yy}",
+    clock: "{h}:{min} {half}",
+    both: "{date} នៅ\\u{200b}ម៉ោង {time}|{date} នៅ\\u{200b}ម៉ោង {time}|{date}, {time}|{date}, {time}",
+    era: 0,
+    group: ",",
+    point: ".",
+    least: 1000,
+    digits: "",
+    money: "{n}{c}",
+    debt: "-{n}{c}",
+    symbols: "AUD=A$ BRL=R$ CAD=CA$ CNY=CN¥ EUR=€ GBP=£ HKD=HK$ ILS=₪ INR=₹ JPY=JP¥ KHR=៛ KRW=₩ LSL=ឡូទី MXN=MX$ NZD=NZ$ THB=฿ TWD=NT$ USD=$ VND=₫ XAF=FCFA XCD=EC$ XCG=Cg. XOF=F\\u{202f}CFA XPF=CFPF",
+    now: "ឥឡូវ",
+    one_ago: "{0} វិនាទី\\u{200b}មុន|{0} នាទី\\u{200b}មុន|{0} ម៉ោង\\u{200b}មុន|{0} ថ្ងៃ\\u{200b}មុន|{0} សប្ដាហ៍\\u{200b}មុន|{0} ខែមុន|{0} ឆ្នាំ\\u{200b}មុន",
+    ago: "{0} វិនាទី\\u{200b}មុន|{0} នាទី\\u{200b}មុន|{0} ម៉ោង\\u{200b}មុន|{0} ថ្ងៃ\\u{200b}មុន|{0} សប្ដាហ៍\\u{200b}មុន|{0} ខែមុន|{0} ឆ្នាំ\\u{200b}មុន",
+    in_one: "{0} វិនាទីទៀត|{0} នាទីទៀត|ក្នុង\\u{200b}រយៈ\\u{200b}ពេល {0} ម៉ោង|{0} ថ្ងៃទៀត|{0} សប្ដាហ៍ទៀត|{0} ខែទៀត|{0} ឆ្នាំទៀត",
+    in_some: "{0} វិនាទីទៀត|{0} នាទីទៀត|ក្នុង\\u{200b}រយៈ\\u{200b}ពេល {0} ម៉ោង|{0} ថ្ងៃទៀត|{0} សប្ដាហ៍ទៀត|{0} ខែទៀត|{0} ឆ្នាំទៀត",
+  )
+end
+
+fn lo_la() Data do
+  Data(
+    tag: "lo-LA",
+    months: "ມັງກອນ|ກຸມພາ|ມີນາ|ເມສາ|ພຶດສະພາ|ມິຖຸນາ|ກໍລະກົດ|ສິງຫາ|ກັນຍາ|ຕຸລາ|ພະຈິກ|ທັນວາ",
+    short_months: "ມ.ກ.|ກ.ພ.|ມ.ນ.|ມ.ສ.|ພ.ພ.|ມິ.ຖ.|ກ.ລ.|ສ.ຫ.|ກ.ຍ.|ຕ.ລ.|ພ.ຈ.|ທ.ວ.",
+    weekdays: "ວັນຈັນ|ວັນອັງຄານ|ວັນພຸດ|ວັນພະຫັດ|ວັນສຸກ|ວັນເສົາ|ວັນອາທິດ",
+    halves: "ກ່ອນທ່ຽງ|ຫຼັງທ່ຽງ",
+    dates: "{weekday}, {d} {month} {year}|{d} {month} {year}|{d} {mon} {year}|{d}/{m}/{year}",
+    clock: "{H}:{min}",
+    both: "{date}, {time}|{date}, {time}|{date}, {time}|{date}, {time}",
+    era: 0,
+    group: ".",
+    point: ",",
+    least: 1000,
+    digits: "",
+    money: "{c}{n}",
+    debt: "{c}-{n}",
+    symbols: "AUD=A$ BRL=R$ CAD=CA$ CNY=CN¥ EUR=€ GBP=£ HKD=HK$ ILS=₪ INR=₹ JPY=JP¥ KRW=₩ LAK=₭ MXN=MX$ NZD=NZ$ THB=฿ TWD=NT$ USD=US$ VND=₫ XAF=FCFA XCD=EC$ XCG=Cg. XOF=F\\u{202f}CFA XPF=CFPF",
+    now: "ຕອນນີ້",
+    one_ago: "{0} ວິນາທີກ່ອນ|{0} ນາທີກ່ອນ|{0} ຊົ່ວໂມງກ່ອນ|{0} ມື້ກ່ອນ|{0} ອາທິດກ່ອນ|{0} ເດືອນກ່ອນ|{0} ປີກ່ອນ",
+    ago: "{0} ວິນາທີກ່ອນ|{0} ນາທີກ່ອນ|{0} ຊົ່ວໂມງກ່ອນ|{0} ມື້ກ່ອນ|{0} ອາທິດກ່ອນ|{0} ເດືອນກ່ອນ|{0} ປີກ່ອນ",
+    in_one: "ໃນອີກ {0} ວິນາທີ|ໃນອີກ {0} ນາທີ|ໃນອີກ {0} ຊົ່ວໂມງ|ໃນອີກ {0} ມື້|ໃນອີກ {0} ອາທິດ|ໃນອີກ {0} ເດືອນ|ໃນອີກ {0} ປີ",
+    in_some: "ໃນອີກ {0} ວິນາທີ|ໃນອີກ {0} ນາທີ|ໃນອີກ {0} ຊົ່ວໂມງ|ໃນອີກ {0} ມື້|ໃນອີກ {0} ອາທິດ|ໃນອີກ {0} ເດືອນ|ໃນອີກ {0} ປີ",
+  )
+end
+
+fn my_mm() Data do
+  Data(
+    tag: "my-MM",
+    months: "ဇန်နဝါရီ|ဖေဖော်ဝါရီ|မတ်|ဧပြီ|မေ|ဇွန်|ဇူလိုင်|ဩဂုတ်|စက်တင်ဘာ|အောက်တိုဘာ|နိုဝင်ဘာ|ဒီဇင်ဘာ",
+    short_months: "ဇန်|ဖေ|မတ်|ဧ|မေ|ဇွန်|ဇူ|ဩ|စက်|အောက်|နို|ဒီ",
+    weekdays: "တနင်္လာ|အင်္ဂါ|ဗုဒ္ဓဟူး|ကြာသပတေး|သောကြာ|စနေ|တနင်္ဂနွေ",
+    halves: "နံနက်|ညနေ",
+    dates: "{year} {month} {d}၊ {weekday}|{year} {month} {d}|{year} {mon} {d}|{d}/{m}/{yy}",
+    clock: "{H}:{min}",
+    both: "{date} {time}|{date} {time}|{date} {time}|{date} {time}",
+    era: 0,
+    group: ",",
+    point: ".",
+    least: 1000,
+    digits: "၀၁၂၃၄၅၆၇၈၉",
+    money: "{n}\\u{a0}{c}",
+    debt: "-{n}\\u{a0}{c}",
+    symbols: "ANG=NAf AUD=A$ AWG=Afl BRL=R$ CAD=CA$ CNY=CN¥ EUR=€ GBP=£ HKD=HK$ HTG=G ILS=₪ INR=₹ JPY=JP¥ KRW=₩ MMK=K MXN=MX$ NZD=NZ$ PAB=B/. PHP=₱ THB=฿ TTD=TT$ TWD=NT$ USD=US$ VND=₫ XAF=FCFA XCD=EC$ XCG=Cg. XOF=F\\u{202f}CFA XPF=CFPF",
+    now: "ယခု",
+    one_ago: "ပြီးခဲ့သည့် {0} စက္ကန့်|ပြီးခဲ့သည့် {0} မိနစ်|ပြီးခဲ့သည့် {0} နာရီ|ပြီးခဲ့သည့် {0} ရက်|ပြီးခဲ့သည့် {0} ပတ်|ပြီးခဲ့သည့် {0} လ|ပြီးခဲ့သည့် {0} နှစ်",
+    ago: "ပြီးခဲ့သည့် {0} စက္ကန့်|ပြီးခဲ့သည့် {0} မိနစ်|ပြီးခဲ့သည့် {0} နာရီ|ပြီးခဲ့သည့် {0} ရက်|ပြီးခဲ့သည့် {0} ပတ်|ပြီးခဲ့သည့် {0} လ|ပြီးခဲ့သည့် {0} နှစ်",
+    in_one: "{0} စက္ကန့်အတွင်း|{0} မိနစ်အတွင်း|{0} နာရီအတွင်း|{0} ရက်အတွင်း|{0} ပတ်အတွင်း|{0} လအတွင်း|{0} နှစ်အတွင်း",
+    in_some: "{0} စက္ကန့်အတွင်း|{0} မိနစ်အတွင်း|{0} နာရီအတွင်း|{0} ရက်အတွင်း|{0} ပတ်အတွင်း|{0} လအတွင်း|{0} နှစ်အတွင်း",
+  )
+end
+
+fn pt_tl() Data do
+  Data(
+    tag: "pt-TL",
+    months: "janeiro|fevereiro|março|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro",
+    short_months: "jan.|fev.|mar.|abr.|mai.|jun.|jul.|ago.|set.|out.|nov.|dez.",
+    weekdays: "segunda-feira|terça-feira|quarta-feira|quinta-feira|sexta-feira|sábado|domingo",
+    halves: "a.m.|p.m.",
+    dates: "{weekday}, {d} de {month} de {year}|{d} de {month} de {year}|{0d}/{0m}/{year}|{0d}/{0m}/{yy}",
+    clock: "{0H}:{min}",
+    both: "{date} às {time}|{date} às {time}|{date}, {time}|{date}, {time}",
+    era: 0,
+    group: "\\u{a0}",
+    point: ",",
+    least: 10000,
+    digits: "",
+    money: "{n}\\u{a0}{c}",
+    debt: "-{n}\\u{a0}{c}",
+    symbols: "AUD=AU$ BRL=R$ CAD=CA$ CNY=CN¥ EUR=€ GBP=£ HKD=HK$ ILS=₪ INR=₹ JPY=JP¥ KRW=₩ MXN=MX$ NZD=NZ$ PTE=\\u{200b} THB=฿ TWD=NT$ USD=US$ VND=₫ XAF=FCFA XCD=EC$ XCG=Cg. XOF=F\\u{202f}CFA XPF=CFPF",
+    now: "agora",
+    one_ago: "há {0} segundo|há {0} minuto|há {0} hora|há {0} dia|há {0} semana|há {0} mês|há {0} ano",
+    ago: "há {0} segundos|há {0} minutos|há {0} horas|há {0} dias|há {0} semanas|há {0} meses|há {0} anos",
+    in_one: "dentro de {0} segundo|dentro de {0} minuto|dentro de {0} hora|dentro de {0} dia|dentro de {0} semana|dentro de {0} mês|dentro de {0} ano",
+    in_some: "dentro de {0} segundos|dentro de {0} minutos|dentro de {0} horas|dentro de {0} dias|dentro de {0} semanas|dentro de {0} meses|dentro de {0} anos",
+  )
+end
+`,
+
   log: `# Structured logging, for people and for other programs.
 #
 # \`\`\`amerta
