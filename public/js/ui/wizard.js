@@ -4,10 +4,11 @@ import { toast } from './toast.js';
 import { hexOf } from './tint.js';
 import { undoAction } from './topbar.js';
 import { STEPS, applies, fieldOf, inactiveReason, labelOf, remarkOn } from '../core/schema.js';
+import { cliName } from '../core/packages.js';
 import { insights, roadmap } from '../core/analysis.js';
 import { tokenize } from '../core/lexer.js';
 import { specimensFor } from '../core/specimens.js';
-import { getState, isNew, setColor, setIdentity, setOption, setPane, setStep, subscribe } from '../store.js';
+import { getState, isNew, setColor, setCommand, setIdentity, setOption, setPane, setStep, subscribe } from '../store.js';
 
 /** Options whose label is itself a piece of syntax. */
 const CODE_LABELS = new Set(['comments', 'naming', 'varKeyword', 'assignOp', 'typeSyntax', 'fnKeyword', 'returnArrow', 'matchArrow', 'armGuard', 'listPattern', 'elseIf', 'conditional', 'rangeSyntax', 'indexed', 'awaitStyle', 'channelOps', 'addressForm', 'superviseStyle', 'concat', 'newWord', 'variants']);
@@ -15,7 +16,7 @@ const CODE_LABELS = new Set(['comments', 'naming', 'varKeyword', 'assignOp', 'ty
 const WORDED = new Set(['none', 'if_expr']);
 const LEVELS = { warn: 'Conflict', info: 'Trade-off', good: 'Works well' };
 const isLast = (step) => step === STEPS.length - 1;
-const valueOf = (field, config) => ({ ext: `.${config.ext}`, color: config.color ?? 'From the design' })[field.key] ?? labelOf(field.key, config);
+const valueOf = (field, config) => ({ ext: `.${config.ext}`, command: cliName(config), color: config.color ?? 'From the design' })[field.key] ?? labelOf(field.key, config);
 
 function goTo(step) {
   setPane('wizard');
@@ -46,9 +47,9 @@ function contents() {
 function textField(field) {
   const { config } = getState();
   const input = h('input', {
-    id: `field-${field.key}`, type: 'text', value: config[field.key], placeholder: field.placeholder, maxLength: field.maxLength, autocomplete: 'off', spellcheck: false,
-    oninput: () => setIdentity(field.key, input.value),
-    onblur: () => { input.value = getState().config[field.key]; },
+    id: `field-${field.key}`, type: 'text', value: config[field.key] ?? '', placeholder: field.placeholder, maxLength: field.maxLength, autocomplete: 'off', spellcheck: false,
+    oninput: () => (field.key === 'command' ? setCommand(input.value) : setIdentity(field.key, input.value)),
+    onblur: () => { input.value = getState().config[field.key] ?? ''; },
   });
   return h('div.field-text', { class: `field-${field.key}` }, h('label', { for: input.id }, field.label), h('div.text-input', null, field.prefix && h('span', null, field.prefix), input));
 }

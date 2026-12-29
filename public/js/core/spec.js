@@ -42,7 +42,7 @@ export function markdownSpec(cfg, code = {}) {
   const notes = insights(cfg).map((n) => `- **${{ warn: 'Warning', info: 'Note', good: 'Synergy' }[n.level]}: ${cell(n.title)}.** ${cell(n.text)}`).join('\n');
   return `# ${cell(cfg.name)} Language Specification
 
-Files end in \`.${cfg.ext}\`. Generated with PL Studio.
+Files end in \`.${cfg.ext}\`.${cfg.command ? ` The command is \`${cfg.command}\`.` : ''} Generated with PL Studio.
 
 ## 1. Core Identity
 
@@ -110,7 +110,7 @@ export const BLUEPRINT_FORMAT = 'pl-studio/blueprint@1';
 export function jsonBlueprint(cfg, code = {}) {
   return JSON.stringify({
     format: BLUEPRINT_FORMAT,
-    language: { name: cfg.name, extension: cfg.ext },
+    language: { name: cfg.name, extension: cfg.ext, ...(cfg.command && { command: cfg.command }) },
     config: cfg,
     choices: Object.fromEntries(CHOICE_FIELDS.filter((f) => applies(f.key, cfg)).map((f) => [f.key, { label: f.label, value: labelOf(f.key, cfg) }])),
     scorecard: Object.fromEntries(scorecard(cfg).map((s) => [s.id, s.score])),

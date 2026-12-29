@@ -1,4 +1,4 @@
-import { CHOICE_FIELDS, DEFAULT_CONFIG, STEPS, cleanExt, cleanName, normalizeConfig } from './core/schema.js';
+import { CHOICE_FIELDS, DEFAULT_CONFIG, STEPS, cleanCommand, cleanExt, cleanName, normalizeConfig } from './core/schema.js';
 import { SAMPLES, samplesFor } from './core/programs.js';
 import { compile, generateCode } from './core/engine.js';
 
@@ -79,6 +79,15 @@ export function setColor(color) {
   if ((state.config.color ?? '') === color) return;
   remember('color');
   state.config = normalizeConfig({ ...state.config, color });
+  emit('config');
+}
+
+/** Without a command of its own, it follows from the name. */
+export function setCommand(raw) {
+  const command = cleanCommand(raw);
+  if ((state.config.command ?? '') === command) return;
+  remember('command');
+  state.config = normalizeConfig({ ...state.config, command });
   emit('config');
 }
 

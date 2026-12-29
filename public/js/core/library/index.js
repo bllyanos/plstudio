@@ -131,7 +131,7 @@ export function libraryFor(files, imported, hasFields = false) {
     const name = wanted.pop();
     if (found.has(name) || !Object.hasOwn(SOURCES, name)) continue;
     const body = partOf(name);
-    found.set(name, { base: `library/${name}`, name, library: true, files: [{ path: `library/${name}.amt`, body }], decls: new Map(), imports: [] });
+    found.set(name, { base: `library/${name}`, name, library: true, files: [{ path: `library/${name}.terium`, body }], decls: new Map(), imports: [] });
     const more = mentioned(body);
     wanted.push(...(more.pages ? ['html'] : []), ...more.mods, ...[...more.names].flatMap(homesOfType));
   }

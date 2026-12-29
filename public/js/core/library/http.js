@@ -164,7 +164,7 @@ const unpacks = (asked) => asked.method !== 'HEAD' && !has(asked.headers, 'accep
 /** `size` is there for a body that comes in pieces, and null if nobody knows it. */
 function headOf(asked, hopes) {
   let out = `${asked.method} ${asked.url.target} HTTP/1.1\r\nhost: ${asked.url.place}\r\n`;
-  for (const [name, value] of [['user-agent', 'amerta'], ['accept', '*/*']]) if (!has(asked.headers, name)) out += `${name}: ${value}\r\n`;
+  for (const [name, value] of [['user-agent', 'terium'], ['accept', '*/*']]) if (!has(asked.headers, name)) out += `${name}: ${value}\r\n`;
   if (asked.size === null) out += 'transfer-encoding: chunked\r\n';
   else if (asked.size !== undefined || asked.body.length || ['POST', 'PUT', 'PATCH'].includes(asked.method)) out += `content-length: ${asked.size ?? asked.body.length}\r\n`;
   if (unpacks(asked)) out += 'accept-encoding: gzip\r\n';

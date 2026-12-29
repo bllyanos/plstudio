@@ -1,13 +1,13 @@
 // Keeps the library in PL Studio and the one of the language itself together:
-//   npm run library -- compare ../amerta-lang   what is different, or not known here
-//   npm run library -- update ../amerta-lang    takes the sources of the library over
-//   npm run library -- run ../amerta-lang [names...]   its programs in the simulator, next to what they really print
+//   npm run library -- compare ../tetramorium-lang   what is different, or not known here
+//   npm run library -- update ../tetramorium-lang    takes the sources of the library over
+//   npm run library -- run ../tetramorium-lang [names...]   its programs in the simulator, next to what they really print
 import fs from 'node:fs';
 import path from 'node:path';
 
 const FILE = path.join(import.meta.dirname, '../public/js/core/library/sources.js');
 const HEAD = `/**
- * The library of Amerta, as it stands in the language itself. It is not edited here:
+ * The library of Tetramorium, as it stands in the language itself. It is not edited here:
  * \`npm run library -- update <folder>\` takes it over from there, and \`compare\` says what is new.
  */
 export const SOURCES = {
@@ -21,7 +21,7 @@ if (!['compare', 'update', 'run'].includes(command) || !folder) {
 
 const own = path.join(folder, 'src/library');
 /** The modules of the language, by name. */
-const theirs = () => Object.fromEntries(fs.readdirSync(own).filter((f) => f.endsWith('.amt')).sort().map((f) => [f.slice(0, -4), fs.readFileSync(path.join(own, f), 'utf8')]));
+const theirs = () => Object.fromEntries(fs.readdirSync(own).filter((f) => f.endsWith('.terium')).sort().map((f) => [f.slice(0, -'.terium'.length), fs.readFileSync(path.join(own, f), 'utf8')]));
 
 if (command === 'update') {
   const quoted = (text) => `\`${text.replace(/[\\`]|\$\{/g, '\\$&')}\``;

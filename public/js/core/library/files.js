@@ -107,7 +107,7 @@ function rename(rt, [from, to], loc) {
 /** A folder or a file that goes when the running actor ends. */
 const temporary = (isFolder) => (rt) => {
   rt.temporary = (rt.temporary ?? 0) + 1;
-  const path = `/tmp/amerta-${rt.temporary.toString(16).padStart(16, '0')}`, { current } = rt;
+  const path = `/tmp/terium-${rt.temporary.toString(16).padStart(16, '0')}`, { current } = rt;
   foldersOf(rt);
   if (isFolder) rt.folders.add(path); else put(rt, path, '');
   (current.ends ??= []).push(() => remove(rt, path));
