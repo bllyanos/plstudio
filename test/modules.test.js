@@ -4,10 +4,10 @@ import { runTests } from '../public/js/core/engine.js';
 import { LIBRARY_DESIGN } from '../public/js/core/library/design.js';
 import { fails, preset, prints } from './helpers.js';
 
-const terium = (over) => ({ ...LIBRARY_DESIGN, ...over });
+const eciton = (over) => ({ ...LIBRARY_DESIGN, ...over });
 const files = (map) => Object.entries(map).map(([path, text]) => `# file: ${path}\n${text}\n`).join('\n');
 const users = {
-  'src/accounts.terium': `
+  'src/accounts.etn': `
 pub type SignUpError =
   | Taken
   | Failed(reason: String)
@@ -21,7 +21,7 @@ end
 pub actor Keeper(row: Row) do
   on Get() Row, do: row
 end`,
-  'src/sessions.terium': `
+  'src/sessions.etn': `
 pub type Refused =
   | Wrong
   | Failed(code: Int)
@@ -36,10 +36,10 @@ pub actor Keeper(row: Row) do
   on Get() Row, do: row
 end`,
 };
-const project = (main, more = {}) => files({ 'src/main.terium': `import io\nimport shop.accounts\nimport shop.sessions\n${main}`, ...users, ...more });
+const project = (main, more = {}) => files({ 'src/main.etn': `import io\nimport shop.accounts\nimport shop.sessions\n${main}`, ...users, ...more });
 
 test('modules can have types, servers and shapes with the same name', () => {
-  prints(terium(), project(`
+  prints(eciton(), project(`
 type Job =
   | Done
   | Failed(tries: Int)
@@ -76,21 +76,21 @@ end`), 'no name taken code 7 wrong after 3', 'Row { name: "ada" } Failed(1)', 'R
 
 test('a type has its module in front where its name is not enough', () => {
   const main = (type) => project(`fn show(row: ${type}) String, do: row.name\nfn main() do\n  io.print(show(accounts.Row(name: "x")))\nend`);
-  prints(terium(), main('accounts.Row'), 'x');
-  fails(terium(), main('Row'), 'link', /`Row` is in `accounts` and in `sessions`: say which one is meant, as in `accounts.Row`/);
-  fails(terium(), main('sessions.Row'), 'check', /Row has no field `name`|expected|Row/);
+  prints(eciton(), main('accounts.Row'), 'x');
+  fails(eciton(), main('Row'), 'link', /`Row` is in `accounts` and in `sessions`: say which one is meant, as in `accounts.Row`/);
+  fails(eciton(), main('sessions.Row'), 'check', /Row has no field `name`|expected|Row/);
   // One that is declared here comes first.
-  prints(terium(), project('struct Row do\n  size: Int\nend\nfn main() do\n  io.print(Row(size: 1), accounts.Row(name: "x"))\nend'), 'Row { size: 1 } Row { name: "x" }');
+  prints(eciton(), project('struct Row do\n  size: Int\nend\nfn main() do\n  io.print(Row(size: 1), accounts.Row(name: "x"))\nend'), 'Row { size: 1 } Row { name: "x" }');
 });
 
 test('a pattern never means a shape of another type', () => {
-  fails(terium(), project('fn main() do\n  match sessions.start(1) do\n    Ok(_) -> io.print("ok")\n    Err(Taken) -> io.print("no")\n    Err(_) -> io.print("other")\n  end\nend'), 'check', /Taken belongs to SignUpError, not to Refused/);
-  fails(terium(), project('fn main() do\n  match sessions.start(1) do\n    Ok(_) -> io.print("ok")\n    Err(Failed(reason:)) -> io.print(reason)\n    Err(_) -> io.print("other")\n  end\nend'), 'check', /belongs to|has no field `reason`/);
+  fails(eciton(), project('fn main() do\n  match sessions.start(1) do\n    Ok(_) -> io.print("ok")\n    Err(Taken) -> io.print("no")\n    Err(_) -> io.print("other")\n  end\nend'), 'check', /Taken belongs to SignUpError, not to Refused/);
+  fails(eciton(), project('fn main() do\n  match sessions.start(1) do\n    Ok(_) -> io.print("ok")\n    Err(Failed(reason:)) -> io.print(reason)\n    Err(_) -> io.print("other")\n  end\nend'), 'check', /belongs to|has no field `reason`/);
 });
 
 test('tests use the names of their modules as well', () => {
-  const code = project('fn main() do\n  io.print("-")\nend', { 'tests/shop_test.terium': 'import assert\nimport shop.accounts\nimport shop.sessions\ntest "each keeps its own" do\n  assert.equal(accounts.add(""), Err(accounts.Failed(reason: "no name")))\n  assert.equal(sessions.start(1), Err(sessions.Failed(code: 7)))\nend' });
-  const { results, error } = runTests(code, terium());
+  const code = project('fn main() do\n  io.print("-")\nend', { 'tests/shop_test.etn': 'import assert\nimport shop.accounts\nimport shop.sessions\ntest "each keeps its own" do\n  assert.equal(accounts.add(""), Err(accounts.Failed(reason: "no name")))\n  assert.equal(sessions.start(1), Err(sessions.Failed(code: 7)))\nend' });
+  const { results, error } = runTests(code, eciton());
   assert.equal(error, null, error?.message);
   assert.deepEqual(results.map((r) => r.error), [null]);
 });

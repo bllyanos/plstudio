@@ -2,7 +2,7 @@ import { toBase64 } from '../formats.js';
 import { Bytes } from '../values.js';
 
 /**
- * HTTP/1.1 and WebSocket as bytes, for both sides, and nothing about actors. It is as strict as Tetramorium
+ * HTTP/1.1 and WebSocket as bytes, for both sides, and nothing about actors. It is as strict as Eciton
  * itself: what two programs could read in two ways is refused.
  */
 
