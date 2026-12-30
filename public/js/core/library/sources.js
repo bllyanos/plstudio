@@ -1,5 +1,5 @@
 /**
- * The library of Tetramorium, as it stands in the language itself. It is not edited here:
+ * The library of Eciton, as it stands in the language itself. It is not edited here:
  * `npm run library -- update <folder>` takes it over from there, and `compare` says what is new.
  */
 export const SOURCES = {
@@ -58,7 +58,7 @@ pub extern fn address[R](caller: Caller[R]) Address
 ## \`.tgz\`. Links are kept as links, and never followed. The file is there when it is complete, and replaces an old one.
 ## A zip has room for 4 GB and 65,534 files.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## _ = archives.pack("site", "site.tar.gz")
 ## \`\`\`
 pub extern fn pack(folder: String, path: String) Result[Void, String]
@@ -66,7 +66,7 @@ pub extern fn pack(folder: String, path: String) Result[Void, String]
 ## Unpacks an archive into a folder, which is created if it does not exist. The content says whether it is a zip, a tar or a
 ## \`.tar.gz\`. No more than 1 GB comes out.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## _ = archives.unpack("upload.zip", "films")
 ## \`\`\`
 pub fn unpack(path: String, folder: String) Result[Void, String], do: unpack(path, folder, 1_000_000_000)
@@ -83,7 +83,7 @@ pub extern fn unpack(path: String, folder: String, most: Int) Result[Void, Strin
 
 ## Creates a zip of files, by their names. The same files always result in the same bytes.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## packed = archives.zip({"a.txt": b"one", "folder/b.txt": b"two"})?
 ## archives.unzip(packed, 1_000)?["folder/b.txt"]  # => b"two"
 ## \`\`\`
@@ -103,7 +103,7 @@ pub extern fn untar(data: Bytes, most: Int) Result[Map[String, Bytes], String]
 
   args: `# Parses command-line arguments into a struct: each field is an option, and its type decides which values are valid.
 #
-# \`\`\`terium
+# \`\`\`eciton
 # ## Counts words.
 # struct Options do
 #   ## What to read.
@@ -365,17 +365,17 @@ pub extern fn is_true(ok: Bool)
 pub extern fn equal[A](got: A, want: A)
 `,
 
-  assets: `# Files embedded into the program at compile time: pages, templates, migrations, pictures. So \`terium run\` and
-# an executable from \`terium build\` have the same ones, and there are no extra files
+  assets: `# Files embedded into the program at compile time: pages, templates, migrations, pictures. So \`eciton run\` and
+# an executable from \`eciton build\` have the same ones, and there are no extra files
 # to deploy.
 #
-# \`\`\`terium
+# \`\`\`eciton
 # PAGE = assets.text("templates/page.html")
 #
 # fn main(), do: io.print(strings.replace(PAGE, "{name}", "Ada"))  # => <h1>Hello Ada</h1>
 # \`\`\`
 #
-# A path is relative to the folder with the \`terium.toml\`, or to that of the package that it is written in. It has
+# A path is relative to the folder with the \`eciton.toml\`, or to that of the package that it is written in. It has
 # to be a literal, and a missing file is a compile-time error. Later changes on the disk
 # do not affect a running program.
 #
@@ -391,7 +391,7 @@ pub extern fn bytes(path: String) Bytes
 ## Returns all files in a folder, recursively, as a map from relative path to contents, sorted by
 ## name. Hidden files, whose names start with a dot, are left out.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## MIGRATIONS = assets.folder("migrations")
 ##
 ## fn main(), do: io.print(maps.keys(MIGRATIONS))  # => ["1_users.sql", "2_notes.sql"]
@@ -410,7 +410,7 @@ pub extern fn is_empty(data: Bytes) Bool
 
 ## Returns the byte at the index \`position\`, from 0 to 255, or \`None\` if it is out of bounds. Indices start at 0.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## bytes.at(b"abc", 0)  # => Some(97)
 ## \`\`\`
 pub extern fn at(data: Bytes, position: Int) Option[Int]
@@ -418,14 +418,14 @@ pub extern fn at(data: Bytes, position: Int) Option[Int]
 ## Returns the slice from the index \`from\` up to \`to\`, exclusive. Indices out of bounds are
 ## clamped. The slice shares the underlying buffer, so nothing is copied.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## bytes.slice(b"abcd", 1, 3)  # => b"bc"
 ## \`\`\`
 pub extern fn slice(data: Bytes, from: Int, to: Int) Bytes
 
 ## Returns the index of the first occurrence of \`part\`, or \`None\` if there is none.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## bytes.find(b"abc", b"c")  # => Some(2)
 ## \`\`\`
 pub extern fn find(data: Bytes, part: Bytes) Option[Int]
@@ -438,7 +438,7 @@ pub extern fn starts_with(data: Bytes, start: Bytes) Bool
 
 ## Concatenates a list of \`Bytes\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## bytes.join([b"a", b"b"])  # => b"ab"
 ## \`\`\`
 pub extern fn join(parts: List[Bytes]) Bytes
@@ -451,8 +451,8 @@ pub extern fn to_list(data: Bytes) List[U8]
 
 ## Encodes bytes as Base64, with four characters for three bytes. JSON has no type for binary data, so it needs this.
 ##
-## \`\`\`terium
-## bytes.to_base64(b"terium")  # => "dGVyaXVt"
+## \`\`\`eciton
+## bytes.to_base64(b"eciton")  # => "ZWNpdG9u"
 ## \`\`\`
 pub extern fn to_base64(data: Bytes) String
 
@@ -462,7 +462,7 @@ pub extern fn from_base64(text: String) Result[Bytes, String]
 ## Encodes bytes as Base64 for URLs and file names, as in a JSON Web Token: with \`-\` and \`_\` instead of \`+\` and \`/\`, and without \`=\`
 ## at the end.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## bytes.to_base64_url(b"\\xfb\\xff~")  # => "-_9-"
 ## \`\`\`
 pub fn to_base64_url(data: Bytes) String do
@@ -482,7 +482,7 @@ end
 ## Compresses bytes with gzip, the format of \`.gz\` files. Data with repetitions gets small, like text and JSON, while
 ## pictures and videos are compressed already.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## packed = bytes.gzip(b"many many many words")
 ## bytes.gunzip(packed, 1000)  # => Ok(b"many many many words")
 ## \`\`\`
@@ -499,7 +499,7 @@ pub extern fn deflate(data: Bytes) Bytes
 ## Decompresses DEFLATE data, up to \`most\` bytes. What follows after its end is ignored, like the checksum of zlib. Zlib
 ## has two bytes in front, which have to be cut off:
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## zlib = bytes.from_base64("eJzLSM3JyQcABiwCFQ==") |> results.unwrap
 ## bytes.inflate(bytes.slice(zlib, 2, bytes.length(zlib)), 1000)  # => Ok(b"hello")
 ## \`\`\`
@@ -507,7 +507,7 @@ pub extern fn inflate(data: Bytes, most: Int) Result[Bytes, String]
 
 ## Encodes bytes as hexadecimal, with two digits for each byte, like \`ff00\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## bytes.to_hex(b"az")  # => "617a"
 ## \`\`\`
 pub extern fn to_hex(data: Bytes) String
@@ -518,7 +518,7 @@ pub extern fn from_hex(text: String) Result[Bytes, String]
 
   clib: `# Command-line programs with subcommands, like \`git add\` and \`git log\`.
 #
-# \`\`\`terium
+# \`\`\`eciton
 # ## Writes a note down.
 # struct Add do
 #   ## What to write.
@@ -636,7 +636,7 @@ end
 # they run, and share registries. Nodes discover each other, so scaling out means only
 # starting one more.
 #
-# \`\`\`terium
+# \`\`\`eciton
 # registry rooms: Room across nodes
 #
 # fn main() do
@@ -706,7 +706,7 @@ extern fn home(address: Address) Option[Node]
 extern fn is_heard(topic: String) Bool
 extern fn numbers() String
 
-## The metrics of a node, as \`terium top\` shows them. Counters are cumulative from the start of the program,
+## The metrics of a node, as \`eciton top\` shows them. Counters are cumulative from the start of the program,
 ## so the difference between two reports is what happened in between. Times are in nanoseconds, and
 ## memory is in bytes.
 pub struct Report do
@@ -741,7 +741,7 @@ end
 ## All crashes of the same kind of actor at the same place in the code, in a \`Report\`.
 pub struct Crash do
   name: String
-  ## The source location, like \`src/shop.terium:45\`. Empty if it is unknown.
+  ## The source location, like \`src/shop.etn:45\`. Empty if it is unknown.
   place: String
   ## The reason of the last crash. It can contain user input, and is truncated.
   reason: String
@@ -779,7 +779,7 @@ pub struct Way do
   unsent: Int
 end
 
-REPORTS: Topic[Report] = topics.across_nodes("terium.reports")
+REPORTS: Topic[Report] = topics.across_nodes("eciton.reports")
 
 ## Makes this program a node of a cluster. It does not block until others are there: alone, it works like any
 ## program, and keeps looking for them. From here on, registries \`across nodes\` are shared by all
@@ -978,7 +978,7 @@ SHORT = {
 ## - If both the day of the month and the day of the week are restricted, one of them is enough, as in every cron.
 ## - \`@hourly\`, \`@daily\`, \`@weekly\`, \`@monthly\` and \`@yearly\` are short forms.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## cron.parse("*/15 9-17 * * mon-fri") |> results.is_ok  # => true
 ## cron.parse("61 * * * *")  # => Err("\`61\` is no minute, which goes from 0 to 59")
 ## \`\`\`
@@ -1046,7 +1046,7 @@ end
 ## When clocks are set forward, a time that is skipped is due as much later. When they are set back, a time that occurs
 ## twice is due once, but a schedule for every hour goes on as if nothing had happened.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## cron.parse("0 3 * * *") |> results.map(nightly -> cron.next_after(nightly, 0, results.unwrap(time.zone("UTC"))))  # => Ok(Some(10800000))
 ## \`\`\`
 pub fn next_after(schedule: Schedule, moment: Int, zone: Zone) Option[Int] do
@@ -1093,7 +1093,7 @@ end
 ## - If the last run is still going, the next one is skipped, with a warning in the log.
 ## - Times that pass while the program is not running are lost. \`jobs.schedule\` makes up for them.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## supervisor App do
 ##   restart one
 ##   child Cron(nightly(), time.local_zone(), () -> io.print("cleaning up"))
@@ -1152,7 +1152,7 @@ end
   crypto: `# Cryptography: hashes, passwords, tokens, signatures and encryption. Inputs and outputs are \`Bytes\`, and
 # \`bytes.to_hex\` or \`bytes.to_base64\` convert them to strings.
 #
-# \`\`\`terium
+# \`\`\`eciton
 # stored = crypto.hash_password("correct horse")
 # crypto.is_password("correct horse", stored)     # => true
 # \`\`\`
@@ -1234,7 +1234,7 @@ pub extern fn open(key: Bytes, sealed: Bytes) Result[Bytes, String]
   csv: `# Encoding and decoding of CSV, the format of spreadsheets and exports (RFC 4180). A row can be read directly into a struct,
 # whose fields are named in the first line:
 #
-# \`\`\`terium
+# \`\`\`eciton
 # #| struct Order do
 # #|   item: String
 # #|   @csv.Name("unit price")
@@ -1310,7 +1310,7 @@ pub extern fn build[A](header: List[String], cells: List[String]) Result[A, Stri
 ## Encodes structs as CSV, with the names of the fields in the first line. \`None\` is an empty cell. Lines
 ## end with \`\\r\\n\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## #| struct Item do
 ## #|   name: String
 ## #|   count: Int
@@ -1335,7 +1335,7 @@ pub extern fn cells[A](row: A) List[String]
 
 ## Encodes the cells of one row, with a line break at the end. Good for writing row by row.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## csv.line(["tea", "2.50", "a \\"big\\" cup"])  # => "tea,2.50,\\"a \\"\\"big\\"\\" cup\\"\\r\\n"
 ## \`\`\`
 pub fn line(cells: List[String]) String, do: line(cells, ",")
@@ -1366,7 +1366,7 @@ end
 
 ## Parses CSV into its rows, each a list of cells. The first line is a row like any other, and rows can have different lengths.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## csv.parse("a,b\\n1,\\"2,5\\"\\n")       # => Ok([["a", "b"], ["1", "2,5"]])
 ## csv.parse("a;b\\n1;2,5\\n", ";")    # => Ok([["a", "b"], ["1", "2,5"]])
 ## csv.parse("a,b\\n1,\\"2\\n")          # => Err("line 2: this quote has no end")
@@ -1386,7 +1386,7 @@ end
 ## Reads a large file row by row into structs, without having all of it in memory. \`f\` gets the accumulator, which starts as \`first\`, and
 ## a row, and an \`Err\` ends it at once.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## #| struct Order do
 ## #|   price: Decimal
 ## #| end
@@ -1461,7 +1461,7 @@ end
 ## Reads the next piece of the data, which can end anywhere. Returns the rows that are complete now, and the reader for the next piece. A row
 ## has at most 1 MB.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## fn main() do
 ##   io.print(count(csv.reader(), [b"a,b\\n1,", b"2\\n3,4"], 0))  # => Ok(3)
 ## end
@@ -1599,7 +1599,7 @@ import udp
 ## Returns the IP addresses of a host, sorted. The operating system looks them up, so names from \`/etc/hosts\` are found
 ## too. The timeout is 5 seconds.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## dns.addresses("127.0.0.1")  # => Ok(["127.0.0.1"])
 ## \`\`\`
 pub extern fn addresses(host: String) Result[List[String], String]
@@ -1790,7 +1790,7 @@ end
 # file. To read or write step by step, open the file with \`files.open\`. An open file is an actor, so
 # several actors can share it, one message after the other, and it is closed when the actor that opened it ends:
 #
-# \`\`\`terium
+# \`\`\`eciton
 # log = files.open("app.log", Adding)?
 # call WriteLine("ready") on log?
 # \`\`\`
@@ -1857,7 +1857,7 @@ pub extern fn write_bytes_atomic(path: String, data: Bytes) Result[Void, String]
 ## Creates an empty folder for temporary files and returns its path. Only this user can open it, and it is deleted
 ## with everything in it when the actor that called this ends.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## folder = files.temp_folder()?
 ## files.write("#{folder}/notes.txt", "gone soon")?
 ## \`\`\`
@@ -1886,7 +1886,7 @@ end
 
 ## Returns the metadata of a file or folder. Symbolic links are followed.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## files.info("/")?.kind  # => Folder
 ## \`\`\`
 pub extern fn info(path: String) Result[Info, String]
@@ -1900,10 +1900,10 @@ pub extern fn entries(folder: String) Result[List[Info], String]
 ## Returns everything in a folder, recursively and sorted, each folder before what is in it. Symbolic links
 ## are not followed.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## #| import maps
 ## entries = files.walk("programs")?
-## sources = entries |> lists.filter(one -> paths.extension(one.path) == "terium")
+## sources = entries |> lists.filter(one -> paths.extension(one.path) == "etn")
 ## #| _ = sources
 ## \`\`\`
 pub fn walk(folder: String) Result[List[Info], String], do: walk(folder, _ -> true)
@@ -1925,7 +1925,7 @@ end
 ## Returns the paths of all files and folders that match a pattern as in \`paths.matches\`, sorted. Folders that
 ## cannot be read are skipped. \`**\` does not follow symbolic links.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## files.glob("docs/guide/w*.md")  # => ["docs/guide/web-apps.md", "docs/guide/web.md"]
 ## \`\`\`
 pub fn glob(pattern: String) List[String] do
@@ -2059,14 +2059,14 @@ end
   html: `# HTML templates for web pages. \`html"..."\` has the type \`Html\`, and interpolated values are escaped,
 # which prevents cross-site scripting (XSS):
 #
-# \`\`\`terium
+# \`\`\`eciton
 # name = "<script>alert(1)</script>"
 # html"<p>Hello #{name}</p>".value      # => "<p>Hello &lt;script&gt;alert(1)&lt;/script&gt;</p>"
 # \`\`\`
 #
 # A value of type \`Html\` is inserted unescaped, and so is a list of them:
 #
-# \`\`\`terium
+# \`\`\`eciton
 # rows = ["tea", "cake"] |> lists.map(name -> html"<li>#{name}</li>")
 # html"<ul>#{rows}</ul>".value          # => "<ul><li>tea</li><li>cake</li></ul>"
 # \`\`\`
@@ -2085,7 +2085,7 @@ pub newtype Html = String
 ## Embeds a value for the scripts of a page, as JSON in an element with this \`id\`. A script reads it with
 ## \`JSON.parse(document.getElementById("cart").textContent)\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## html.data("cart", ["</script>"]).value  # => "<script type=\\"application/json\\" id=\\"cart\\">[\\"\\\\u003c/script>\\"]</script>"
 ## \`\`\`
 pub fn data[A](id: String, value: A) Html do
@@ -2196,7 +2196,7 @@ end
 ## \`Err\` stops it at once. With a status outside of 200 to 299 nothing is streamed: then the
 ## response has its body, and \`f\` is not called. \`timeout\` applies to each piece.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## #| import bytes
 ## #| import http
 ## fn size_of(url: String) Result[Int, String] do
@@ -2249,7 +2249,7 @@ end
 ## server reads more slowly (backpressure). On an \`Err\` or a crash the request is aborted, so the server never takes
 ## a partial body for a complete one, and \`http.send\` returns that \`Err\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## #| import http
 ## #| import strings
 ## fn count(out: Address[Stream], n: Int) Result[Void, String] do
@@ -2423,7 +2423,7 @@ pub fn body_text(request: Request) Result[String, String], do: strings.from_byte
 ## positions, so a line can span two of them. The total size is unlimited. Waiting
 ## for them does not count towards \`actors.limit_time\`, but after a minute without data it fails with a timeout.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## #| import bytes
 ## #| import http
 ## fn size_of(request: Request) Result[Int, String] do
@@ -2483,7 +2483,7 @@ pub fn bytes(body: Bytes, kind: String) Response, do: Response(headers: [("conte
 ## extension. Nothing outside of \`files\` can be reached. If the client has the file cached already, the response is
 ## a 304 without a body.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## PUBLIC = assets.folder("public")
 ##
 ## fn route(request: Request) Response
@@ -2523,7 +2523,7 @@ end
 ## The path is used as it is, so validate user input first. Segments of \`request.path\`
 ## never lead out of a folder (path traversal):
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## #| import http
 ## fn route(request: Request) Response
 ## fn route(Request(method: "GET", path: ["films", name], ..) as request), do: http.file(request, "films/#{name}")
@@ -2763,7 +2763,7 @@ end
 ## If the client disconnects, \`make\` is stopped, and its \`defer\` still runs. If it
 ## crashes, the connection is aborted, so the client never takes a partial body for a complete one.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## #| import http
 ## #| import strings
 ## fn count(out: Address[Stream], n: Int) Void do
@@ -2789,7 +2789,7 @@ end
 ## with \`new EventSource("/news")\`, which reconnects if the connection breaks. Every event is
 ## created with \`http.event\`. If other actors send the events, \`make\` passes them the stream, and waits:
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## #| import http
 ## #| import time
 ## #| actor News do
@@ -2859,7 +2859,7 @@ end
 ## Returns the route with cross-origin access for pages of other sites (CORS). It also answers the preflight
 ## requests with \`OPTIONS\`, in which browsers ask for permission:
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## #| import http
 ## #| fn route(_: Request) Response, do: http.status(404)
 ## fn main(), do: http.serve(8080, route |> http.cors(http.Cors(origins: ["https://app.example.com"])))
@@ -2913,7 +2913,7 @@ fn with_vary(response: Response) Response, do: response with (headers: lists.app
 ## WebSocket is checked. Forms need no CSRF token for this, as browsers send the origin of a request
 ## themselves. Clients that are no browsers do not, and are allowed.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## #| import http
 ## #| fn route(_: Request) Response, do: http.status(404)
 ## fn main(), do: http.serve(8080, http.same_origin(route))
@@ -2957,7 +2957,7 @@ end
 ## share of \`each\` milliseconds is over: with \`Limiter(10, 60_000)\` every six seconds. So nobody gets more than
 ## twice \`most\` in any such interval.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## registry limiters: Limiter
 ##
 ## supervisor App do
@@ -3025,7 +3025,7 @@ end
 ## Returns the route with rate limiting: \`key\` returns the key of a request for the limiter. Above the limit, a client
 ## gets a 429, which says when to retry:
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## #| import http
 ## #| fn route(_: Request) Response, do: http.status(404)
 ## #| registry limiters: Limiter
@@ -3058,7 +3058,7 @@ end
 ## \`start\` returns the actor that receives the messages, and it is running when this
 ## function returns:
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## #| import http
 ## #| import io
 ## actor Listener(socket: Address[WebSocket]) do
@@ -3095,7 +3095,7 @@ end
 
 ## The same over TLS, for \`https://\` and \`wss://\`:
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## #| import http
 ## #| fn route(_: Request) Response, do: http.status(404)
 ## #| fn start() do
@@ -3886,7 +3886,7 @@ end
 
   ids: `# UUIDs: identifiers with 128 bits that can be made anywhere without asking anybody, as RFC 9562 defines them.
 #
-# \`\`\`terium
+# \`\`\`eciton
 # #| struct Order do
 # #|   id: Uuid
 # #|   item: String
@@ -3938,7 +3938,7 @@ end
 
 ## Parses a UUID of any version, in small or capital letters. Returns \`None\` if \`text\` is something else.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## ids.parse("F47AC10B-58CC-4372-A567-0E02B2C3D479")  # => Some(Uuid("f47ac10b-58cc-4372-a567-0e02b2c3d479"))
 ## ids.parse("f47ac10b")                              # => None
 ## \`\`\`
@@ -3948,7 +3948,7 @@ fn is_uuid(text: String) Bool, do: regex.matches(text, r"[0-9a-fA-F]{8}(-[0-9a-f
 
 ## Returns the moment that a UUID of version 7 begins with, or \`None\` for all others.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## ids.parse("017f22e2-79b0-7cc3-98c4-dc0c0c07398f") |> options.then(ids.moment) |> options.map(time.to_iso)  # => Some("2022-02-22T19:22:22.000Z")
 ## \`\`\`
 pub fn moment(id: Uuid) Option[Int] do
@@ -3977,7 +3977,7 @@ pub extern fn write(text: String)
 ## Reads the next line from standard input. Returns \`None\` at the end of the input.
 pub extern fn read_line() Option[String]
 
-## Reads standard input until its end: \`terium run count.terium < words.txt\`.
+## Reads standard input until its end: \`eciton run count.etn < words.txt\`.
 pub extern fn read_all() String
 
 ## Prints a value for debugging, in the syntax of the language with the names of its fields, and returns
@@ -3989,7 +3989,7 @@ pub extern fn inspect[A](value: A, label: String) A
   jobs: `# A persistent job queue for background work: jobs are stored in a database until they are done, also if the
 # program ends in between.
 #
-# \`\`\`terium
+# \`\`\`eciton
 # #| struct Email do
 # #|   to: String
 # #|   text: String
@@ -4001,7 +4001,7 @@ pub extern fn inspect[A](value: A, label: String) A
 #
 # A \`Worker\` runs them, as a child of a supervisor:
 #
-# \`\`\`terium
+# \`\`\`eciton
 # supervisor App(work: Work) do
 #   restart one
 #   child jobs.Worker(work, 4)
@@ -4112,7 +4112,7 @@ pub fn queue[A](db: Address[Statements], name: String) Result[Queue[A], String] 
   Ok(Queue(db:, name:, is_postgres:))
 end
 
-# A table of Tetramorium 0.4 has no such column, and SQLite cannot add one only if it is missing.
+# A table of Eciton 0.4 has no such column, and SQLite cannot add one only if it is missing.
 fn add_schedule(db: Address[Statements]) Result[Void, String] do
   found: Option[Int] = call First("select count(*) from pragma_table_info('_jobs') where name = 'schedule'") on db?
   if found == Some(0) do
@@ -4184,7 +4184,7 @@ end
 ## \`repeat\`. The times are stored in the database, so the next run is not forgotten when the program ends: one that was
 ## missed in the meantime runs at the next start, and several are made up for by a single one.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## #| struct Report do
 ## #|   kind: String
 ## #| end
@@ -4499,7 +4499,7 @@ pub fn as_map(_), do: None
   kv: `# A persistent key-value store, for data that needs no tables of its own: settings,
 # sessions, carts, counters. It is stored in a database of \`sqlite\`, next to the other tables.
 #
-# \`\`\`terium
+# \`\`\`eciton
 # #| struct Cart do
 # #|   items: List[String]
 # #| end
@@ -4669,7 +4669,7 @@ PATIENCE = 60_000
 ## Calls \`tell\` for every change in a store, until the calling actor ends, or the returned address gets a
 ## \`Close\`. \`tell\` usually sends a message, of a type that the receiver chooses:
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## #| import io
 ## #| import kv
 ## #| struct Cart do
@@ -4867,12 +4867,12 @@ end
 
   lists: `# Lists: ordered, immutable collections. Every function that changes a list returns a new one.
 
-# Functions that take a function are written in Tetramorium, so they are preempted and can crash like any
+# Functions that take a function are written in Eciton, so they are preempted and can crash like any
 # other code. A list is mutated in place as long as it is uniquely referenced.
 
 ## Returns the number of items in \`list\`, in constant time.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## lists.length(["a", "b"])  # => 2
 ## \`\`\`
 pub extern fn length[A](list: List[A]) Int
@@ -4882,14 +4882,14 @@ pub extern fn is_empty[A](list: List[A]) Bool
 
 ## Returns the item at the index \`position\`, or \`None\` if it is out of bounds. Takes constant time.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## lists.get(["a", "b"], 1)  # => Some("b")
 ## \`\`\`
 pub extern fn get[A](list: List[A], position: Int) Option[A]
 
 ## Returns the first item, or \`None\` if \`list\` is empty.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## lists.first([3, 1, 2])  # => Some(3)
 ## \`\`\`
 pub fn first[A](list: List[A]) Option[A], do: get(list, 0)
@@ -4899,14 +4899,14 @@ pub fn last[A](list: List[A]) Option[A], do: get(list, length(list) - 1)
 
 ## Returns \`true\` if \`item\` is in \`list\`. Takes linear time.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## lists.contains([1, 2], 2)  # => true
 ## \`\`\`
 pub extern fn contains[A](list: List[A], item: A) Bool
 
 ## Returns \`list\` with \`item\` added at the end.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## [1, 2] |> lists.append(3)  # => [1, 2, 3]
 ## \`\`\`
 pub extern fn append[A](list: List[A], item: A) List[A]
@@ -4914,14 +4914,14 @@ pub extern fn append[A](list: List[A], item: A) List[A]
 ## Returns \`list\` with the item at the index \`position\` replaced. An index out of bounds is a crash, as with \`list[9]\`. It
 ## takes constant time if \`list\` is uniquely referenced, and else copies it.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## ["a", "b"] |> lists.put(1, "z")  # => ["a", "z"]
 ## \`\`\`
 pub extern fn put[A](list: List[A], position: Int, item: A) List[A]
 
 ## Returns \`list\` with \`item\` inserted before the index \`position\`. Indices out of bounds are clamped.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## ["a", "c"] |> lists.insert(1, "b")  # => ["a", "b", "c"]
 ## \`\`\`
 pub fn insert[A](list: List[A], position: Int, item: A) List[A] do
@@ -4930,7 +4930,7 @@ end
 
 ## Returns \`list\` without the item at the index \`position\`. If it is out of bounds, nothing is removed.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## ["a", "b", "c"] |> lists.remove(1)  # => ["a", "c"]
 ## \`\`\`
 pub fn remove[A](list: List[A], position: Int) List[A] do
@@ -4939,28 +4939,28 @@ end
 
 ## Returns a list with \`item\` as often as \`times\` says.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## lists.repeat(0, 3)  # => [0, 0, 0]
 ## \`\`\`
 pub fn repeat[A](item: A, times: Int) List[A], do: map(1..times, _ -> item)
 
 ## Returns the items of \`list\` in reverse order.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## lists.reverse([1, 2, 3])  # => [3, 2, 1]
 ## \`\`\`
 pub extern fn reverse[A](list: List[A]) List[A]
 
 ## Joins the items into one string, with \`separator\` between them.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## ["a", "b"] |> lists.join(", ")  # => "a, b"
 ## \`\`\`
 pub extern fn join[A](list: List[A], separator: String) String
 
 ## Returns the sum of all items.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## lists.sum([1, 2, 3])  # => 6
 ## \`\`\`
 pub extern fn sum[A: Num](list: List[A]) A
@@ -4968,14 +4968,14 @@ pub extern fn sum[A: Num](list: List[A]) A
 ## Sorts \`list\` in ascending order. The sort is stable: equal items keep their order. A \`Float\` that is not a
 ## number, like the root of -1, comes last.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## lists.sort([3, 1, 2])  # => [1, 2, 3]
 ## \`\`\`
 pub extern fn sort[A: Ord](list: List[A]) List[A]
 
 ## Sorts \`list\` in ascending order by the key that \`f\` returns for each item. The sort is stable.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## ["ccc", "a", "bb"] |> lists.sort_by(strings.length)  # => ["a", "bb", "ccc"]
 ## \`\`\`
 pub fn sort_by[A, B: Ord](list: List[A], f: fn(A) B) List[A], do: sort_with(list, map(list, f))
@@ -4985,7 +4985,7 @@ extern fn sort_with[A, B](list: List[A], keys: List[B]) List[A]
 ## Searches a sorted list in logarithmic time. Returns \`Ok\` with the index of \`item\`, or \`Err\` with the index where it
 ## would have to be inserted. Of equal items it finds the first.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## lists.binary_search([1, 3, 5], 3)  # => Ok(1)
 ## lists.binary_search([1, 3, 5], 4)  # => Err(2)
 ## \`\`\`
@@ -4993,7 +4993,7 @@ pub fn binary_search[A: Ord](list: List[A], item: A) Result[Int, Int], do: binar
 
 ## The same for a list that is sorted by the key that \`f\` returns for each item.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## [("jam", 3), ("tea", 5)] |> lists.binary_search_by("tea", (name, _) -> name)  # => Ok(1)
 ## \`\`\`
 pub fn binary_search_by[A, B: Ord](list: List[A], key: B, f: fn(A) B) Result[Int, Int] do
@@ -5016,7 +5016,7 @@ end
 
 ## Inserts \`item\` into a sorted list, so that it stays sorted. To add many items, append them all and sort once.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## [1, 3, 5] |> lists.insert_sorted(4)  # => [1, 3, 4, 5]
 ## \`\`\`
 pub fn insert_sorted[A: Ord](list: List[A], item: A) List[A] do
@@ -5028,7 +5028,7 @@ end
 
 ## Applies a function to every item.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## [1, 2] |> lists.map(n -> n * 10)  # => [10, 20]
 ## \`\`\`
 pub fn map[A, B](list: List[A], f: fn(A) B) List[B], do: map_from(list, f, 0, [])
@@ -5043,7 +5043,7 @@ end
 
 ## Returns the items for which \`f\` returns \`true\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## [1, 2, 3] |> lists.filter(n -> n > 1)  # => [2, 3]
 ## \`\`\`
 pub fn filter[A](list: List[A], f: fn(A) Bool) List[A], do: filter_from(list, f, 0, [])
@@ -5062,7 +5062,7 @@ end
 
 ## Applies \`f\` to every item, and keeps the values that it returns in \`Some\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## ["1", "x", "3"] |> lists.filter_map(strings.parse_int)  # => [1, 3]
 ## \`\`\`
 pub fn filter_map[A, B](list: List[A], f: fn(A) Option[B]) List[B], do: filter_map_from(list, f, 0, [])
@@ -5079,7 +5079,7 @@ end
 
 ## Applies \`f\`, which returns a list, to every item, and concatenates the results.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## ["a b", "c"] |> lists.flat_map(line -> strings.split(line, " "))  # => ["a", "b", "c"]
 ## \`\`\`
 pub fn flat_map[A, B](list: List[A], f: fn(A) List[B]) List[B], do: flat_map_from(list, f, 0, [])
@@ -5094,14 +5094,14 @@ end
 
 ## Concatenates a list of lists into one list.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## lists.flatten([[1, 2], [], [3]])  # => [1, 2, 3]
 ## \`\`\`
 pub fn flatten[A](parts: List[List[A]]) List[A], do: flat_map(parts, part -> part)
 
 ## Splits \`list\` into the items for which \`f\` returns \`true\`, and all others.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## [1, 2, 3, 4] |> lists.partition(n -> n % 2 == 0)  # => ([2, 4], [1, 3])
 ## \`\`\`
 pub fn partition[A](list: List[A], f: fn(A) Bool) (List[A], List[A]), do: partition_from(list, f, 0, [], [])
@@ -5121,7 +5121,7 @@ end
 ## Groups the items by the key that \`f\` returns for each. Both the groups and the items in them
 ## keep the order of \`list\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## ["tea", "jam", "milk"] |> lists.group_by(strings.length)  # => {3: ["tea", "jam"], 4: ["milk"]}
 ## \`\`\`
 pub fn group_by[A, B](list: List[A], f: fn(A) B) Map[B, List[A]], do: group_from(list, f, 0, {})
@@ -5136,14 +5136,14 @@ end
 
 ## Removes duplicates. The first occurrence of each item stays, in the order of \`list\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## lists.unique([2, 1, 2, 3, 1])  # => [2, 1, 3]
 ## \`\`\`
 pub fn unique[A](list: List[A]) List[A], do: maps.keys(maps.from(map(list, item -> (item, true))))
 
 ## Removes items with the same key, which \`f\` returns for each. The first one of each key stays.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## ["tea", "jam", "milk"] |> lists.unique_by(strings.length)  # => ["tea", "milk"]
 ## \`\`\`
 pub fn unique_by[A, B](list: List[A], f: fn(A) B) List[A], do: unique_from(list, f, 0, {}, [])
@@ -5163,7 +5163,7 @@ end
 
 ## Counts how often each item occurs, in the order of their first occurrence.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## lists.frequencies(["tea", "jam", "tea"])  # => {"tea": 2, "jam": 1}
 ## \`\`\`
 pub fn frequencies[A](list: List[A]) Map[A, Int], do: reduce(list, {}, (all, item) -> maps.update(all, item, 1, n -> n + 1))
@@ -5171,14 +5171,14 @@ pub fn frequencies[A](list: List[A]) Map[A, Int], do: reduce(list, {}, (all, ite
 ## Creates a map from the key that \`f\` returns for each item to the item. If several have the same key, the last one wins.
 ## \`lists.group_by\` keeps them all.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## ["tea", "milk"] |> lists.index_by(strings.length)  # => {3: "tea", 4: "milk"}
 ## \`\`\`
 pub fn index_by[A, B](list: List[A], f: fn(A) B) Map[B, A], do: maps.from(map(list, item -> (f(item), item)))
 
 ## Returns the first item for which \`f\` returns \`true\`, or \`None\` if there is none.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## [1, 2, 3] |> lists.find(n -> n > 1)  # => Some(2)
 ## \`\`\`
 pub fn find[A](list: List[A], f: fn(A) Bool) Option[A] do
@@ -5192,7 +5192,7 @@ end
 
 ## Returns the index of the first item for which \`f\` returns \`true\`, or \`None\` if there is none.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## ["tea", "jam"] |> lists.find_index(name -> name == "jam")  # => Some(1)
 ## \`\`\`
 pub fn find_index[A](list: List[A], f: fn(A) Bool) Option[Int], do: index_from(list, f, 0)
@@ -5209,7 +5209,7 @@ end
 
 ## Returns \`true\` if \`f\` returns \`true\` for at least one item. It stops at the first one.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## [1, 2] |> lists.any(n -> n > 1)  # => true
 ## \`\`\`
 pub fn any[A](list: List[A], f: fn(A) Bool) Bool do
@@ -5223,7 +5223,7 @@ end
 
 ## Returns \`true\` if \`f\` returns \`true\` for every item, and also if \`list\` is empty.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## [1, 2] |> lists.all(n -> n > 1)  # => false
 ## \`\`\`
 pub fn all[A](list: List[A], f: fn(A) Bool) Bool do
@@ -5237,35 +5237,35 @@ end
 
 ## Returns the number of items for which \`f\` returns \`true\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## [1, 2, 3] |> lists.count(n -> n > 1)  # => 2
 ## \`\`\`
 pub fn count[A](list: List[A], f: fn(A) Bool) Int, do: reduce(list, 0, (sum, item) -> if f(item) do sum + 1 else sum end)
 
 ## Returns the largest item, or \`None\` if \`list\` is empty. Of equal items it is the first.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## lists.max([3, 9, 4])  # => Some(9)
 ## \`\`\`
 pub fn max[A: Ord](list: List[A]) Option[A], do: max_by(list, item -> item)
 
 ## Returns the smallest item, or \`None\` if \`list\` is empty. Of equal items it is the first.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## lists.min([3, 9, 4])  # => Some(3)
 ## \`\`\`
 pub fn min[A: Ord](list: List[A]) Option[A], do: min_by(list, item -> item)
 
 ## Returns the item with the largest key returned by \`f\`, or \`None\` if \`list\` is empty. Of equal keys the first wins.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## ["jam", "sugar", "tea"] |> lists.max_by(strings.length)  # => Some("sugar")
 ## \`\`\`
 pub fn max_by[A, B: Ord](list: List[A], f: fn(A) B) Option[A], do: best(list, f, (a, b) -> a > b)
 
 ## Returns the item with the smallest key returned by \`f\`, or \`None\` if \`list\` is empty. Of equal keys the first wins.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## ["sugar", "jam", "tea"] |> lists.min_by(strings.length)  # => Some("jam")
 ## \`\`\`
 pub fn min_by[A, B: Ord](list: List[A], f: fn(A) B) Option[A], do: best(list, f, (a, b) -> a < b)
@@ -5292,35 +5292,35 @@ end
 ## Returns the slice from the index \`from\` up to \`to\`, exclusive. Indices out of bounds are
 ## clamped. The slice shares the items with \`list\`, so nothing is copied.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## lists.slice(["a", "b", "c", "d"], 1, 3)  # => ["b", "c"]
 ## \`\`\`
 pub extern fn slice[A](list: List[A], from: Int, to: Int) List[A]
 
 ## Returns the first \`count\` items, or all if there are fewer.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## lists.take([1, 2, 3], 2)  # => [1, 2]
 ## \`\`\`
 pub fn take[A](list: List[A], count: Int) List[A], do: slice(list, 0, count)
 
 ## Returns \`list\` without its first \`count\` items.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## lists.drop([1, 2, 3], 2)  # => [3]
 ## \`\`\`
 pub fn drop[A](list: List[A], count: Int) List[A], do: slice(list, count, length(list))
 
 ## Returns the items before the first one for which \`f\` returns \`false\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## [1, 2, 9, 1] |> lists.take_while(n -> n < 5)  # => [1, 2]
 ## \`\`\`
 pub fn take_while[A](list: List[A], f: fn(A) Bool) List[A], do: take(list, count_while(list, f))
 
 ## Returns the items from the first one on for which \`f\` returns \`false\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## [1, 2, 9, 1] |> lists.drop_while(n -> n < 5)  # => [9, 1]
 ## \`\`\`
 pub fn drop_while[A](list: List[A], f: fn(A) Bool) List[A], do: drop(list, count_while(list, f))
@@ -5331,7 +5331,7 @@ end
 
 ## Splits \`list\` into chunks of \`size\` items. The last one can have fewer.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## lists.chunk([1, 2, 3, 4, 5], 2)  # => [[1, 2], [3, 4], [5]]
 ## \`\`\`
 pub fn chunk[A](list: List[A], size: Int) List[List[A]] do
@@ -5353,7 +5353,7 @@ end
 ## Returns all runs of \`size\` neighbours, each starting one item after the last (a sliding window). It is empty if
 ## \`list\` is shorter than that. The windows share the items with \`list\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## lists.window([1, 2, 3, 4], 2)  # => [[1, 2], [2, 3], [3, 4]]
 ## \`\`\`
 pub fn window[A](list: List[A], size: Int) List[List[A]] do
@@ -5365,7 +5365,7 @@ end
 
 ## Reduces \`list\` to one value: calls \`f\` with the accumulator, which starts as \`first\`, and each item.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## [1, 2, 3] |> lists.reduce(10, (sum, n) -> sum + n)  # => 16
 ## \`\`\`
 pub fn reduce[A, B](list: List[A], first: B, f: fn(B, A) B) B, do: reduce_from(list, first, f, 0)
@@ -5380,7 +5380,7 @@ end
 
 ## Like \`reduce\`, but returns the accumulator after each item, for example for running totals.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## [1, 2, 3] |> lists.scan(0, (sum, n) -> sum + n)  # => [1, 3, 6]
 ## \`\`\`
 pub fn scan[A, B](list: List[A], first: B, f: fn(B, A) B) List[B], do: scan_from(list, first, f, 0, [])
@@ -5402,7 +5402,7 @@ end
 
 ## Returns a list of tuples, each with the index of an item and the item.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## lists.enumerate(["a", "b"])  # => [(0, "a"), (1, "b")]
 ## \`\`\`
 pub fn enumerate[A](list: List[A]) List[(Int, A)], do: enumerate_from(list, 0, [])
@@ -5417,7 +5417,7 @@ end
 
 ## Returns a list of tuples with the items at the same index in both lists. It is as long as the shorter list.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## lists.zip(["tea", "jam"], [3, 5])  # => [("tea", 3), ("jam", 5)]
 ## \`\`\`
 pub fn zip[A, B](list: List[A], other: List[B]) List[(A, B)] do
@@ -5434,7 +5434,7 @@ end
 
 ## Splits a list of pairs into two lists, the inverse of \`lists.zip\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## lists.unzip([("tea", 3), ("jam", 5)])  # => (["tea", "jam"], [3, 5])
 ## \`\`\`
 pub fn unzip[A, B](pairs: List[(A, B)]) (List[A], List[B]), do: (map(pairs, pair -> pair[0]), map(pairs, pair -> pair[1]))
@@ -5489,7 +5489,7 @@ end
 ## The tags are \`en-US\`, \`en-GB\`, \`en-SG\`, \`en-PH\`, \`id-ID\`, \`ms-MY\`, \`ms-BN\`, \`fil-PH\`, \`th-TH\`, \`vi-VN\`, \`km-KH\`, \`lo-LA\`,
 ## \`my-MM\` and \`pt-TL\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## locales.get("id")     # => Ok(Locale(tag: "id-ID"))
 ## locales.get("en-AU")  # => Ok(Locale(tag: "en-GB"))
 ## locales.get("fr")     # => Err("there is no locale \`fr\` yet")
@@ -5507,7 +5507,7 @@ pub fn all() List[Locale], do: lists.map(TAGS, tag -> Locale(tag:))
 ## Chooses the locale that somebody prefers, out of those that a program offers. \`wanted\` is what a browser sends in the header
 ## \`accept-language\`. If nothing fits, it is the first one.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## offered = [locales.Locale(tag: "en-US"), locales.Locale(tag: "id-ID")]
 ## locales.choose("fr, id;q=0.9, en;q=0.8", offered)  # => Locale(tag: "id-ID")
 ## locales.choose("", offered)                        # => Locale(tag: "en-US")
@@ -5568,7 +5568,7 @@ end
 
 ## Writes the date of a timestamp in a time zone. In Thailand the years are those of the Buddhist calendar.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## jakarta = results.unwrap(time.zone("Asia/Jakarta"))
 ## locales.date(locales.Locale(tag: "id-ID"), 1798531200000, jakarta, Full)   # => "Selasa, 29 Desember 2026"
 ## locales.date(locales.Locale(tag: "en-US"), 1798531200000, jakarta, Short)  # => "12/29/26"
@@ -5581,7 +5581,7 @@ end
 
 ## Writes the time of day of a timestamp in a time zone, without seconds.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## jakarta = results.unwrap(time.zone("Asia/Jakarta"))
 ## locales.time_of_day(locales.Locale(tag: "id-ID"), 1798531200000, jakarta)  # => "15.00"
 ## locales.time_of_day(locales.Locale(tag: "en-US"), 1798531200000, jakarta)  # => "3:00 PM"
@@ -5593,7 +5593,7 @@ end
 
 ## Writes the date and the time of day.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## jakarta = results.unwrap(time.zone("Asia/Jakarta"))
 ## locales.date_time(locales.Locale(tag: "id-ID"), 1798531200000, jakarta, Long)    # => "29 Desember 2026 pukul 15.00"
 ## locales.date_time(locales.Locale(tag: "en-US"), 1798531200000, jakarta, Medium)  # => "Dec 29, 2026, 3:00 PM"
@@ -5643,21 +5643,21 @@ fn part(all: String, at: Int) String, do: strings.split(all, "|") |> lists.get(a
 
 ## Returns the names of the months, beginning with January.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## locales.months(locales.Locale(tag: "ms-MY")) |> lists.take(3)  # => ["Januari", "Februari", "Mac"]
 ## \`\`\`
 pub fn months(locale: Locale) List[String], do: strings.split(data(locale.tag).months, "|")
 
 ## Returns the names of the days of the week, beginning with Monday, as \`time.weekday\` counts them.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## locales.weekdays(locales.Locale(tag: "id-ID")) |> lists.take(2)  # => ["Senin", "Selasa"]
 ## \`\`\`
 pub fn weekdays(locale: Locale) List[String], do: strings.split(data(locale.tag).weekdays, "|")
 
 ## Writes a number, with at most three decimals.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## locales.number(locales.Locale(tag: "id-ID"), 1234567.891)  # => "1.234.567,891"
 ## locales.number(locales.Locale(tag: "en-US"), 1234567)      # => "1,234,567"
 ## \`\`\`
@@ -5669,7 +5669,7 @@ end
 
 ## The same with exactly so many decimals. It is rounded like \`math.round\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## locales.number(locales.Locale(tag: "vi-VN"), 1234.5, 2)  # => "1.234,50"
 ## \`\`\`
 pub fn number[A: Num](locale: Locale, n: A, decimals: Int) String do
@@ -5679,7 +5679,7 @@ end
 
 ## Writes a share of one as a percentage, without decimals.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## locales.percent(locales.Locale(tag: "en-US"), 0.256)  # => "26%"
 ## \`\`\`
 pub fn percent(locale: Locale, share: Float) String, do: number(locale, share * 100.0, 0) + "%"
@@ -5687,7 +5687,7 @@ pub fn percent(locale: Locale, share: Float) String, do: number(locale, share * 
 ## Writes an amount of money. The currency is a code like \`IDR\`, and says how many decimals there are. The space that belongs
 ## between some symbols and the number is a non-breaking one, \`\\u{a0}\`, so a line never ends there.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## locales.money(locales.Locale(tag: "id-ID"), Decimal("15000"), "IDR")   # => "Rp 15.000"
 ## locales.money(locales.Locale(tag: "id-ID"), Decimal("1234.5"), "USD")  # => "US$1.234,50"
 ## locales.money(locales.Locale(tag: "en-US"), Decimal("-9.99"), "USD")   # => "-$9.99"
@@ -5750,7 +5750,7 @@ end
 ## Says how far a moment is away from another one, which is mostly \`time.now()\`: in seconds, minutes, hours, days, weeks, months
 ## or years, and only in full ones.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## now = 1798531200000
 ## locales.relative(locales.Locale(tag: "id-ID"), now - 2 * 86_400_000, now)  # => "2 hari yang lalu"
 ## locales.relative(locales.Locale(tag: "en-US"), now + 3_600_000, now)       # => "in 1 hour"
@@ -6107,7 +6107,7 @@ end
 
   log: `# Structured logging, for people and for other programs.
 #
-# \`\`\`terium
+# \`\`\`eciton
 # #| struct SlowAnswer do
 # #|   url: String
 # #|   took: Int
@@ -6146,7 +6146,7 @@ pub extern fn error[A](message: String, values: A)
 
   mail: `# Sends mail over SMTP, through the mail server of any provider.
 #
-# \`\`\`terium
+# \`\`\`eciton
 # #| import html
 # #| import mail
 # #| import results
@@ -6337,7 +6337,7 @@ fn log_in(connection: Address[OpenConnection], through: MailServer, offers: List
     ask(connection, through, base64(through.user), 334)?
     ask(connection, through, base64(through.password), 235)?
   else
-    return Err(NotNow("#{through.host} offers no way to log in that Tetramorium knows: PLAIN or LOGIN"))
+    return Err(NotNow("#{through.host} offers no way to log in that Eciton knows: PLAIN or LOGIN"))
   end
   Ok()
 end
@@ -6538,7 +6538,7 @@ end
 
 ## Creates a map from a list of key-value pairs.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## maps.from([("a", 1), ("b", 2)])  # => {"a": 1, "b": 2}
 ## \`\`\`
 pub fn from[K, V](pairs: List[(K, V)]) Map[K, V], do: add_from(pairs, 0, {})
@@ -6560,14 +6560,14 @@ pub extern fn is_empty[K, V](map: Map[K, V]) Bool
 
 ## Returns the value for \`key\`, or \`None\` if the key does not exist. Takes constant time.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## maps.get({"a": 1}, "b")  # => None
 ## \`\`\`
 pub extern fn get[K, V](map: Map[K, V], key: K) Option[V]
 
 ## Returns \`map\` with \`value\` stored under \`key\`. An existing value is replaced.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## maps.put({"a": 1}, "b", 2)  # => {"a": 1, "b": 2}
 ## \`\`\`
 pub extern fn put[K, V](map: Map[K, V], key: K, value: V) Map[K, V]
@@ -6575,7 +6575,7 @@ pub extern fn put[K, V](map: Map[K, V], key: K, value: V) Map[K, V]
 ## Returns \`map\` with the value for \`key\` replaced by the result of \`f\`, which gets the current value. If the
 ## key does not exist, \`first\` is stored.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## {"tea": 1} |> maps.update("tea", 1, n -> n + 1)  # => {"tea": 2}
 ## {"tea": 1} |> maps.update("jam", 1, n -> n + 1)  # => {"tea": 1, "jam": 1}
 ## \`\`\`
@@ -6590,49 +6590,49 @@ end
 
 ## Returns \`map\` without \`key\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## maps.remove({"a": 1, "b": 2}, "a")  # => {"b": 2}
 ## \`\`\`
 pub extern fn remove[K, V](map: Map[K, V], key: K) Map[K, V]
 
 ## Returns \`true\` if \`key\` exists in \`map\`. Takes constant time.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## maps.has_key({"a": 1}, "a")  # => true
 ## \`\`\`
 pub extern fn has_key[K, V](map: Map[K, V], key: K) Bool
 
 ## Returns all keys, in insertion order.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## maps.keys({"a": 1, "b": 2})  # => ["a", "b"]
 ## \`\`\`
 pub extern fn keys[K, V](map: Map[K, V]) List[K]
 
 ## Returns all values, in insertion order.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## maps.values({"a": 1, "b": 2})  # => [1, 2]
 ## \`\`\`
 pub extern fn values[K, V](map: Map[K, V]) List[V]
 
 ## Returns all entries as key-value tuples, in insertion order. \`maps.from\` is the inverse.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## maps.entries({"a": 1, "b": 2})  # => [("a", 1), ("b", 2)]
 ## \`\`\`
 pub fn entries[K, V](map: Map[K, V]) List[(K, V)], do: lists.zip(keys(map), values(map))
 
 ## Merges two maps. If a key is in both, the value of \`other\` wins.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## maps.merge({"port": 80, "size": 1}, {"port": 8080})  # => {"port": 8080, "size": 1}
 ## \`\`\`
 pub fn merge[K, V](map: Map[K, V], other: Map[K, V]) Map[K, V], do: add_from(entries(other), 0, map)
 
 ## Merges two maps. If a key is in both, \`f\` gets the value of \`map\` and that of \`other\`, and returns the one to store.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## maps.merge({"tea": 1, "jam": 2}, {"tea": 5}, (a, b) -> a + b)  # => {"tea": 6, "jam": 2}
 ## \`\`\`
 pub fn merge[K, V](map: Map[K, V], other: Map[K, V], f: fn(V, V) V) Map[K, V] do
@@ -6641,14 +6641,14 @@ end
 
 ## Applies \`f\` to every value. The keys stay the same.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## maps.map_values({"tea": 3, "jam": 5}, n -> n * 2)  # => {"tea": 6, "jam": 10}
 ## \`\`\`
 pub fn map_values[K, V, W](map: Map[K, V], f: fn(V) W) Map[K, W], do: from(lists.zip(keys(map), lists.map(values(map), f)))
 
 ## Returns the entries for which \`f\` returns \`true\`. It is called with the key and the value.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## maps.filter({"tea": 3, "jam": 0}, (_, n) -> n > 0)  # => {"tea": 3}
 ## \`\`\`
 pub fn filter[K, V](map: Map[K, V], f: fn(K, V) Bool) Map[K, V] do
@@ -6659,7 +6659,7 @@ end
   math: `# Mathematical functions: conversion, rounding, comparison, powers and logarithms, trigonometry, and the bits of
 # integers.
 #
-# \`\`\`terium
+# \`\`\`eciton
 # area = math.PI * math.pow(2.5, 2)
 # math.format(area, 2)  # => "19.63"
 # \`\`\`
@@ -6675,21 +6675,21 @@ pub E = 2.718281828459045
 
 ## Converts a number to a \`Float\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## math.to_float(3)  # => 3.0
 ## \`\`\`
 pub extern fn to_float[A: Num](number: A) Float
 
 ## Converts a number to an \`Int\`, and truncates the fractional part.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## math.to_int(2.7)  # => 2
 ## \`\`\`
 pub extern fn to_int[A: Num](number: A) Int
 
 ## Rounds to the nearest integer. Halves are rounded up.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## math.round(2.7)  # => 3
 ## \`\`\`
 pub extern fn round[A: Num](number: A) Int
@@ -6697,7 +6697,7 @@ pub extern fn round[A: Num](number: A) Int
 ## Rounds to so many decimals, from 0 to 1000. Halves are rounded up. A \`Float\` is rounded by the digits that \`io.print\`
 ## shows, and for display \`math.format\` is better, as it keeps the zeros at the end.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## math.round(2.675, 2)             # => 2.68
 ## math.round(Decimal("19.995"), 2)  # => 20.00
 ## \`\`\`
@@ -6705,49 +6705,49 @@ pub extern fn round[A: Num](number: A, decimals: Int) A
 
 ## Rounds down to an integer.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## math.floor(-2.5)  # => -3
 ## \`\`\`
 pub extern fn floor[A: Num](number: A) Int
 
 ## Rounds up to an integer.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## math.ceil(2.1)  # => 3
 ## \`\`\`
 pub extern fn ceil[A: Num](number: A) Int
 
 ## Returns the square root.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## math.sqrt(9.0)  # => 3.0
 ## \`\`\`
 pub extern fn sqrt(number: Float) Float
 
 ## Returns the absolute value.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## math.abs(-3)  # => 3
 ## \`\`\`
 pub extern fn abs[A: Num](number: A) A
 
 ## Returns the smaller of two values.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## math.min(3, 5)  # => 3
 ## \`\`\`
 pub extern fn min[A: Ord](a: A, b: A) A
 
 ## Returns the larger of two values.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## math.max(3, 5)  # => 5
 ## \`\`\`
 pub extern fn max[A: Ord](a: A, b: A) A
 
 ## Limits a number to the range from \`low\` to \`high\`, inclusive.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## math.clamp(12, 0, 10)  # => 10
 ## \`\`\`
 pub fn clamp[A: Ord](number: A, low: A, high: A) A do
@@ -6760,7 +6760,7 @@ end
 ## Returns the modulus, which has the sign of \`by\`. So it stays in the range from 0 to \`by\`, also for a negative
 ## \`number\`, unlike the remainder \`number % by\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## math.mod(-1, 7)  # => 6
 ## -1 % 7           # => -1
 ## \`\`\`
@@ -6777,7 +6777,7 @@ end
 ## Raises a number to a power. An \`Int\` or a \`Decimal\` takes an integer as exponent and the result is exact. A \`Float\`
 ## takes any exponent. The result of a \`Decimal\` has at most 10,000 digits.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## math.pow(2, 10)             # => 1024
 ## math.pow(2.0, 0.5)          # => 1.4142135623730951
 ## math.pow(Decimal("1.05"), 2)  # => 1.1025
@@ -6789,28 +6789,28 @@ pub extern fn exp(number: Float) Float
 
 ## Returns the natural logarithm.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## math.log(math.E)  # => 1.0
 ## \`\`\`
 pub extern fn log(number: Float) Float
 
 ## Returns the logarithm to base 2.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## math.log2(1024.0)  # => 10.0
 ## \`\`\`
 pub extern fn log2(number: Float) Float
 
 ## Returns the logarithm to base 10.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## math.log10(1000.0)  # => 3.0
 ## \`\`\`
 pub extern fn log10(number: Float) Float
 
 ## Returns the sine of an angle in radians.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## math.sin(math.PI / 2)  # => 1.0
 ## \`\`\`
 pub extern fn sin(angle: Float) Float
@@ -6833,21 +6833,21 @@ pub extern fn atan(number: Float) Float
 ## Returns the angle in radians from the x-axis to the point \`(x, y)\`, from \`-PI\` to \`PI\`. Note the order: \`y\`
 ## comes first, as in other languages.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## math.atan2(1.0, -1.0) / math.PI  # => 0.75
 ## \`\`\`
 pub extern fn atan2(y: Float, x: Float) Float
 
 ## Returns \`true\` if a number is \`nan\`, which is not equal to anything, not even to itself.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## math.sqrt(-1.0) |> math.is_nan  # => true
 ## \`\`\`
 pub fn is_nan(number: Float) Bool, do: number != number
 
 ## Formats a number with exactly so many decimals, from 0 to 1000. It is rounded like \`math.round\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## math.format(3, 2)       # => "3.00"
 ## math.format(0.1267, 2)  # => "0.13"
 ## \`\`\`
@@ -6855,7 +6855,7 @@ pub extern fn format[A: Num](number: A, decimals: Int) String
 
 ## The same with \`group\` between groups of three digits, and \`point\` before the decimals.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## math.format(1234567.891, 2, ",", ".")  # => "1,234,567.89"
 ## math.format(1500000, 0, ".", ",")      # => "1.500.000"
 ## \`\`\`
@@ -6873,7 +6873,7 @@ end
 
 ## Writes an integer in another base, from 2 to 36, with small letters. \`strings.parse_int(text, base)\` is the inverse.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## math.to_base(255, 16)  # => "ff"
 ## math.to_base(-5, 2)    # => "-101"
 ## \`\`\`
@@ -6893,35 +6893,35 @@ end
 
 ## Returns the bits that are 1 in both integers.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## math.bit_and(0b1100, 0b1010) |> math.to_base(2)  # => "1000"
 ## \`\`\`
 pub extern fn bit_and[A: Num](a: A, b: A) A
 
 ## Returns the bits that are 1 in at least one of two integers.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## math.bit_or(0b1100, 0b1010) |> math.to_base(2)  # => "1110"
 ## \`\`\`
 pub extern fn bit_or[A: Num](a: A, b: A) A
 
 ## Returns the bits that are 1 in exactly one of two integers.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## math.bit_xor(0b1100, 0b1010) |> math.to_base(2)  # => "110"
 ## \`\`\`
 pub extern fn bit_xor[A: Num](a: A, b: A) A
 
 ## Inverts all bits of an integer.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## math.bit_not(U8(0b1100))  # => 243
 ## \`\`\`
 pub extern fn bit_not[A: Num](number: A) A
 
 ## Shifts the bits of an integer to the left. Bits that leave its width are lost, which is no overflow.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## math.shift_left(1, 10)    # => 1024
 ## math.shift_left(U8(255), 4)  # => 240
 ## \`\`\`
@@ -6929,7 +6929,7 @@ pub extern fn shift_left[A: Num](number: A, by: Int) A
 
 ## Shifts the bits of an integer to the right. A negative number stays negative.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## math.shift_right(1024, 3)  # => 128
 ## math.shift_right(-8, 1)    # => -4
 ## \`\`\`
@@ -6937,7 +6937,7 @@ pub extern fn shift_right[A: Num](number: A, by: Int) A
 
 ## Returns the number of bits that are 1.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## math.bit_count(0b1011)  # => 3
 ## \`\`\`
 pub extern fn bit_count[A: Num](number: A) Int
@@ -6946,14 +6946,14 @@ pub extern fn bit_count[A: Num](number: A) Int
   metrics: `# Metrics of a running program: counters for events, gauges for current values, and histograms for
 # distributions, like durations.
 #
-# \`\`\`terium
+# \`\`\`eciton
 # metrics.count("orders")
 # metrics.count("orders.items", 3, {"shop": "berlin"})
 # metrics.gauge("temperature", 21.5)
 # metrics.record("order.price", 12.5)
 # \`\`\`
 #
-# Tetramorium itself records actors, messages, crashes, memory, and requests to and from other servers.
+# Eciton itself records actors, messages, crashes, memory, and requests to and from other servers.
 # With \`OTEL_EXPORTER_OTLP_ENDPOINT\` all metrics are exported to an OpenTelemetry collector once a
 # minute, and \`metrics.text\` returns them for Prometheus.
 #
@@ -7009,7 +7009,7 @@ fn no_labels() Map[String, String], do: {}
 # examples, from which the schema is derived: the fields, their types, their rules from \`validations\`, and
 # their \`##\` comments.
 #
-# \`\`\`terium
+# \`\`\`eciton
 # #| import http
 # #| import openapi
 # #| import strings
@@ -7351,7 +7351,7 @@ end
 
 ## Returns \`true\` if \`option\` is \`Some\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## options.is_some(Some(1))  # => true
 ## \`\`\`
 pub fn is_some[A](option: Option[A]) Bool
@@ -7370,7 +7370,7 @@ pub fn unwrap(None), do: panic("called unwrap on None")
 
 ## Returns the value in \`Some\`, or the default \`other\` on \`None\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## options.unwrap_or(None, 3)  # => 3
 ## \`\`\`
 pub fn unwrap_or[A](option: Option[A], other: A) A
@@ -7379,7 +7379,7 @@ pub fn unwrap_or(None, other), do: other
 
 ## Converts an \`Option\` to a \`Result\`: \`Some(value)\` to \`Ok(value)\`, and \`None\` to \`Err(error)\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## strings.parse_int("x") |> options.ok_or("no number")  # => Err("no number")
 ## \`\`\`
 pub fn ok_or[A, B](option: Option[A], error: B) Result[A, B]
@@ -7388,7 +7388,7 @@ pub fn ok_or(None, error), do: Err(error)
 
 ## Applies \`f\` to the value in \`Some\`. \`None\` stays \`None\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## Some(3) |> options.map(n -> n * 2)  # => Some(6)
 ## \`\`\`
 pub fn map[A, B](option: Option[A], f: fn(A) B) Option[B]
@@ -7397,7 +7397,7 @@ pub fn map(None, _), do: None
 
 ## Applies \`f\`, which returns an \`Option\` itself, to the value in \`Some\`. \`None\` stays \`None\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## Some("3") |> options.then(strings.parse_int)  # => Some(3)
 ## \`\`\`
 pub fn then[A, B](option: Option[A], f: fn(A) Option[B]) Option[B]
@@ -7406,7 +7406,7 @@ pub fn then(None, _), do: None
 
 ## Returns \`Some\` with all values, or \`None\` if at least one item is \`None\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## ["1", "2"] |> lists.map(strings.parse_int) |> options.all  # => Some([1, 2])
 ## \`\`\`
 pub fn all[A](list: List[Option[A]]) Option[List[A]], do: gather(list, 0, [])
@@ -7423,7 +7423,7 @@ end
 # and not at the disk, so they work for files that do not exist, and know nothing of symbolic links. A path
 # has \`/\` between its parts, and one that starts with \`/\` is absolute.
 #
-# \`\`\`terium
+# \`\`\`eciton
 # "/srv/films" |> paths.join("alien.mp4")          # => "/srv/films/alien.mp4"
 # "/srv/films/alien.mp4" |> paths.with_extension("txt") |> paths.name  # => "alien.txt"
 # \`\`\`
@@ -7437,7 +7437,7 @@ import system
 ## Joins two paths and normalizes the result. An absolute second path is appended too. For a path that comes
 ## from outside there is \`join_inside\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## paths.join("films/new", "../old/a.mp4")  # => "films/old/a.mp4"
 ## \`\`\`
 pub fn join(path: String, other: String) String do
@@ -7451,7 +7451,7 @@ end
 ## Joins a folder and a path that comes from outside, like the name of an upload. An absolute path, or one that
 ## leads out of the folder with \`..\`, is an \`Err\`. A symbolic link in the folder can still lead out: see \`files.resolve\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## paths.join_inside("/srv/films", "new/a.mp4")   # => Ok("/srv/films/new/a.mp4")
 ## paths.join_inside("/srv/films", "../keys.pem") # => Err("../keys.pem leads out of the folder")
 ## \`\`\`
@@ -7470,7 +7470,7 @@ end
 
 ## Returns the path without \`.\`, \`..\` and \`/\` that it does not need. The empty path becomes \`.\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## paths.normalize("a//b/./../c/")  # => "a/c"
 ## \`\`\`
 pub fn normalize(path: String) String do
@@ -7500,7 +7500,7 @@ fn add(kept, part, _), do: lists.append(kept, part)
 
 ## Returns the folder that contains the path. The parent of \`/\` is \`/\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## paths.parent("films/a.mp4")  # => "films"
 ## paths.parent("a.mp4")        # => "."
 ## \`\`\`
@@ -7508,7 +7508,7 @@ pub fn parent(path: String) String, do: join(path, "..")
 
 ## Returns the last part of the path, or the empty string if there is none, as for \`/\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## paths.name("films/a.mp4")  # => "a.mp4"
 ## \`\`\`
 pub fn name(path: String) String do
@@ -7517,7 +7517,7 @@ end
 
 ## Returns the name without its extension.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## paths.stem("films/a.tar.gz")  # => "a.tar"
 ## \`\`\`
 pub fn stem(path: String) String do
@@ -7530,7 +7530,7 @@ end
 ## Returns what follows the last dot of the name, or the empty string if there is no extension. The dot at the
 ## start of a hidden file is none.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## paths.extension("films/a.mp4")  # => "mp4"
 ## paths.extension(".bashrc")      # => ""
 ## \`\`\`
@@ -7546,7 +7546,7 @@ end
 ## Replaces the extension of the path, or adds one. An empty \`ending\` removes it. A path without a name, like \`/\` or
 ## \`..\`, stays as it is.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## paths.with_extension("films/a.mp4", "srt")  # => "films/a.srt"
 ## \`\`\`
 pub fn with_extension(path: String, ending: String) String do
@@ -7569,7 +7569,7 @@ end
 ## Returns the path as seen from a folder, or \`None\` if that cannot be said: if only one of the two is absolute, or
 ## if \`folder\` starts with \`..\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## paths.relative("/srv/films/a.mp4", "/srv")   # => Some("films/a.mp4")
 ## paths.relative("/srv/a.mp4", "/srv/films")   # => Some("../a.mp4")
 ## \`\`\`
@@ -7596,7 +7596,7 @@ end
 
 ## Returns \`true\` if the path is the folder or something in it. The disk is not asked, so links are not followed.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## paths.is_inside("/srv/films/../keys.pem", "/srv/films")  # => false
 ## \`\`\`
 pub fn is_inside(path: String, folder: String) Bool do
@@ -7612,7 +7612,7 @@ fn leads_out(plain: String) Bool, do: plain == ".." or strings.starts_with(plain
 ## \`[a-z]\` one of several, \`[!a-z]\` any other, \`{jpg,png}\` one of these texts, and \`**\` any number of folders. A
 ## backslash takes the special meaning away. Hidden names, which start with a dot, need a dot in the pattern too.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## paths.matches("src/rt/heap.rs", "src/**/*.rs")   # => true
 ## paths.matches("src/rt/heap.rs", "src/*.{rs,py}") # => false
 ## \`\`\`
@@ -7669,7 +7669,7 @@ fn one_of([], _, done), do: done
   processes: `# Runs other programs. The arguments are a list and no shell reads them, so a file name with spaces, quotes or \`;\` in it is
 # only a file name.
 #
-# \`\`\`terium
+# \`\`\`eciton
 # processes.output("echo", ["two words"])  # => Ok("two words")
 # \`\`\`
 #
@@ -7719,7 +7719,7 @@ end
 ## Runs a program to its end, and returns its output and its exit code. An \`Err\` means that it could not be started, took
 ## longer than its timeout, or wrote too much. An exit code other than 0 is no \`Err\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## done = processes.run("sh", ["-c", "echo hello; exit 3"])?
 ## done.code    # => 3
 ## done.output  # => b"hello\\n"
@@ -7728,7 +7728,7 @@ pub fn run(program: String, args: List[String]) Result[Finished, String], do: ru
 
 ## Runs a command, with a folder, variables, input or a timeout.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## sort = processes.Command(program: "sort", input: b"b\\na\\n", timeout: Some(60_000))
 ## processes.run(sort)?.output  # => b"a\\nb\\n"
 ## \`\`\`
@@ -7746,7 +7746,7 @@ end
 ## Runs a program and returns its standard output as a string, without whitespace at the end. An exit code other than 0 is
 ## an \`Err\` with what it wrote to its standard error.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## processes.output("sh", ["-c", "echo no >&2; exit 1"])  # => Err("sh ended with exit code 1: no")
 ## \`\`\`
 pub fn output(program: String, args: List[String]) Result[String, String], do: output(Command(program:, args:))
@@ -7785,7 +7785,7 @@ end
 ## is killed. While it is still handling a message, nothing more is read, so a program that writes too fast has to
 ## wait.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## actor Prints do
 ##   on Output(data: Bytes), do: io.print(bytes.length(data))
 ##   on Errors(_: Bytes), do: None
@@ -7991,7 +7991,7 @@ end
   queues: `# Priority queues: immutable collections that return the item with the smallest priority first, as a binary heap. For what is
 # due next, for the shortest path, or for the best of many.
 #
-# \`\`\`terium
+# \`\`\`eciton
 # queue = queues.new() |> queues.put(5, "sweep") |> queues.put(1, "open the shop") |> queues.put(5, "count the cups")
 # queues.first(queue)                      # => Some("open the shop")
 # queues.to_list(queue)                    # => ["open the shop", "sweep", "count the cups"]
@@ -8035,7 +8035,7 @@ pub fn first_priority[P, A](queue: PriorityQueue[P, A]) Option[P], do: lists.fir
 
 ## Removes the item with the smallest priority, in logarithmic time. Returns it and the rest of the queue, or \`None\` if it is empty.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## match queues.new() |> queues.put(2, "b") |> queues.put(1, "a") |> queues.pop do
 ##   Some((item, rest)) -> io.print(item, queues.length(rest))      # => a 1
 ##   None -> io.print("empty")
@@ -8117,7 +8117,7 @@ end
   reflection: `# Reflection: inspects the types of a program at runtime: their fields, their annotations, and
 # their documentation comments. For libraries that work with any type.
 #
-# \`\`\`terium
+# \`\`\`eciton
 # #| annotation Column(name: String)
 # #| struct User do
 # #|   @Column("n")
@@ -8151,7 +8151,7 @@ end
 ## library can take a field and a value for it, and a type mismatch is a compile-time
 ## error.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## #| struct User do
 ## #|   name: String
 ## #|   age: Option[Int]
@@ -8207,7 +8207,7 @@ pub extern fn build[A](of: Type[A], fields: Map[String, Json]) Result[A, String]
   regex: `# Regular expressions. A pattern is written as \`r"..."\`, where a
 # backslash needs no escaping. A literal pattern is checked at compile time.
 #
-# \`\`\`terium
+# \`\`\`eciton
 # regex.contains("order 66", r"\\d+")                  # => true
 # regex.replace("2026-12-24", r"(\\d+)-(\\d+)-(\\d+)", "$3.$2.$1")  # => "24.12.2026"
 # \`\`\`
@@ -8243,7 +8243,7 @@ end
 
 ## Returns \`true\` if \`pattern\` matches the whole string.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## regex.matches("ada_1", r"\\w+")  # => true
 ## regex.matches("ada 1", r"\\w+")  # => false
 ## \`\`\`
@@ -8254,7 +8254,7 @@ pub extern fn contains(text: String, pattern: String) Bool
 
 ## Returns the first match, or \`None\` if there is none.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## month = match regex.find("on 2026-12-24", r"(\\d+)-(\\d+)") do
 ##   Some(regex.Match(groups: [Some(year), Some(month)], ..)) -> "#{month}/#{year}"
 ##   _ -> "no date"
@@ -8265,7 +8265,7 @@ pub extern fn find(text: String, pattern: String) Option[Match]
 
 ## Returns all matches that do not overlap, from left to right.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## regex.find_all("1 and 22", r"\\d+") |> lists.map(m -> m.text)  # => ["1", "22"]
 ## \`\`\`
 pub extern fn find_all(text: String, pattern: String) List[Match]
@@ -8278,7 +8278,7 @@ extern fn parts(text: String, pattern: String) (List[(String, Match)], String)
 
 ## Replaces every match with the string that \`f\` returns for it.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## regex.replace_with("ada and bob", r"\\b[a-z]", m -> strings.upper(m.text))  # => "Ada And Bob"
 ## \`\`\`
 pub fn replace_with(text: String, pattern: String, f: fn(Match) String) String do
@@ -8293,7 +8293,7 @@ end
 
 ## Splits a string at every match.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## regex.split("a, b;c", r"[,;]\\s*")  # => ["a", "b", "c"]
 ## \`\`\`
 pub extern fn split(text: String, pattern: String) List[String]
@@ -8303,7 +8303,7 @@ pub extern fn escape(text: String) String
 
 ## Checks if a string is a valid pattern. An \`Err\` says what is wrong with it, and where.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## regex.check("a(b")  # => Err("\`a(b\` is no pattern, at character 2: this group has no \`)\`")
 ## \`\`\`
 pub extern fn check(text: String) Result[Void, String]
@@ -8313,7 +8313,7 @@ pub extern fn check(text: String) Result[Void, String]
 
 ## Returns \`true\` if \`result\` is \`Ok\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## json.parse("[1]") |> results.is_ok  # => true
 ## \`\`\`
 pub fn is_ok[A, B](result: Result[A, B]) Bool
@@ -8332,7 +8332,7 @@ pub fn unwrap(other), do: panic("called unwrap on #{other}")
 
 ## Returns the value in \`Ok\`, or the default \`other\` on \`Err\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## files.read("not there") |> results.unwrap_or("")  # => ""
 ## \`\`\`
 pub fn unwrap_or[A, B](result: Result[A, B], other: A) A
@@ -8346,7 +8346,7 @@ pub fn unwrap_err(other), do: panic("called unwrap_err on #{other}")
 
 ## Applies \`f\` to the value in \`Ok\`. An \`Err\` stays as it is.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## strings.from_bytes(b"tea") |> results.map(strings.upper)  # => Ok("TEA")
 ## \`\`\`
 pub fn map[A, B, V](result: Result[A, B], f: fn(A) V) Result[V, B]
@@ -8355,7 +8355,7 @@ pub fn map(Err(error), _), do: Err(error)
 
 ## Applies \`f\`, which returns a \`Result\` itself, to the value in \`Ok\`. The first \`Err\` is the result.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## strings.from_bytes(b"/home") |> results.then(files.read) |> results.is_ok  # => false
 ## \`\`\`
 pub fn then[A, B, V](result: Result[A, B], f: fn(A) Result[V, B]) Result[V, B]
@@ -8364,7 +8364,7 @@ pub fn then(Err(error), _), do: Err(error)
 
 ## Converts a \`Result\` to an \`Option\`: \`Ok(value)\` to \`Some(value)\`, and \`Err\` to \`None\`. The error is lost.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## files.read("not there") |> results.ok  # => None
 ## \`\`\`
 pub fn ok[A, B](result: Result[A, B]) Option[A]
@@ -8373,7 +8373,7 @@ pub fn ok(Err(_)), do: None
 
 ## Applies \`f\` to the error in \`Err\`, for example to convert its type. An \`Ok\` stays as it is.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## files.read("not there") |> results.map_err(why -> strings.length(why) > 0)  # => Err(true)
 ## \`\`\`
 pub fn map_err[A, B, V](result: Result[A, B], f: fn(B) V) Result[A, V]
@@ -8394,7 +8394,7 @@ end
   sessions: `# Sessions for logged-in users. The browser stores a token in a cookie, and a database the data of the session: the user,
 # a cart, anything that can be serialized as JSON.
 #
-# \`\`\`terium
+# \`\`\`eciton
 # #| import http
 # #| import results
 # #| import sessions
@@ -8509,7 +8509,7 @@ fn hashed(token: String) String, do: strings.bytes(token) |> crypto.sha256 |> by
 
   sets: `# Sets: immutable collections of distinct items, in insertion order. Lookup, adding and removing take constant time.
 #
-# \`\`\`terium
+# \`\`\`eciton
 # seen = sets.from(["tea", "jam", "tea"])
 # sets.length(seen)              # => 2
 # sets.contains(seen, "jam")     # => true
@@ -8526,7 +8526,7 @@ pub newtype Set[A] = Map[A, Bool]
 
 ## Creates a set from a list. Duplicates are dropped.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## sets.from([2, 1, 2]) |> sets.to_list  # => [2, 1]
 ## \`\`\`
 pub fn from[A](list: List[A]) Set[A], do: lists.reduce(list, Set({}), put)
@@ -8545,35 +8545,35 @@ pub fn contains[A](set: Set[A], item: A) Bool, do: maps.has_key(set.value, item)
 
 ## Returns \`set\` with \`item\` in it.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## sets.from([1]) |> sets.put(2) |> sets.to_list  # => [1, 2]
 ## \`\`\`
 pub fn put[A](set: Set[A], item: A) Set[A], do: Set(maps.put(set.value, item, true))
 
 ## Returns \`set\` without \`item\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## sets.from([1, 2]) |> sets.remove(1) |> sets.to_list  # => [2]
 ## \`\`\`
 pub fn remove[A](set: Set[A], item: A) Set[A], do: Set(maps.remove(set.value, item))
 
 ## Returns the items that are in at least one of the sets.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## sets.union(sets.from([1, 2]), sets.from([2, 3])) |> sets.to_list  # => [1, 2, 3]
 ## \`\`\`
 pub fn union[A](set: Set[A], other: Set[A]) Set[A], do: Set(maps.merge(set.value, other.value))
 
 ## Returns the items that are in both sets.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## sets.intersection(sets.from([1, 2]), sets.from([2, 3])) |> sets.to_list  # => [2]
 ## \`\`\`
 pub fn intersection[A](set: Set[A], other: Set[A]) Set[A], do: filter(set, item -> contains(other, item))
 
 ## Returns the items of \`set\` that are not in \`other\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## sets.difference(sets.from([1, 2]), sets.from([2, 3])) |> sets.to_list  # => [1]
 ## \`\`\`
 pub fn difference[A](set: Set[A], other: Set[A]) Set[A], do: filter(set, item -> not contains(other, item))
@@ -8583,7 +8583,7 @@ pub fn filter[A](set: Set[A], f: fn(A) Bool) Set[A], do: from(lists.filter(to_li
 
 ## Returns \`true\` if every item of \`set\` is in \`other\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## sets.from(["read"]) |> sets.is_subset(sets.from(["read", "write"]))  # => true
 ## \`\`\`
 pub fn is_subset[A](set: Set[A], other: Set[A]) Bool, do: lists.all(to_list(set), item -> contains(other, item))
@@ -8591,7 +8591,7 @@ pub fn is_subset[A](set: Set[A], other: Set[A]) Bool, do: lists.all(to_list(set)
 
   sqlite: `# SQLite databases: a whole database in one file, with nothing to install.
 #
-# \`\`\`terium
+# \`\`\`eciton
 # #| struct User do
 # #|   id: Int
 # #|   name: String
@@ -8744,14 +8744,14 @@ end
 
 ## Converts any value to a string.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## strings.from(3) + "!"  # => "3!"
 ## \`\`\`
 pub extern fn from[A](value: A) String
 
 ## Returns the number of characters, in linear time.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## strings.length("Zoë")  # => 3
 ## \`\`\`
 pub extern fn length(text: String) Int
@@ -8761,42 +8761,42 @@ pub extern fn is_empty(text: String) Bool
 
 ## Returns \`true\` if \`part\` is a substring of \`text\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## strings.contains("teapot", "pot")  # => true
 ## \`\`\`
 pub extern fn contains(text: String, part: String) Bool
 
 ## Returns \`true\` if \`text\` starts with the prefix \`start\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## strings.starts_with("teapot", "tea")  # => true
 ## \`\`\`
 pub extern fn starts_with(text: String, start: String) Bool
 
 ## Returns \`true\` if \`text\` ends with the suffix \`part\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## strings.ends_with("teapot", "pot")  # => true
 ## \`\`\`
 pub extern fn ends_with(text: String, part: String) Bool
 
 ## Returns the index of the first occurrence of \`part\`, or \`None\` if there is none.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## strings.find("teapot", "pot")  # => Some(3)
 ## \`\`\`
 pub extern fn find(text: String, part: String) Option[Int]
 
 ## Returns the index of the last occurrence of \`part\`, or \`None\` if there is none.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## strings.find_last("a/b/c", "/")  # => Some(3)
 ## \`\`\`
 pub extern fn find_last(text: String, part: String) Option[Int]
 
 ## Returns the number of occurrences of \`part\` that do not overlap.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## strings.count("banana", "an")  # => 2
 ## \`\`\`
 pub fn count(text: String, part: String) Int do
@@ -8807,14 +8807,14 @@ end
 ## clamped. It counts characters from the start each time, so to iterate over all characters,
 ## use \`chars\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## strings.slice("teapot", 1, 4)  # => "eap"
 ## \`\`\`
 pub extern fn slice(text: String, from: Int, to: Int) String
 
 ## Splits \`text\` at the first occurrence of \`separator\`, or returns \`None\` if there is none.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## strings.split_once("path=a=b", "=")  # => Some(("path", "a=b"))
 ## \`\`\`
 pub fn split_once(text: String, separator: String) Option[(String, String)] do
@@ -8824,7 +8824,7 @@ end
 
 ## Splits \`text\` at the last occurrence of \`separator\`, or returns \`None\` if there is none.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## strings.split_last("backup.tar.gz", ".")  # => Some(("backup.tar", "gz"))
 ## \`\`\`
 pub fn split_last(text: String, separator: String) Option[(String, String)] do
@@ -8834,49 +8834,49 @@ end
 
 ## Splits \`text\` at every occurrence of \`separator\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## strings.split("a,b", ",")  # => ["a", "b"]
 ## \`\`\`
 pub extern fn split(text: String, separator: String) List[String]
 
 ## Splits \`text\` into lines, at \`\\n\` or \`\\r\\n\`. A trailing line break adds no empty line.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## strings.lines("tea\\r\\njam\\n")  # => ["tea", "jam"]
 ## \`\`\`
 pub extern fn lines(text: String) List[String]
 
 ## Splits \`text\` at whitespace, however much of it there is. No word is empty.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## strings.words("  green   tea\\n")  # => ["green", "tea"]
 ## \`\`\`
 pub extern fn words(text: String) List[String]
 
 ## Removes leading and trailing whitespace.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## strings.trim("  tea ")  # => "tea"
 ## \`\`\`
 pub extern fn trim(text: String) String
 
 ## Removes leading whitespace.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## strings.trim_start("  tea ")  # => "tea "
 ## \`\`\`
 pub extern fn trim_start(text: String) String
 
 ## Removes trailing whitespace.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## strings.trim_end("  tea ")  # => "  tea"
 ## \`\`\`
 pub extern fn trim_end(text: String) String
 
 ## Removes \`start\` if \`text\` starts with it.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## strings.trim_prefix("v1.2", "v")  # => "1.2"
 ## \`\`\`
 pub fn trim_prefix(text: String, start: String) String do
@@ -8885,7 +8885,7 @@ end
 
 ## Removes \`part\` if \`text\` ends with it.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## strings.trim_suffix("notes.txt", ".txt")  # => "notes"
 ## \`\`\`
 pub fn trim_suffix(text: String, part: String) String do
@@ -8895,35 +8895,35 @@ end
 ## Pads \`text\` at the start with \`by\` until it has \`width\` characters. A longer string is not
 ## truncated.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## strings.pad_start("7", 3, "0")  # => "007"
 ## \`\`\`
 pub extern fn pad_start(text: String, width: Int, by: String) String
 
 ## Pads \`text\` at the end with \`by\` until it has \`width\` characters.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## strings.pad_end("tea", 6, ".") + "3"  # => "tea...3"
 ## \`\`\`
 pub extern fn pad_end(text: String, width: Int, by: String) String
 
 ## Repeats \`text\` as often as \`times\` says. A result of more than 4 GB is a crash.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## strings.repeat("ab", 3)  # => "ababab"
 ## \`\`\`
 pub extern fn repeat(text: String, times: Int) String
 
 ## Replaces every occurrence of \`old\` with \`by\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## strings.replace("a-b-c", "-", "+")  # => "a+b+c"
 ## \`\`\`
 pub extern fn replace(text: String, old: String, by: String) String
 
 ## Replaces the first occurrence of \`old\` with \`by\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## strings.replace_first("a-b-c", "-", "+")  # => "a+b-c"
 ## \`\`\`
 pub fn replace_first(text: String, old: String, by: String) String do
@@ -8935,7 +8935,7 @@ end
 
 ## Converts \`text\` to upper case.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## strings.upper("tea")  # => "TEA"
 ## \`\`\`
 pub extern fn upper(text: String) String
@@ -8945,14 +8945,14 @@ pub extern fn lower(text: String) String
 
 ## Converts the first character to upper case. The others stay as they are.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## strings.capitalize("green tea")  # => "Green tea"
 ## \`\`\`
 pub fn capitalize(text: String) String, do: upper(slice(text, 0, 1)) + slice(text, 1, length(text))
 
 ## Truncates \`text\` to at most \`width\` characters. The last one is \`…\` if something is missing.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## strings.truncate("chamomile", 6)  # => "chamo…"
 ## \`\`\`
 pub fn truncate(text: String, width: Int) String do
@@ -8966,7 +8966,7 @@ end
 ## Wraps \`text\` at whitespace into lines of at most \`width\` characters. A longer word gets a line of its own. Line breaks in
 ## \`text\` stay.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## strings.wrap("two cups of green tea", 11)  # => "two cups of\\ngreen tea"
 ## \`\`\`
 pub fn wrap(text: String, width: Int) String do
@@ -8989,7 +8989,7 @@ end
 
 ## Puts \`by\` in front of every line that is not empty.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## strings.indent("a:\\nb", "  ")  # => "  a:\\n  b"
 ## \`\`\`
 pub fn indent(text: String, by: String) String do
@@ -8999,7 +8999,7 @@ end
 ## Returns the edit distance (Levenshtein): how many characters have to be inserted, deleted or replaced to turn one
 ## string into the other. Good for "did you mean" messages. It takes time in proportion to the product of both lengths.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## strings.distance("kitten", "sitting")  # => 3
 ## \`\`\`
 pub fn distance(text: String, other: String) Int do
@@ -9020,21 +9020,21 @@ end
 
 ## Parses an integer. Returns \`None\` if \`text\` is not one, or on overflow of \`Int\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## strings.parse_int("42")  # => Some(42)
 ## \`\`\`
 pub extern fn parse_int(text: String) Option[Int]
 
 ## Parses an integer in another base, from 2 to 36. \`math.to_base\` is the inverse.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## strings.parse_int("ff", 16)  # => Some(255)
 ## \`\`\`
 pub extern fn parse_int(text: String, base: Int) Option[Int]
 
 ## Parses a floating-point number like \`3\`, \`-0.5\` or \`1e6\`. Returns \`None\` if \`text\` is not one, or on overflow.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## strings.parse_float("2.50")  # => Some(2.5)
 ## \`\`\`
 pub extern fn parse_float(text: String) Option[Float]
@@ -9042,35 +9042,35 @@ pub extern fn parse_float(text: String) Option[Float]
 ## Parses an exact decimal number like \`3\` or \`-0.50\`. Returns \`None\` if \`text\` is not one. \`Decimal(text)\` is
 ## for string constants of the program itself, and crashes if they are invalid.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## strings.parse_decimal("0.10")  # => Some(0.10)
 ## \`\`\`
 pub extern fn parse_decimal(text: String) Option[Decimal]
 
 ## Returns the characters of \`text\` as a list of strings.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## strings.chars("Zoë")  # => ["Z", "o", "ë"]
 ## \`\`\`
 pub extern fn chars(text: String) List[String]
 
 ## Returns the numbers of the characters in Unicode.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## strings.code_points("Aë")  # => [65, 235]
 ## \`\`\`
 pub extern fn code_points(text: String) List[Int]
 
 ## Makes a string of characters given by their numbers in Unicode, or returns \`None\` if one of them is no character.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## strings.from_code_points([84, 101, 97])  # => Some("Tea")
 ## \`\`\`
 pub extern fn from_code_points(numbers: List[Int]) Option[String]
 
 ## Returns the UTF-8 encoding of \`text\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## strings.bytes("ë") |> bytes.length  # => 2
 ## \`\`\`
 pub extern fn bytes(text: String) Bytes
@@ -9083,7 +9083,7 @@ pub extern fn from_bytes(data: Bytes) Result[String, String]
 # \`processes\` runs other programs.
 
 ## Returns the command-line arguments: \`["add", "milk"]\` for
-## \`terium run notes.terium add milk\`.
+## \`eciton run notes.etn add milk\`.
 pub extern fn args() List[String]
 
 ## Returns the value of an environment variable, like \`PORT\`, or \`None\` if it is not set.
@@ -9113,7 +9113,7 @@ pub extern fn exit(code: Int)
   tables: `# Shared in-memory tables, which many actors read concurrently without sending messages. A map belongs to one actor,
 # and others have to ask it. A table is accessible to all actors that have a reference to it.
 #
-# \`\`\`terium
+# \`\`\`eciton
 # rates: Table[String, Float] = tables.new()
 # tables.put(rates, "USD", 16_500.0)
 # tables.get(rates, "USD")               # => Some(16500.0)
@@ -9430,7 +9430,7 @@ end
 ## A connection where both sides send lines, as in many protocols. It stands between a \`Socket\` and an actor of the program,
 ## which receives whole lines:
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## actor Greets(lines: Address[LineSocket]) do
 ##   on Line(text: String), do: cast Send("hello #{text}") on lines
 ## end
@@ -9533,7 +9533,7 @@ end
 ## A connection that is read on demand, like an open file: for request-response protocols, where one side asks and
 ## the other answers. It is closed along with the actor that opened it.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## #| import tcp
 ## #| fn work() Result[Void, String] do
 ## connection = tcp.open("example.com", 7)?
@@ -9669,21 +9669,21 @@ pub extern fn date(moment: Int) Date
 ## Converts a date in UTC to a timestamp. Fields out of range overflow into the next one, so the 32nd of January is
 ## the first of February: \`date with (day: date.day + 30)\` is 30 days later.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## time.moment(time.Date(year: 1970, day: 2))  # => 86400000
 ## \`\`\`
 pub extern fn moment(date: Date) Int
 
 ## Returns the day of the week, from 1 for Monday to 7 for Sunday.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## time.weekday(0)  # => 4
 ## \`\`\`
 pub extern fn weekday(moment: Int) Int
 
 ## Formats a timestamp as ISO 8601 in UTC: \`2026-12-24T07:27:35.599Z\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## time.to_iso(0)  # => "1970-01-01T00:00:00.000Z"
 ## \`\`\`
 pub extern fn to_iso(moment: Int) String
@@ -9691,7 +9691,7 @@ pub extern fn to_iso(moment: Int) String
 ## Parses an ISO 8601 string like \`2026-12-24\` or \`2026-12-24T07:27:35+07:00\`, or returns \`None\` if it is
 ## invalid. Without an offset it is UTC.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## time.parse_iso("1970-01-02")  # => Some(86400000)
 ## \`\`\`
 pub extern fn parse_iso(text: String) Option[Int]
@@ -9704,7 +9704,7 @@ end
 ## Returns the time zone with a name like \`Asia/Jakarta\` or \`UTC\`, or an \`Err\` if it is unknown. The time zone database
 ## comes from the system, and in a small container the package \`tzdata\` may be missing.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## time.zone("Asia/Jakarta")  # => Ok(Zone(name: "Asia/Jakarta"))
 ## time.zone("WIB")           # => Err("there is no time zone \`WIB\`. They are called like \`Asia/Jakarta\`")
 ## \`\`\`
@@ -9719,7 +9719,7 @@ extern fn iso_in_zone(moment: Int, zone: Zone) String
 
 ## Returns the offset of a time zone from UTC at a moment, in milliseconds.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## time.offset(0, results.unwrap(time.zone("Asia/Tokyo"))) / 3_600_000  # => 9
 ## \`\`\`
 pub extern fn offset(moment: Int, zone: Zone) Int
@@ -9730,7 +9730,7 @@ pub fn date(moment: Int, zone: Zone) Date, do: date(moment + offset(moment, zone
 ## Converts a local date and time in a zone to a timestamp. When clocks are set back, some times occur twice, and
 ## the first one is used. When they are set forward, some times are skipped, and then the result is as much later.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## berlin = results.unwrap(time.zone("Europe/Berlin"))
 ## time.moment(time.Date(year: 2026, month: 7, day: 1, hour: 12), berlin) |> time.to_iso  # => "2026-07-01T10:00:00.000Z"
 ## \`\`\`
@@ -9741,7 +9741,7 @@ pub fn weekday(moment: Int, zone: Zone) Int, do: weekday(moment + offset(moment,
 
 ## Formats a timestamp as ISO 8601, with the local time and the offset of a zone.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## time.to_iso(0, results.unwrap(time.zone("Asia/Tokyo")))  # => "1970-01-01T09:00:00.000+09:00"
 ## \`\`\`
 pub fn to_iso(moment: Int, zone: Zone) String, do: iso_in_zone(moment, zone)
@@ -9750,7 +9750,7 @@ pub fn to_iso(moment: Int, zone: Zone) String, do: iso_in_zone(moment, zone)
   topics: `# Publish/subscribe (pub/sub). The publisher does not know the subscribers, and nobody has
 # to keep a list: a page shows an order as soon as it changes, a cache invalidates its entries.
 #
-# \`\`\`terium
+# \`\`\`eciton
 # ORDERS: Topic[Order] = topics.topic("orders")
 #
 # #| struct Order do
@@ -9856,7 +9856,7 @@ end
 
   traces: `# Distributed tracing: follows one request through all actors that take part in it, and into other servers.
 #
-# \`\`\`terium
+# \`\`\`eciton
 # #| fn charge(order: Int) Int, do: order
 # #| order = 7
 # receipt = traces.span("charge card", {"order": order}, () -> charge(order))
@@ -9943,7 +9943,7 @@ end
 
 ## Looks up a host, for \`Send\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## udp.peer("127.0.0.1", 53)  # => Ok(Peer(address: "127.0.0.1", port: 53))
 ## \`\`\`
 pub fn peer(host: String, port: Int) Result[Peer, String] do
@@ -9958,7 +9958,7 @@ end
 ## two ends, so does the other. The next packet is received when that actor has handled the last one, and the operating
 ## system drops what does not fit into its buffer meanwhile.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## actor Echo(socket: Address[UdpSocket]) do
 ##   on Received(data: Bytes, from: Peer), do: cast Send(data, from) on socket
 ## end
@@ -10015,7 +10015,7 @@ end
   urls: `# URLs: their parts, query parameters, and percent-encoding. \`http\` reads its addresses with the same code, so a host that a program
 # has checked is the one that is connected to.
 #
-# \`\`\`terium
+# \`\`\`eciton
 # url = urls.parse("https://shop.example/search?q=green+tea&page=2") |> results.unwrap
 # io.print(url.host, url.path)                      # => shop.example /search
 # urls.get(url, "q")                                # => Some("green tea")
@@ -10050,7 +10050,7 @@ extern fn pairs(query: String) Result[List[(String, String)], String]
 ## percent-encoded. An address without a host, like \`mailto:ada@example.com\`, is an \`Err\`, and so are names
 ## with letters outside of ASCII, which have to be written in Punycode.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## urls.parse("postgres://app:s%40fe@db:5432/shop") |> results.map(url -> (url.host, url.port, url.password))  # => Ok(("db", Some(5432), Some("s@fe")))
 ## urls.parse("shop.example")  # => Err("an address starts with a scheme, like https://")
 ## \`\`\`
@@ -10078,7 +10078,7 @@ end
 
 ## Returns a URL as a string. Everything is encoded where it needs to be.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## urls.write(urls.Url(host: "shop.example", path: "/tea", query: [("sort", "price & name")]))  # => "https://shop.example/tea?sort=price%20%26%20name"
 ## \`\`\`
 pub fn write(url: Url) String do
@@ -10112,28 +10112,28 @@ end
 ## Resolves a link that stands on the page \`base\`, as a browser does it. A link that leads to no address with a host, like
 ## \`javascript:...\`, is an \`Err\`.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## urls.join("https://shop.example/tea/green", "../cups?new")  # => Ok("https://shop.example/cups?new")
 ## \`\`\`
 pub extern fn join(base: String, link: String) Result[String, String]
 
 ## Encodes a string so that it is safe in any part of a URL.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## "/search?q=" + urls.encode("tea & jam")  # => "/search?q=tea%20%26%20jam"
 ## \`\`\`
 pub extern fn encode(text: String) String
 
 ## Decodes percent-encoding, the inverse of \`urls.encode\`. A string that is not encoded correctly stays as it is.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## urls.decode("tea%20%26%20jam")  # => "tea & jam"
 ## \`\`\`
 pub extern fn decode(text: String) String
 
 ## Encodes query parameters. \`maps.entries\` turns a map into such a list.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## urls.encode_query([("q", "tea & jam"), ("page", "2")])  # => "q=tea%20%26%20jam&page=2"
 ## \`\`\`
 pub fn encode_query(pairs: List[(String, String)]) String do
@@ -10142,7 +10142,7 @@ end
 
 ## Decodes query parameters, in their order. A \`+\` is a space. \`maps.from\` turns them into a map, where the last one wins.
 ##
-## \`\`\`terium
+## \`\`\`eciton
 ## urls.decode_query("q=green+tea&new")  # => Ok([("q", "green tea"), ("new", "")])
 ## \`\`\`
 pub fn decode_query(text: String) Result[List[(String, String)], String] do
@@ -10152,7 +10152,7 @@ end
 
   validations: `# Validation rules for the values of a type, as annotations in its declaration.
 #
-# \`\`\`terium
+# \`\`\`eciton
 # struct SignUp do
 #   @validations.Min(Fixed(3))
 #   @validations.Max(Config("MAX_NAME_LENGTH"))
@@ -10169,7 +10169,7 @@ end
 #
 # For rules that no annotation can express, implement the trait \`Rules\`. All of these functions evaluate it too:
 #
-# \`\`\`terium
+# \`\`\`eciton
 # struct Trip do
 #   from: Int
 #   to: Int

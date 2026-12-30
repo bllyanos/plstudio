@@ -4,7 +4,7 @@ import { run } from '../public/js/core/engine.js';
 import { normalizeConfig } from '../public/js/core/schema.js';
 import { LIBRARY_DESIGN } from '../public/js/core/library/design.js';
 
-/** What needs no package: calculating, tables as text, addresses, sets and queues. All of it is what Tetramorium itself prints. */
+/** What needs no package: calculating, tables as text, addresses, sets and queues. All of it is what Eciton itself prints. */
 const cfg = normalizeConfig({ ...LIBRARY_DESIGN, services: 'built' });
 const go = (imports, body, before = '') => run(`${imports.split(' ').map((m) => `import ${m}`).join('\n')}\n\n${before}\nfn main() do\n${body.map((l) => `  io.print(${l})`).join('\n')}\nend\n`, cfg);
 const says = (imports, rows, before) => {
