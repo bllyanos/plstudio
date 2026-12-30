@@ -115,6 +115,8 @@ test('hashes and signatures are the real ones', () => {
   const signature = sign(seed, [0x72]);
   same(signature, Buffer.from('92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00', 'hex'));
   assert.ok(isSigned(publicKey(seed), [0x72], signature) && !isSigned(publicKey(seed), [0x73], signature));
+  const one = [1, ...Array(31).fill(0)];
+  assert.ok(!isSigned(one, [0x72], [...one, ...Array(32).fill(0)]));
   const key = Array(32).fill(5), sealed = CRYPTO['crypto.seal'](null, [new Bytes(key), new Bytes([1, 2, 3])]).args[0].data;
   const open = crypto.createDecipheriv('aes-256-gcm', Buffer.from(key), Buffer.from(sealed.slice(0, 12)));
   open.setAuthTag(Buffer.from(sealed.slice(-16)));

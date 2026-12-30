@@ -141,6 +141,9 @@ export function isSigned(pub, data, signature) {
   if (pub.length !== 32 || signature.length !== 64) return false;
   const [a, r, s] = [point(pub), point(signature.slice(0, 32)), number(signature.slice(32))];
   if (!a || !r || s >= L) return false;
+  // A point of small order belongs to no secret key, and one signature would fit any data.
+  const [x, y, z] = times(a, 8n);
+  if (x === 0n && y === z) return false;
   const k = mod(number(sha512([...signature.slice(0, 32), ...pub, ...data])), L);
   return same(packed(times(BASE, s)), packed(plus(r, times(a, k))));
 }
