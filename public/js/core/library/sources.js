@@ -1166,7 +1166,8 @@ pub extern fn sha256(data: Bytes) Bytes
 pub extern fn sha512(data: Bytes) Bytes
 
 ## Returns a message authentication code: HMAC with SHA-256. Only holders of the key can compute it, so it proves
-## that data comes from one of them, as with webhooks and signed cookies.
+## that data comes from one of them, as with webhooks and signed cookies. An empty key works too, and everybody has it: if a
+## key is missing in the configuration, stop, instead of going on with \`""\`.
 pub extern fn hmac(key: Bytes, data: Bytes) Bytes
 
 ## Returns \`true\` if \`code\` is the valid HMAC for this key and data.
@@ -1189,8 +1190,8 @@ pub extern fn is_password(password: String, hash: String) Bool
 pub extern fn is_outdated(hash: String) Bool
 
 ## Derives a key from a password, with PBKDF2 and SHA-256: 32 bytes, the same for the same salt and
-## rounds. Some protocols of other systems require it. To store passwords, use
-## \`hash_password\`.
+## rounds. Some protocols of other systems require it, and say how many rounds. If you choose, take 600,000 or more, and a random
+## salt of 16 bytes. To store passwords, use \`hash_password\`.
 pub extern fn derive_key(password: String, salt: Bytes, rounds: Int) Bytes
 
 ## Returns a random token that cannot be guessed, for sessions, links and API keys. It is safe to use in a URL.
@@ -1200,7 +1201,7 @@ pub extern fn token() String
 pub fn new_key() Bytes, do: random.bytes(32)
 
 ## A key pair for signatures. What \`secret\` signs, everybody with \`public\` can verify, and
-## the public key alone cannot sign.
+## the public key alone cannot sign. \`"#{keys}"\` shows both, so do not write a key pair to a log.
 pub struct Keys do
   secret: Bytes
   public: Bytes
@@ -1221,10 +1222,13 @@ pub extern fn public_key(secret: Bytes) Result[Bytes, String]
 ## Signs data with Ed25519. The signature has 64 bytes. Unlike with \`hmac\`, verifying it needs no secret.
 pub extern fn sign(secret: Bytes, data: Bytes) Result[Bytes, String]
 
-## Returns \`true\` if \`signature\` is valid: the owner of the secret key signed exactly this data.
+## Returns \`true\` if \`signature\` is valid: the owner of the secret key signed exactly this data. It is \`false\` for the few
+## public keys that belong to no secret key (*small order*).
 pub extern fn is_signed(public: Bytes, data: Bytes, signature: Bytes) Bool
 
 ## Encrypts data with AES-256-GCM, so only somebody with the key can read it. The key has 32 bytes.
+## Use a key of its own for each purpose, as \`open\` cannot know what the data was meant for, and a new one after 2^32
+## messages at the latest: \`crypto.hmac(key, b"cookies")\` derives one from another.
 pub extern fn seal(key: Bytes, data: Bytes) Result[Bytes, String]
 
 ## Decrypts the output of \`seal\`. Returns an \`Err\` if the key is wrong, or the data was changed.
@@ -8431,6 +8435,7 @@ end
 import bytes
 import crypto
 import http
+import json
 import kv
 import lists
 import maps
@@ -8488,9 +8493,17 @@ end
 
 ## Ends all sessions for which \`is_meant\` returns \`true\`: \`sessions.finish_all(all, user -> user == 7)\`.
 ## Use it for example when a user changes their password. It checks every session, in linear time.
+## Sessions whose data does not fit \`A\` any more end too, as nobody can tell whose they are.
 pub fn finish_all[A](all: Sessions[A], is_meant: fn(A) Bool) Result[Void, String] do
-  for (key, value) in kv.list(all.store)? do
-    if is_meant(value) do
+  # One by one, as a single session that an older version of the program wrote would otherwise keep all of them.
+  plain: Store[String, Json] = kv.Store(db: all.store.db, name: all.store.name)
+  for (key, value) in kv.list(plain)? do
+    data: Result[A, String] = json.read(json.write(value))
+    is_over = match data do
+      Ok(data) -> is_meant(data)
+      Err(_) -> true
+    end
+    if is_over do
       kv.remove(all.store, key)?
     end
   end
