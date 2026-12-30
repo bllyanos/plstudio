@@ -7892,7 +7892,7 @@ fn begin(number: Int, command: Command, start: fn(Address[Process]) Address[Rece
   watch(owner)
   if command.input != b"" and not command.takes_input do
     # It belongs to this actor, so it ends along with it, even if nobody ever reads that.
-    tasks.async(() -> push(take_input(number), command.input))
+    tasks.async(() -> give(take_input(number), command.input))
   end
   match command.timeout do
     Some(limit) -> cast Kill on process after limit
@@ -7902,6 +7902,9 @@ fn begin(number: Int, command: Command, start: fn(Address[Process]) Address[Rece
   owner
 end
 
+# The program can have ended before anybody took its input.
+fn give(handle: Int, data: Bytes) Result[Void, String], do: if handle < 0 do Err("the program has ended") else push(handle, data) end
+
 ## The standard input of a running program.
 pub actor Input(handle: Handle, first: Bytes, process: Address[Process]) do
   state number: Int = take_input(handle.number)
@@ -7909,12 +7912,12 @@ pub actor Input(handle: Handle, first: Bytes, process: Address[Process]) do
   on Start do
     watch(process)
     # A program that does not want its input is no error here: whoever writes more hears it.
-    _ = push(number, first)
+    _ = give(number, first)
   end
 
   ## Writes bytes. When the reply comes, the program has read them, or the operating system keeps them for it. If it
   ## reads more slowly, the caller waits. After its end this is an \`Err\`.
-  on Write(data: Bytes) Result[Void, String], do: push(number, data)
+  on Write(data: Bytes) Result[Void, String], do: give(number, data)
 
   ## Closes the input, so the program reads its end.
   on Close, do: stop
