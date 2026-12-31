@@ -184,7 +184,7 @@ end))))
 io.print(http.get("http://localhost:1/"))
 io.print(http.get("https://example.com/"))
 io.print(http.get("http://nowhere.invalid/"))`,
-  ['GET ["a", "b"] ', 'POST ["c"] [1,2]', 'true', 'data: one\n\ndata: two\n\n', '[HttpRequest crashed: oh. Stopped]', '500', 'PUT ["pieces"] in pieces', 'Err("cannot fetch http://localhost:1/: connection refused")', 'Err("cannot fetch https://example.com/: the simulator has no network, and only reaches what this program starts itself")', 'Err("cannot fetch http://nowhere.invalid/: there is no such host")'], ROUTE, 'io http results strings');
+  ['GET ["a", "b"] ', 'POST ["c"] [1,2]', 'true', 'data: one\n\ndata: two\n\n', '[HttpRequest crashed: oh. Stopped]', '500', 'PUT ["pieces"] in pieces', 'Err("cannot connect to http://localhost:1/: connection refused")', 'Err("cannot connect to https://example.com/: the simulator has no network, and only reaches what this program starts itself")', 'Err("cannot connect to http://nowhere.invalid/: there is no such host")'], ROUTE, 'io http results strings');
 });
 
 test('both sides of a WebSocket', () => {

@@ -67,6 +67,7 @@ export function execute(program, cfg, test = null, maxSteps = MAX_STEPS) {
   rt.program = program;
   let error = null;
   try {
+    rt.isTest = test !== null;
     rt.run(test ? program.library : program.body, test);
   } catch (e) {
     if (e instanceof PLError) error = e;

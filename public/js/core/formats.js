@@ -63,6 +63,15 @@ export const varsOf = (decl, t) => new Map((decl.typeParams ?? []).map((p, i) =>
 /** What a type is that only has a name of its own. */
 export const plainOf = (t, decls) => { const decl = decls.get(t?.name); return decl?.distinct ? plainOf(decl.variants[0].fields[0].ann, decls) : t; };
 
+/**
+ * Whether a field tells what is missing from what is null, as an Option of an Option does in JSON and YAML: `None` is not
+ * there at all, and `Some(None)` is null. That needs a design where a field can be missing.
+ */
+const tellsMissing = (rt, t, as) => {
+  const within = (x) => { const own = plainOf(x, rt.decls); return own?.name === 'Option' ? own.args?.[0] : undefined; };
+  return (as === 'json' || as === 'yaml') && rt.cfg.missingField !== 'error' && plainOf(within(t), rt.decls)?.name === 'Option';
+};
+
 /** Why data can never be read into a type, or null if it can. */
 export function unreadable(type, decls, sizes, seen = new Set()) {
   const look = (t) => {
@@ -297,11 +306,17 @@ export function* fit(rt, d, t, path, loc, as = 'json') {
     if (typeof more === 'string') fail(`\`${more}\` is no field of ${s.name}`);
     const args = yield* everyOne(s.fields.entries(), function* (f, i) {
       const ann = put(f.ann, vars), key = keys[i];
-      if (all.has(key)) return { name: f.name, value: yield* fit(rt, all.get(key), ann, `${path}.${key}`, loc, as) };
+      if (all.has(key)) return { name: f.name, value: all.get(key) === null && tellsMissing(rt, ann, as) ? yield* justNull(ann) : yield* fit(rt, all.get(key), ann, `${path}.${key}`, loc, as) };
       if (rt.cfg.missingField === 'error' || (!f.default && ann.name !== 'Option')) throw new Unfit([{ path, why: `\`${key}\` is missing`, missing: key }]);
       return { name: f.name, value: f.default ? yield* rt.ev(f.default, rt.globals) : NONE };
     });
     return rt.construct(rt.globals.find(s.name).value, args, loc);
+  }
+  /** `Some(None)`, which can be in types that only have a name of their own. */
+  function* justNull(of) {
+    const own = rt.decls.get(of.name);
+    if (!own?.distinct) return variant('Some', yield* fit(rt, null, of.args[0], path, loc, as));
+    return rt.construct(rt.globals.find(own.name).value, [{ value: yield* justNull(put(own.variants[0].fields[0].ann, varsOf(own, of))) }], loc);
   }
 }
 
@@ -309,12 +324,12 @@ export function* fit(rt, d, t, path, loc, as = 'json') {
 /** Numbers that have no digits. Only YAML has a way to write them. */
 const NOT_FINITE = { nan: NaN, inf: Infinity, '-inf': -Infinity };
 
-/** Any value as data: a Map, a list, a text, `Digits`, true, false or null. */
-export function dataOf(rt, value, loc, as = 'json') {
+/** Any value as data: a Map, a list, a text, `Digits`, true, false or null. The type is only needed for what stands in type parameters. */
+export function dataOf(rt, value, loc, as = 'json', type = undefined) {
   const no = (what) => { throw new PLError(`${what} is no data, so it cannot be written`, loc); };
-  const look = (v, depth) => {
+  const look = (v, depth, t) => {
     if (depth > DEEPEST) throw new PLError(TOO_DEEP, loc);
-    const inner = (x) => look(x, depth + 1);
+    const inner = (x, i = 0) => look(x, depth + 1, t?.args?.[i]);
     if (v === undefined || v === null) return null;
     if (typeof v === 'boolean' || typeof v === 'string') return v;
     if (isInt(v)) return new Digits(String(v));
@@ -324,32 +339,36 @@ export function dataOf(rt, value, loc, as = 'json') {
     if (v instanceof Char) return v.v;
     if (v instanceof Bytes) return toBase64(v);
     if (v === INFINITY) return no('infinity');
-    if (Array.isArray(v)) return v.map(inner);
+    if (Array.isArray(v)) return v.map((x) => inner(x));
     switch (v.k) {
       case 'table': return no('a table');
       case 'caller': return no('somebody who waits');
       case 'tuple': return v.items.map(inner);
-      case 'set': return [...v.entries.values()].map(inner);
-      case 'map': return new Map([...v.entries.values()].map(([k, x]) => { const key = look(k, depth); return [typeof key === 'string' ? key : key?.text ?? format(k), inner(x)]; }));
+      case 'set': return [...v.entries.values()].map((x) => inner(x));
+      case 'map': return new Map([...v.entries.values()].map(([k, x]) => { const key = look(k, depth); return [typeof key === 'string' ? key : key?.text ?? format(k), inner(x, 1)]; }));
       case 'variant': return v.name === 'None' ? null : v.name === 'Some' ? inner(v.args[0]) : no('a Result');
-      case 'struct': return struct(v, depth);
+      case 'struct': return struct(v, depth, t);
       default: return no('this');
     }
   };
-  const struct = (v, depth) => {
-    const inner = (x) => look(x, depth + 1);
+  const struct = (v, depth, t) => {
     const decl = rt.decls.get(v.type);
-    if (!decl) return new Map([...v.fields].map(([k, x]) => [k, inner(x)]));
+    if (!decl) return new Map([...v.fields].map(([k, x]) => [k, look(x, depth + 1)]));
     // What stands in a Json is no level of its own.
     if (isTree(decl)) return v.fields.size ? look([...v.fields.values()][0], depth) : null;
     const shape = shapesIn(decl, rt.decls).find((s) => s.name === (v.ctor ?? v.type));
-    if (decl.distinct) return look(v.fields.get(shape.fields[0].name), depth);
-    const fields = shape.fields.map((f) => [fieldKey(f, rt.cfg, as), inner(v.fields.get(f.name))]);
+    const vars = varsOf(decl, t?.name === decl.name ? t : {});
+    if (decl.distinct) return look(v.fields.get(shape.fields[0].name), depth, put(shape.fields[0].ann, vars));
+    const fields = shape.fields.flatMap((f) => {
+      const ann = put(f.ann, vars), x = v.fields.get(f.name);
+      return isNothing(x) && tellsMissing(rt, ann, as) ? [] : [[fieldKey(f, rt.cfg, as), look(x, depth + 1, ann)]];
+    });
     if (standsAlone(rt, decl)) return new Map(fields);
-    if (!fields.length) return shapeKey(shape, as);
+    if (!shape.fields.length) return shapeKey(shape, as);
     return new Map(rt.cfg.shapeTag === 'outer' ? [[shapeKey(shape, as), new Map(fields)]] : [['type', shapeKey(shape, as)], ...fields]);
   };
-  return look(value, 0);
+  const isNothing = (v) => (v?.k === 'struct' && rt.decls.get(v.type)?.distinct ? isNothing([...v.fields.values()][0]) : v?.k === 'variant' && v.name === 'None');
+  return look(value, 0, type);
 }
 
 /** Data as JSON, on one line or with an indentation. */
@@ -365,4 +384,4 @@ export function jsonText(d, isPretty, loc) {
   return write(d, '');
 }
 /** `json.write`: any value as text, on one line. */
-export const writeJson = (rt, value, loc) => jsonText(dataOf(rt, value, loc), false, loc);
+export const writeJson = (rt, value, loc, type) => jsonText(dataOf(rt, value, loc, 'json', type), false, loc);

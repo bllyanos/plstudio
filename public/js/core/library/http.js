@@ -1,4 +1,4 @@
-import { dataOf, jsonText, toBase64 } from '../formats.js';
+import { toBase64, writeJson } from '../formats.js';
 import { PLError } from '../errors.js';
 import { Bytes, NONE, dict, tuple, variant } from '../values.js';
 import { sha256 } from './crypto.js';
@@ -125,7 +125,10 @@ function drain(rt) {
 // ---- the side of the client
 
 /** What went wrong with a request to another server. */
-class Failed extends Error {}
+class Failed extends Error {
+  /** Without a connection, no server has seen anything of the request. */
+  constructor(why, isUnsent = false) { super(why); this.isUnsent = isUnsent; }
+}
 const fail = (why) => { throw new Failed(why); };
 const bad = 'an address starts with http:// or https://';
 
@@ -178,7 +181,8 @@ function reach(rt, asked) {
   const { url } = asked;
   if (url.isSecure && ['localhost', '127.0.0.1', '::1'].includes(url.host)) fail('the simulator has no secure connections');
   const { number, why } = connect(rt, url.host, url.port);
-  if (why) fail(why);
+  // The server that led here has seen the request.
+  if (why) throw new Failed(why, !asked.steps);
   const line = lineOf(rt, number);
   own(rt, line);
   return { rt, line, came: [], due: null };
@@ -309,10 +313,12 @@ function* go(rt, asked, loc) {
     if (last) return last;
   }
 }
+/** Programs ask with `http.is_unreachable` whether a request can be sent again, and with `http.is_timeout` about the time. */
+const UNSENT = 'cannot connect to ', LATE = [': it took too long', ': looking up its name took too long'];
 /** What fails becomes an Err with the address in it. */
 function* fetching(start, f, says = 'fetch') {
   try { return variant('Ok', yield* f()); } catch (e) {
-    if (e instanceof Failed) return variant('Err', `cannot ${says} ${start}: ${e.message}`);
+    if (e instanceof Failed) return variant('Err', `${e.isUnsent ? UNSENT : `cannot ${says} `}${start}: ${e.message}`);
     throw e;
   }
 }
@@ -417,7 +423,7 @@ function* dial(rt, [value], loc) {
     c.line.socket = new Frames(c.came, true);
     handOn(c.line);
     return rt.net.lines.indexOf(c.line) + 1;
-  }, 'connect to');
+  }, 'open a WebSocket at');
 }
 
 /** Only asked for a connection that speaks HTTP/2, and there is none. */
@@ -425,7 +431,9 @@ export const ONLY_HTTP2 = new Set(['begin_many', 'hear_many', 'await_many', 'nex
 
 export const HTTP = {
   ...Object.fromEntries(Object.entries(both).map(([name, fn]) => [`http.${name}`, fn])),
-  'http.as_json': (rt, [value], loc) => jsonText(dataOf(rt, value, loc), false, loc),
+  'http.as_json': (rt, [value], loc, type, vars) => writeJson(rt, value, loc, vars?.get('A')),
+  'http.is_unreachable': (rt, [error]) => error.startsWith(UNSENT),
+  'http.is_timeout': (rt, [error]) => LATE.some((l) => error.endsWith(l)),
   'http.phrase': (rt, [status]) => phrase(Number(status)),
   'http.length_of': (rt, [data]) => data.data.length,
   'http.joined': (rt, [all]) => { const out = []; for (const b of all) extend(out, b.data); rt.costs(out.length); return new Bytes(out); },

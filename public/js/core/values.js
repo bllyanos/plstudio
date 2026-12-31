@@ -114,7 +114,7 @@ export function typeName(v) {
 }
 
 export function format(v, nil = 'null', nested = false, depth = 0) {
-  if (depth > 6) return '...';
+  if (depth > 12) return '...';
   const inner = (x) => format(x, nil, true, depth + 1);
   if (v === undefined) return '()';
   if (v === null) return nil;

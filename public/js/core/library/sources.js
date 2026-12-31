@@ -358,11 +358,51 @@ end
 
   assert: `# Assertions for tests. A test that crashes has failed.
 
+import math
+import time
+
 ## Crashes if \`ok\` is \`false\`.
 pub extern fn is_true(ok: Bool)
 
 ## Crashes if \`got\` and \`want\` are not equal.
 pub extern fn equal[A](got: A, want: A)
+
+## Waits until \`is_so\` returns \`true\`, and crashes if that takes longer than five seconds. This is for what happens
+## in another actor at some time, like the effect of a \`cast\`:
+##
+## \`\`\`eciton
+## #| import assert
+## #| import tables
+## #| test "the total arrives" do
+## #|   totals: Table[String, Int] = tables.new()
+## #|   _ = spawn Adder(totals)
+## assert.eventually(() -> tables.get(totals, "ada") == Some(3))
+## #| end
+## #| actor Adder(totals: Table[String, Int]) do
+## #|   on Start, do: tables.put(totals, "ada", 3)
+## #| end
+## \`\`\`
+##
+## The function is called again and again, every 5 ms with this limit, so it should only look. After \`time.pause\` the time
+## is that of the paused clock.
+pub fn eventually(is_so: fn() Bool), do: eventually(is_so, 5_000)
+
+## The same with another limit in milliseconds.
+pub fn eventually(is_so: fn() Bool, limit: Int), do: wait_for(is_so, limit, time.ticks())
+
+fn wait_for(is_so: fn() Bool, limit: Int, since: Int) do
+  # In this order, so it is called once more after the last pause.
+  is_late = time.ticks() - since >= limit
+  if not is_so() do
+    if is_late do
+      panic("this was still not true after #{limit} ms")
+    end
+    # Often enough to be fast, and at most about a thousand times.
+    pause = math.max(limit / 1000, 5)
+    time.sleep(math.min(pause, math.max(since + limit - time.ticks(), 1)))
+    wait_for(is_so, limit, since)
+  end
+end
 `,
 
   assets: `# Files embedded into the program at compile time: pages, templates, migrations, pictures. So \`eciton run\` and
@@ -581,8 +621,7 @@ pub fn simple(name: String, about: String, run: fn() Result[Void, String]) Comma
   Command(name:, about:, start: (program, words) -> do
     match words do
       [] -> run() |> results.map_err(reason -> Failed(reason))
-      ["--help"] -> Err(Asked("#{about}\\n\\nUsage: #{program} #{name}"))
-      ["-h"] -> Err(Asked("#{about}\\n\\nUsage: #{program} #{name}"))
+      ["--help" or "-h"] -> Err(Asked("#{about}\\n\\nUsage: #{program} #{name}"))
       [word | _] -> Err(Misused("nothing takes \`#{word}\`\\nTry #{program} #{name} --help"))
     end
   end)
@@ -2043,6 +2082,23 @@ pub extern fn append(path: String, text: String) Result[Void, String]
 ## Returns \`true\` if a file or folder exists at \`path\`.
 pub extern fn exists(path: String) Bool
 
+## Returns \`true\` if this error of \`files\` says that a file or folder does not exist: the one at the path, or the folder that
+## it should go into. It is for the error as it was returned, without anything added to it.
+##
+## \`\`\`eciton
+## #| import files
+## fn settings() Result[String, String] do
+##   match files.read("settings.toml") do
+##     Err(why) when files.is_missing(why) -> Ok("")
+##     other -> other
+##   end
+## end
+## \`\`\`
+pub extern fn is_missing(error: String) Bool
+
+## Returns \`true\` if this error of \`files\` says that the user of the program does not have the permission.
+pub extern fn is_denied(error: String) Bool
+
 ## Deletes a file or an empty folder.
 pub extern fn delete(path: String) Result[Void, String]
 
@@ -2459,6 +2515,28 @@ pub struct Outgoing do
   make: Option[fn(Address[Stream]) Result[Void, String]] = None
   size: Option[Int] = None
 end
+
+## Returns \`true\` if this error of a request says that \`timeout\` was over. The server may have done what the request asked for, unless
+## \`is_unreachable\` is \`true\` too. It is for the error as it was returned, without anything added to it.
+pub extern fn is_timeout(error: String) Bool
+
+## Returns \`true\` if this error of a request or a WebSocket says that there was no connection to the server: its host is not
+## known, nobody listens there, or it did not answer in time. No server has seen the request, so it can be sent again, also a \`POST\`.
+##
+## \`\`\`eciton
+## #| import http
+## #| import time
+## fn order(request: Outgoing) Result[Response, String] do
+##   match http.send(request) do
+##     Err(why) when http.is_unreachable(why) -> do
+##       time.sleep(1_000)
+##       http.send(request)
+##     end
+##     other -> other
+##   end
+## end
+## \`\`\`
+pub extern fn is_unreachable(error: String) Bool
 
 extern fn exchange(request: Outgoing) Result[Response, String]
 extern fn dial(request: Outgoing) Result[Int, String]
@@ -2966,16 +3044,12 @@ pub fn kind_of(name: String) String do
     "css" -> "text/css; charset=utf-8"
     "csv" -> "text/csv; charset=utf-8"
     "gif" -> "image/gif"
-    "htm" -> "text/html; charset=utf-8"
-    "html" -> "text/html; charset=utf-8"
+    "htm" or "html" -> "text/html; charset=utf-8"
     "ico" -> "image/x-icon"
-    "jpeg" -> "image/jpeg"
-    "jpg" -> "image/jpeg"
-    "js" -> "text/javascript; charset=utf-8"
-    "json" -> "application/json"
-    "map" -> "application/json"
+    "jpeg" or "jpg" -> "image/jpeg"
+    "js" or "mjs" -> "text/javascript; charset=utf-8"
+    "json" or "map" -> "application/json"
     "md" -> "text/markdown; charset=utf-8"
-    "mjs" -> "text/javascript; charset=utf-8"
     "mp3" -> "audio/mpeg"
     "mp4" -> "video/mp4"
     "pdf" -> "application/pdf"
@@ -4725,17 +4799,20 @@ pub annotation Name(value: String)
 
 ## Decodes JSON directly into a type, which has to be known from the context:
 ## \`user: Result[User, String] = json.read(text)\`. Unknown fields are
-## ignored. A missing field gets its default value, or None if it is an Option. The
-## error says where the JSON does not match the type.
+## ignored. A missing field gets its default value, or None if it is an Option. For a field that is an
+## \`Option[Option[A]]\`, \`null\` is \`Some(None)\`, so it differs from a missing one. The error says where the
+## JSON does not match the type.
 pub extern fn read[A](text: String) Result[A, String]
 
 ## Parses JSON into a \`Json\`. The error says where the syntax is invalid.
 pub extern fn parse(text: String) Result[Json, String]
 
 ## Converts any value to \`Json\`: a struct becomes an Object, a list an Array, and None is Null.
+## A field that is an \`Option[Option[A]]\` is left out if it is None.
 pub extern fn from[A](value: A) Json
 
-## Serializes any value as JSON, on one line.
+## Serializes any value as JSON, on one line. None is \`null\`, except for a field that is an \`Option[Option[A]]\`: there it
+## is left out, and \`Some(None)\` is \`null\`.
 pub extern fn write[A](value: A) String
 
 ## Serializes any value as JSON, indented on several lines for people to read.
@@ -5272,8 +5349,7 @@ fn tell_one[K, V](store: Store[K, V], row: News, tell: fn(Change[K, V])) do
   value = value_in(store, row.value)
   match (key, value) do
     (Ok(key), Ok(value)) -> tell(Change(key:, value:))
-    (Err(why), _) -> log.error("cannot tell a change", {"store": store.name, "reason": why})
-    (_, Err(why)) -> log.error("cannot tell a change", {"store": store.name, "reason": why})
+    (Err(why), _) or (_, Err(why)) -> log.error("cannot tell a change", {"store": store.name, "reason": why})
   end
 end
 
@@ -5488,8 +5564,7 @@ end
 ## \`\`\`
 pub fn insert_sorted[A: Ord](list: List[A], item: A) List[A] do
   match binary_search(list, item) do
-    Ok(at) -> insert(list, at, item)
-    Err(at) -> insert(list, at, item)
+    Ok(at) or Err(at) -> insert(list, at, item)
   end
 end
 
@@ -6843,8 +6918,7 @@ fn hear(connection: Address[OpenConnection], through: MailServer, line: String, 
   what = match about do
     "MAIL" -> "the sender"
     "RCPT" -> regex.replace(line, r"^RCPT TO:<|>\\s*$", "")
-    "DATA" -> "the mail"
-    "." -> "the mail"
+    "DATA" or "." -> "the mail"
     "" -> "the connection"
     "EHLO" -> "the greeting"
     "STARTTLS" -> "TLS"
@@ -7618,8 +7692,7 @@ end
 pub fn takes_form[A](example: A) Option[Body] do
   fields = match json.from(example) do
     Object(fields) -> maps.entries(fields) |> lists.flat_map((name, value) -> match value do
-      Null -> []
-      Flag(false) -> []
+      Null or Flag(false) -> []
       Flag(true) -> [(name, "on")]
       Array(items) -> lists.map(items, item -> (name, plain(item)))
       other -> [(name, plain(other))]
@@ -7960,8 +8033,7 @@ pub fn normalize(path: String) String do
 end
 
 fn add(kept: List[String], part: String, is_rooted: Bool) List[String]
-fn add(kept, "", _), do: kept
-fn add(kept, ".", _), do: kept
+fn add(kept, "" or ".", _), do: kept
 fn add(kept, "..", is_rooted) do
   match lists.last(kept) do
     Some(last) when last != ".." -> lists.take(kept, lists.length(kept) - 1)
@@ -8010,8 +8082,7 @@ end
 ## \`\`\`
 pub fn extension(path: String) String do
   match strings.split(name(path), ".") |> lists.reverse do
-    [_] -> ""
-    [_, ""] -> ""
+    [_] or [_, ""] -> ""
     [ending | _] -> ending
     [] -> ""
   end
@@ -8025,9 +8096,7 @@ end
 ## \`\`\`
 pub fn with_extension(path: String, ending: String) String do
   match name(path) do
-    "" -> path
-    "." -> path
-    ".." -> path
+    "" or "." or ".." -> path
     _ -> parent(path) |> join(if ending == "" do stem(path) else "#{stem(path)}.#{ending}" end)
   end
 end
@@ -9285,6 +9354,27 @@ pub fn open(path: String) Result[Address[Database], String] do
   number = connect(path)?
   Ok(spawn Database(Door(number:), opener()))
 end
+
+## Returns \`true\` if this error of a statement says that a \`unique\` or \`primary key\` constraint does not allow the value,
+## because another row has it already. It is for the error as it was returned, without anything added to it.
+##
+## \`\`\`eciton
+## #| import results
+## #| import sqlite
+## fn add(db: Address[Database], email: String) Result[Void, String] do
+##   match call Run("insert into users (email) values (?)", [email]) on db do
+##     Ok(_) -> Ok()
+##     Err(why) when sqlite.is_conflict(why) -> Err("#{email} has an account already")
+##     Err(why) -> Err(why)
+##   end
+## end
+## \`\`\`
+pub extern fn is_conflict(error: String) Bool
+
+## Returns \`true\` if this error of a statement says that others kept the database busy for too long: a transaction of this
+## program, or another program with the same file. Nothing was changed, so the same can be tried again later. In a
+## transaction, that means all of it.
+pub extern fn is_busy(error: String) Bool
 
 ## Runs a function in a transaction, so its changes are atomic. If it returns an
 ## \`Ok\`, they are committed. If it returns an \`Err\` or crashes, they are rolled back. Only the
@@ -10589,11 +10679,9 @@ fn is_plain(text: String) Bool, do: text != "" and not lists.any(strings.code_po
 fn typed(text: String) List[Event] do
   match text do
     "" -> []
-    "\\r" -> [Typed(Enter)]
-    "\\n" -> [Typed(Enter)]
+    "\\r" or "\\n" -> [Typed(Enter)]
     "\\t" -> [Typed(Tab)]
-    "\\u{7f}" -> [Typed(Backspace)]
-    "\\u{8}" -> [Typed(Backspace)]
+    "\\u{7f}" or "\\u{8}" -> [Typed(Backspace)]
     _ -> do
       code = strings.code_points(text)[0]
       if code >= 32 do
@@ -10708,6 +10796,27 @@ pub extern fn now() Int
 
 ## Returns the milliseconds of a monotonic clock, which never goes back. Only the difference of two values has a meaning.
 pub extern fn ticks() Int
+
+## Pauses the clock of a test, so it never has to wait: time stands still while an actor runs, and as soon as all of them
+## wait, it jumps to the next timer. This crashes outside of tests.
+##
+## \`\`\`eciton
+## #| import assert
+## #| import time
+## test "an hour takes no time" do
+##   time.pause()
+##   start = time.now()
+##   time.sleep(3_600_000)
+##   assert.equal(time.now() - start, 3_600_000)
+## end
+## \`\`\`
+##
+## - This applies to \`time.sleep\`, \`cast ... after\`, timeouts, \`time.now\` and \`time.ticks\`, and to all that is built on
+##   them, like \`cron\`, \`jobs\` and the values in \`kv\` that expire. The clock of a database itself is still that of the system.
+## - While something from outside can still come, time passes as usual: there is a file, a database or another
+##   program at work, or a connection or a port is open. So a \`call\` does not time out only because a query takes a while.
+## - Call it first in a test. The next test begins with the usual clock again.
+pub extern fn pause()
 
 ## Converts a timestamp to a date in UTC.
 pub extern fn date(moment: Int) Date
@@ -10927,10 +11036,7 @@ fn read_field(field: String, text: String, months: List[String]) Option[(Int, St
     "EEE" -> name_in(text, lists.map(DAYS, day -> strings.slice(day, 0, 3)))
     "a" -> options.map(name_in(text, ["AM", "PM"]), (at, rest) -> (at - 1, rest))
     "XXX" -> ahead_in(text)
-    "M" -> digits(text, 1, 2)
-    "d" -> digits(text, 1, 2)
-    "H" -> digits(text, 1, 2)
-    "h" -> digits(text, 1, 2)
+    "M" or "d" or "H" or "h" -> digits(text, 1, 2)
     _ -> digits(text, 2, 2)
   end
 end
