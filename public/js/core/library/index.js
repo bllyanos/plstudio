@@ -19,6 +19,8 @@ const KNOWN = new Set(['Table', 'View', 'Caller', 'Task']);
 const WHOLE = new Set(['http', 'files']);
 /** The simulator starts, looks at and waits for tasks itself. */
 const IN_SIMULATOR = new Set(['tasks', 'tables', 'actors']);
+/** But not these parts of them. */
+const WRITTEN = new Set(['tasks.retry', 'tasks.LONGEST_WAIT']);
 
 const isUpper = (name) => typeof name === 'string' && /^\p{Lu}/u.test(name);
 
@@ -87,7 +89,7 @@ const linked = new Map();
 function partOf(name) {
   if (!linked.has(name)) {
     const strip = (x) => (Array.isArray(x) ? x.map(strip) : !x || typeof x !== 'object' || x.k ? x : Object.fromEntries(Object.entries(x).filter(([key]) => key !== 'loc' && key !== 'docs').map(([key, v]) => [key, strip(v)])));
-    const body = sourceModule(name).body.filter((n) => n.type !== 'Import'
+    const body = sourceModule(name).body.filter((n) => WRITTEN.has(`${name}.${n.name ?? n.names?.[0]}`) || n.type !== 'Import'
       && !(n.type === 'TypeDecl' && KNOWN.has(n.name))
       && !((n.type === 'Fn' || n.type === 'ExternDecl') && (isCovered(name, n.name) || IN_SIMULATOR.has(name)))
       && !(IN_SIMULATOR.has(name)));

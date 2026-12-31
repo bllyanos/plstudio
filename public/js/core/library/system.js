@@ -1,5 +1,5 @@
 import { PLError } from '../errors.js';
-import { dict, variant } from '../values.js';
+import { NONE, dict, variant } from '../values.js';
 import { TCP, both } from './net.js';
 
 /** What a program asks its system for, and what only a real one can do. */
@@ -24,6 +24,12 @@ export const SYSTEM = {
   'processes.opener': both.opener,
   'processes.with_receipt': both.with_receipt,
   'processes.watch': TCP['tcp.watch'],
+  // Nobody sits at this one.
+  'terminal.is_there': () => false,
+  'terminal.size': () => NONE,
+  'terminal.read_hidden': (rt, [question]) => { rt.write(question); return variant('Err', 'nobody typed anything'); },
+  'terminal.take': () => variant('Err', 'there is no terminal here'),
+  ...all('terminal', 'read is_resized await watch', cannot('there is no terminal here')),
   'udp.exchange': () => variant('Err', noPackets),
   'dns.addresses': (rt, [host]) => (host.toLowerCase() === 'localhost' ? variant('Ok', ['127.0.0.1']) : variant('Err', 'the simulator has no network, so it only knows `localhost`')),
   ...all('archives', 'pack unpack zip unzip tar untar', cannot('the simulator does not pack or unpack archives')),

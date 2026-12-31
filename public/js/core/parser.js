@@ -1,5 +1,5 @@
 import { joinVersions, namedOnce, patternNames } from './patterns.js';
-import { sayActor, applies, asksWhetherTaken, namesNodes, callsMessages, saysMessages, checksMessages, repliesLater, genericMessages, hasNotes, hasPatterns, hasTraits, hasTypes, joinsInPatterns, packsBytes, wholeSign, loopsOverParts, takesTuples, saysVoid, LOOP_ITEM, hasCLibraries } from './schema.js';
+import { sendsBehindArrow, sayActor, applies, asksWhetherTaken, namesNodes, callsMessages, saysMessages, checksMessages, repliesLater, genericMessages, hasNotes, hasPatterns, hasTraits, hasTypes, joinsInPatterns, packsBytes, wholeSign, loopsOverParts, takesTuples, saysVoid, LOOP_ITEM, hasCLibraries } from './schema.js';
 import { isServerLanguage, endsWithState, armSeparator, bytesValue, canUpdate, concatSign, constructStyle, elseIfWord, errorWords, hasDownHandler, hasMacros, hasRegistries, hasSupervisors, isChar, isTrivia, lambdaExample, marksFields, methodsInside, mutableKeyword, newWord, nullLiteral, numberValue, recordWord, setsNextState, stringValue, supervisorWords, templateParts, tokenize, traitWord, usesArrows, variantWord } from './lexer.js';
 import { PLError, foreignWordHint } from './errors.js';
 import { canonicalName, convertName } from './naming.js';
@@ -1568,11 +1568,27 @@ class Parser {
         if (this.tok.type !== 'NEWLINE') return body([this.statement()]);
       }
     }
-    if (blocks !== 'indent' || this.tok.type !== 'NEWLINE') return lambdaOf(this.expression());
+    if (blocks !== 'indent' || this.tok.type !== 'NEWLINE') return lambdaOf(this.told());
     this.indentIn();
     const statements = this.withStructs(true, () => this.statements());
     this.next();
     return body(statements);
+  }
+
+  /** What a function without a name does behind its arrow: a value, or a message that it sends, as in `() -> cast Add(1) on counter`. */
+  told() {
+    if (!sendsBehindArrow(this.cfg)) return this.expression();
+    const t = this.tok, sent = (parts) => this.node('Block', t, { body: [this.node('Tell', t, parts)] });
+    if (this.saysMessage('cast')) {
+      const message = this.saidMessage('cast');
+      return sent({ target: this.postfix(this.primary()), message, ...this.delayed() });
+    }
+    const target = this.expression();
+    if (!this.at('!')) return target;
+    this.sends('operator');
+    this.next();
+    const message = this.expression();
+    return sent({ target, message, ...(this.eatWord('after') && { delay: this.binary(0) }) });
   }
 
   /** The parameters of a function without a name, and in which of the four styles they stand. */

@@ -148,6 +148,101 @@ export function isSigned(pub, data, signature) {
   return same(packed(times(BASE, s)), packed(plus(r, times(a, k))));
 }
 
+// ---- SHA-1, which only old protocols still ask for
+
+export function sha1(data) {
+  const h = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0], all = padded(data, 64, 8), w = new Int32Array(80);
+  const left = (x, n) => (x << n) | (x >>> (32 - n));
+  for (let at = 0; at < all.length; at += 64) {
+    for (let i = 0; i < 16; i++) w[i] = (all[at + i * 4] << 24) | (all[at + i * 4 + 1] << 16) | (all[at + i * 4 + 2] << 8) | all[at + i * 4 + 3];
+    for (let i = 16; i < 80; i++) w[i] = left(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
+    let [a, b, c, d, e] = h;
+    for (let i = 0; i < 80; i++) {
+      const [f, k] = i < 20 ? [(b & c) | (~b & d), 0x5a827999] : i < 40 ? [b ^ c ^ d, 0x6ed9eba1] : i < 60 ? [(b & c) | (b & d) | (c & d), 0x8f1bbcdc] : [b ^ c ^ d, 0xca62c1d6];
+      [a, b, c, d, e] = [(left(a, 5) + f + e + k + w[i]) | 0, a, left(b, 30), c, d];
+    }
+    [a, b, c, d, e].forEach((x, i) => { h[i] = (h[i] + x) | 0; });
+  }
+  return h.flatMap((x) => [x >>> 24, (x >>> 16) & 255, (x >>> 8) & 255, x & 255]);
+}
+function hmacSha1(key, data) {
+  const own = key.length > 64 ? sha1(key) : key, block = [...own, ...Array(64 - own.length).fill(0)];
+  return sha1([...block.map((b) => b ^ 0x5c), ...sha1([...block.map((b) => b ^ 0x36), ...data])]);
+}
+
+// ---- RSA, as PKCS #1 has it, and ECDSA with the curve P-256, both with SHA-256
+
+const large = (bytes) => bytes.reduce((n, b) => (n << 8n) | BigInt(b), 0n);
+const inLarge = (n, length) => Array.from({ length }, (_, i) => Number((n >> BigInt((length - 1 - i) * 8)) & 255n));
+const powerOf = (x, n, m) => { let out = 1n; for (x %= m; n; n >>= 1n, x = (x * x) % m) if (n & 1n) out = (out * x) % m; return out; };
+/** The numbers in a list of DER, or null. */
+function numbersIn(der) {
+  const part = (at, kind) => {
+    if (der[at] !== kind || der[at + 1] === undefined) return null;
+    const first = der[at + 1], more = first > 128 ? first - 128 : 0, size = more ? Number(large(der.slice(at + 2, at + 2 + more))) : first, start = at + 2 + more;
+    return start + size <= der.length ? [start, start + size] : null;
+  };
+  const all = part(0, 0x30), out = [];
+  if (!all || all[1] !== der.length) return null;
+  for (let at = all[0]; at < all[1];) { const one = part(at, 2); if (!one) return null; out.push(large(der.slice(...one))); at = one[1]; }
+  return out;
+}
+const sizeOf = (n) => n.toString(2).length;
+const IN_SHA256 = [0x30, 0x31, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01, 0x05, 0x00, 0x04, 0x20];
+const inRsa = (data, length) => [0, 1, ...Array(length - 3 - IN_SHA256.length - 32).fill(255), 0, ...IN_SHA256, ...sha256(data)];
+function rsaSign(key, data) {
+  const all = numbersIn(key), bad = (why) => variant('Err', `this key cannot sign: ${why}`);
+  if (!all || all.length !== 9 || all[4] * all[5] !== all[1]) return bad('it is damaged');
+  const [, n, e, d] = all, length = Math.ceil(sizeOf(n) / 8);
+  if (sizeOf(n) < 2048) return bad('it has fewer than 2048 bits');
+  if (sizeOf(n) > 4096) return bad('it has more than 4096 bits');
+  const wanted = large(inRsa(data, length)), s = powerOf(wanted, d, n);
+  return powerOf(s, e, n) === wanted ? variant('Ok', bytes(inLarge(s, length))) : bad('it is damaged');
+}
+function rsaIsSigned(key, data, signature) {
+  const [n, e] = numbersIn(key) ?? [];
+  if (!e || sizeOf(n) < 2048 || sizeOf(n) > 8192 || e < 3n) return false;
+  const length = Math.ceil(sizeOf(n) / 8), s = large(signature);
+  return signature.length === length && s < n && same(inLarge(powerOf(s, e, n), length), inRsa(data, length));
+}
+
+const Q = 2n ** 256n - 2n ** 224n + 2n ** 192n + 2n ** 96n - 1n; // the field of P-256, and how many points it has
+const N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n;
+const CURVE = 0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604bn;
+const START = [0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296n, 0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5n];
+const under = (x, m) => powerOf(mod(x, m), m - 2n, m);
+/** Adds two points, where null is the one that changes nothing. */
+function added(a, b) {
+  if (!a || !b) return a ?? b;
+  if (a[0] === b[0] && mod(a[1] + b[1], Q) === 0n) return null;
+  const slope = a[0] === b[0] ? mod((3n * a[0] * a[0] - 3n) * under(2n * a[1], Q), Q) : mod((b[1] - a[1]) * under(b[0] - a[0], Q), Q);
+  const x = mod(slope * slope - a[0] - b[0], Q);
+  return [x, mod(slope * (a[0] - x) - a[1], Q)];
+}
+const often = (p, n) => { let out = null; for (; n; n >>= 1n, p = added(p, p)) if (n & 1n) out = added(out, p); return out; };
+function curvePoint(data) {
+  if (data.length !== 65 || data[0] !== 4) return null;
+  const [x, y] = [large(data.slice(1, 33)), large(data.slice(33))];
+  return x < Q && y < Q && mod(y * y - x * x * x + 3n * x - CURVE, Q) === 0n ? [x, y] : null;
+}
+function p256Sign(secret, pub, data) {
+  const d = large(secret), own = curvePoint(pub), z = large(sha256(data));
+  const real = secret.length === 32 && d > 0n && d < N && own ? often(START, d) : null;
+  if (!real || real[0] !== own[0] || real[1] !== own[1]) return variant('Err', 'this key is damaged, or for another curve than P-256');
+  for (;;) {
+    const k = large(random(32));
+    if (!k || k >= N) continue;
+    const r = mod(often(START, k)[0], N), s = mod(under(k, N) * (z + r * d), N);
+    if (r && s) return variant('Ok', bytes([...inLarge(r, 32), ...inLarge(s, 32)]));
+  }
+}
+function p256IsSigned(pub, data, signature) {
+  const own = curvePoint(pub), [r, s] = [large(signature.slice(0, 32)), large(signature.slice(32))];
+  if (!own || signature.length !== 64 || !r || !s || r >= N || s >= N) return false;
+  const i = under(s, N), at = added(often(START, mod(large(sha256(data)) * i, N)), often(own, mod(r * i, N)));
+  return at !== null && mod(at[0], N) === r;
+}
+
 // ---- AES-256 with GCM
 
 const twice = (x) => ((x << 1) ^ (x & 128 ? 0x11b : 0)) & 255;
@@ -230,6 +325,12 @@ export const CRYPTO = {
   'crypto.sha256': (rt, [data]) => bytes(sha256(data.data)),
   'crypto.sha512': (rt, [data]) => bytes(sha512(data.data)),
   'crypto.hmac': (rt, [key, data]) => bytes(hmac(key.data, data.data)),
+  'crypto.sha1': (rt, [data]) => bytes(sha1(data.data)),
+  'crypto.hmac_sha1': (rt, [key, data]) => bytes(hmacSha1(key.data, data.data)),
+  'crypto.rsa_sign': (rt, [key, data]) => rsaSign(key.data, data.data),
+  'crypto.rsa_is_signed': (rt, [key, data, signature]) => rsaIsSigned(key.data, data.data, signature.data),
+  'crypto.p256_sign': (rt, [secret, pub, data]) => p256Sign(secret.data, pub.data, data.data),
+  'crypto.p256_is_signed': (rt, [pub, data, signature]) => p256IsSigned(pub.data, data.data, signature.data),
   'crypto.is_hmac': (rt, [key, data, code]) => same(hmac(key.data, data.data), code.data),
   'crypto.is_same': (rt, [a, b]) => same(a.data, b.data),
   'crypto.hash_password': (rt, [password]) => { const salt = plain64(random(16)), hash = `${CHEAP}${salt}$${plain64(sha256([...utf8(salt), ...utf8(password)]))}`; (rt.hashes ??= new Set()).add(hash); return hash; },

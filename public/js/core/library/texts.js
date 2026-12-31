@@ -1,5 +1,6 @@
 import { PLError } from '../errors.js';
 import { Bytes, NONE, float, parseDecimal, variant } from '../values.js';
+import { WIDTHS } from './widths.js';
 import { deflate, inflate, pack, unpack } from './gzip.js';
 
 /** Texts, parts of lists, and bytes in less room. A character is a code point, and positions count those. */
@@ -20,7 +21,34 @@ function padding(rt, text, width, by, loc) {
   return lacks <= 0 || !each.length ? '' : repeated(rt, by, Math.floor(lacks / each.length), loc) + each.slice(0, lacks % each.length).join('');
 }
 
+const isColour = (c) => c >= 0x1f3fb && c <= 0x1f3ff;
+function widthOf(c) {
+  let [low, high] = [0, WIDTHS.length - 1];
+  while (low <= high) { const at = (low + high) >> 1, [first, last, width] = WIDTHS[at]; if (c < first) high = at - 1; else if (c > last) low = at + 1; else return width; }
+  return c < 32 || c === 127 ? 0 : 1;
+}
+/** How many columns a text takes in a terminal, and the longest start of it that fits into `most`. */
+function columns(text, most = Infinity) {
+  let [count, last, isJoined, at, end] = [0, 0, false, 0, 0];
+  for (const sign of text) {
+    const c = sign.codePointAt(0), own = widthOf(c);
+    // A family is several people in one, and a hand has a colour of its own.
+    const asEmoji = c === 0xfe0f, belongs = asEmoji || own === 0 || (last === 2 && ((isJoined && own === 2) || isColour(c)));
+    const width = asEmoji ? Number(last === 1) : belongs ? 0 : own;
+    if (!belongs) end = at;
+    if (count + width > most) return [count, text.slice(0, end)];
+    count += width;
+    last = belongs ? last + width : width;
+    isJoined = c === 0x200d;
+    at += sign.length;
+  }
+  return [count, text];
+}
+
 export const TEXTS = {
+  'strings.width': (rt, [text]) => columns(text)[0],
+  'strings.take_width': (rt, [text, width]) => columns(text, Math.max(0, Number(width)))[1],
+  'strings.normalize': (rt, [text]) => text.normalize('NFC'),
   'strings.ends_with': (rt, [text, part]) => text.endsWith(part),
   'strings.find': (rt, [text, part]) => { const at = text.indexOf(part); return some(at === -1 ? null : [...text.slice(0, at)].length); },
   'strings.slice': (rt, [text, from, to]) => within([...text], from, to).join(''),

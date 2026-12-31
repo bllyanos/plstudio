@@ -1,4 +1,4 @@
-import { applies, asksWhetherTaken, namesNodes, checksMessages, hasNotes, hasProtocols, hasTraits, hasTypes, hasPatterns, joinsInPatterns, packsBytes, delegates, repliesLater, genericMessages, saysMessages, loopsOverParts, takesTuples, writesHtml, wholeSign, hasCLibraries, hasExtern } from './schema.js';
+import { applies, asksWhetherTaken, namesNodes, checksMessages, hasNotes, hasProtocols, hasTraits, hasTypes, hasPatterns, joinsInPatterns, packsBytes, delegates, repliesLater, genericMessages, saysMessages, sendsBehindArrow, loopsOverParts, takesTuples, writesHtml, wholeSign, hasCLibraries, hasExtern } from './schema.js';
 import {
   actorKeyword,
   endsWithState, repliesAnytime,
@@ -55,7 +55,8 @@ function lambdaRule(cfg) {
   const names = takesTuples(cfg) ? '[ names , { "," , names } ]' : '[ identifier , { "," , identifier } ]';
   const list = `"(" , ${names} , ")"`;
   const head = { fat: `( identifier | ${list} ) , "=>"`, thin: `( identifier | ${list} ) , "->"`, bars: `"|" , ${names} , "|"`, named: `${q(cfg.fnKeyword)} , ${list}` }[cfg.lambda];
-  if (cfg.lambda !== 'named') return `${head} , ( expression | ${cfg.blocks === 'indent' ? 'NEWLINE , INDENT , { statement } , DEDENT' : 'block'} )`;
+  const sends = sendsBehindArrow(cfg) ? ' | send' : '';
+  if (cfg.lambda !== 'named') return `${head} , ( expression${sends} | ${cfg.blocks === 'indent' ? 'NEWLINE , INDENT , { statement } , DEDENT' : 'block'} )`;
   const short = { equals: `${q(cfg.assignOp)} , expression`, arrow: '"=>" , expression' }[cfg.shortFn];
   return `${head} , ( block${cfg.blocks === 'indent' && !short ? ' | ":" , statement' : ''}${short ? ` | ${short}` : ''} )`;
 }
