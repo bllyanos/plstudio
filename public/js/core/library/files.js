@@ -33,7 +33,16 @@ function put(rt, path, data) {
   for (const [other, x] of rt.disk) if (other !== own) size += x.length ?? x.data.length;
   if (size > MOST) return `${path}: no space is left. The disk of the simulator has ${MOST / 1_000_000} MB`;
   rt.disk.set(own, data);
+  tell(rt, own);
   return null;
+}
+/** Everybody who watches this path hears of it. */
+function tell(rt, own) {
+  for (const w of rt.watched ?? []) {
+    if (w.closed || (w.only ? own !== w.own : own !== w.own && !own.startsWith(w.own === '.' ? '' : w.own === '/' ? '/' : `${w.own}/`))) continue;
+    w.news.add(w.only || own === w.own ? w.path : `${w.path.replace(/\/+$/, '')}/${w.own === '.' ? own : own.slice(w.own === '/' ? 1 : w.own.length + 1)}`);
+    if (w.waits) { w.waits = false; rt.rouse(w.owner); }
+  }
 }
 const joined = (a, b) => (a === undefined ? b : typeof a === 'string' && typeof b === 'string' ? a + b : new Bytes([...bytesOf(a), ...bytesOf(b)]));
 const inside = (rt, folder) => { const start = folder === '/' ? '/' : folder === '.' ? '' : `${folder}/`; return [...new Set([...rt.disk.keys(), ...foldersOf(rt)].filter((p) => p !== folder && p !== '.' && p !== '/' && p.startsWith(start) && (start || !p.startsWith('/'))).map((p) => p.slice(start.length).split('/')[0]))].sort(); };
@@ -67,8 +76,7 @@ const handle = (rt, number) => rt.handles[number - 1];
 /** `x/..` and an empty variable in front of `/` are mistakes that nobody wants to pay for with all their files. */
 const isLikelyAMistake = (path) => ['', '.', '..'].includes(path.replace(/\/+$/, '').split('/').at(-1));
 function remove(rt, own) {
-  for (const p of [...rt.disk.keys()]) if (p === own || p.startsWith(`${own}/`)) rt.disk.delete(p);
-  for (const p of [...foldersOf(rt)]) if (p === own || p.startsWith(`${own}/`)) rt.folders.delete(p);
+  for (const all of [rt.disk, foldersOf(rt)]) for (const p of [...all.keys()]) if (p === own || p.startsWith(`${own}/`)) { all.delete(p); tell(rt, p); }
 }
 function infoOf(rt, path, loc) {
   const own = clean(path), isFolder = foldersOf(rt).has(own);
@@ -90,7 +98,7 @@ function copyTree(rt, from, to) {
   if (there === own || there.startsWith(`${own}/`)) return `${to} is inside of ${from}, so copying it would never end`;
   if (!folders.has(parentOf(there))) return `there is no folder for ${to}`;
   const place = (p) => there + p.slice(own.length), inThere = (p) => p === own || p.startsWith(`${own}/`);
-  for (const p of [...folders].filter(inThere)) if (rt.disk.has(place(p))) return `${place(p)}: file exists`; else folders.add(place(p));
+  for (const p of [...folders].filter(inThere)) if (rt.disk.has(place(p))) return `${place(p)}: file exists`; else { folders.add(place(p)); tell(rt, place(p)); }
   for (const [p, data] of [...rt.disk].filter(([p]) => inThere(p))) { const why = put(rt, place(p), data); if (why) return why; }
   return null;
 }
@@ -149,15 +157,25 @@ export const FILES = {
   'files.exists': (rt, [path]) => rt.disk.has(clean(path)) || foldersOf(rt).has(clean(path)),
   'files.delete': (rt, [path], loc) => {
     const own = clean(path);
-    if (rt.disk.delete(own)) return done(rt, null, loc);
+    if (rt.disk.delete(own)) { tell(rt, own); return done(rt, null, loc); }
     if (!foldersOf(rt).has(own)) return done(rt, `there is no file ${path}`, loc);
     if (inside(rt, own).length || own === '.' || own === '/') return done(rt, `${path}: directory not empty`, loc);
     rt.folders.delete(own);
+    tell(rt, own);
     return done(rt, null, loc);
   },
+  'files.begin_watch': (rt, [path], loc) => {
+    const own = clean(path), isFolder = foldersOf(rt).has(own);
+    if (!path || (!isFolder && !rt.disk.has(own))) return variant('Err', `there is no file ${path}`);
+    const w = { path, own, only: !isFolder, news: new Set(), owner: rt.current, waits: false, closed: false };
+    (rt.current.ends ??= []).push(() => { w.closed = true; });
+    return ok(rt, null, (rt.watched ??= []).push(w), loc);
+  },
+  'files.changed': (rt, [number]) => { const w = rt.watched[number - 1], all = [...w.news].sort(); w.news.clear(); return all; },
+  'files.await': (rt, [number]) => { const w = rt.watched[number - 1]; w.waits = w.news.size === 0; if (!w.waits) rt.rouse(w.owner); },
   'files.list': (rt, [path], loc) => { const own = clean(path), is = foldersOf(rt).has(own); return ok(rt, is ? null : rt.disk.has(own) ? `${path} is no folder` : `there is no folder ${path}`, is && inside(rt, own), loc); },
   'files.make_folder': (rt, [path], loc) => {
-    for (let p = clean(path); !foldersOf(rt).has(p); p = parentOf(p)) { if (rt.disk.has(p)) return done(rt, `${p} is no folder`, loc); rt.folders.add(p); }
+    for (let p = clean(path); !foldersOf(rt).has(p); p = parentOf(p)) { if (rt.disk.has(p)) return done(rt, `${p} is no folder`, loc); rt.folders.add(p); tell(rt, p); }
     return done(rt, null, loc);
   },
   'files.attach': (rt, [path, access], loc) => {

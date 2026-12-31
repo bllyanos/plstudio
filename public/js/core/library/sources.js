@@ -1159,6 +1159,14 @@ end
 #
 # Always use \`hash_password\` for passwords: a plain hash of one is cracked in no time.
 
+import bytes
+import lists
+import math
+import options
+import random
+import results
+import strings
+
 ## Returns the SHA-256 hash of \`data\`, which has 32 bytes.
 pub extern fn sha256(data: Bytes) Bytes
 
@@ -1169,6 +1177,13 @@ pub extern fn sha512(data: Bytes) Bytes
 ## that data comes from one of them, as with webhooks and signed cookies. An empty key works too, and everybody has it: if a
 ## key is missing in the configuration, stop, instead of going on with \`""\`.
 pub extern fn hmac(key: Bytes, data: Bytes) Bytes
+
+## The same with SHA-1, for protocols that ask for it, like the codes in \`totp\` and some webhooks. For your own data, use \`hmac\`.
+pub extern fn hmac_sha1(key: Bytes, data: Bytes) Bytes
+
+## Returns the SHA-1 hash of \`data\`, which has 20 bytes. It is broken: two files with the same hash can be made. So it is
+## only for formats that ask for it, like the identifiers of Git.
+pub extern fn sha1(data: Bytes) Bytes
 
 ## Returns \`true\` if \`code\` is the valid HMAC for this key and data.
 pub extern fn is_hmac(key: Bytes, data: Bytes, code: Bytes) Bool
@@ -1233,6 +1248,207 @@ pub extern fn seal(key: Bytes, data: Bytes) Result[Bytes, String]
 
 ## Decrypts the output of \`seal\`. Returns an \`Err\` if the key is wrong, or the data was changed.
 pub extern fn open(key: Bytes, sealed: Bytes) Result[Bytes, String]
+
+# ---- keys of other systems
+
+## Signs data with RSA and SHA-256 (PKCS #1 v1.5), as services of Google and GitHub ask for it. \`key\` is a private key in the
+## PEM format, \`-----BEGIN PRIVATE KEY-----\`, with 2048 to 4096 bits. \`openssl genrsa -out key.pem 2048\` makes one. For
+## your own data, \`sign\` is faster and has shorter keys.
+pub fn sign_rsa(key: String, data: Bytes) Result[Bytes, String] do
+  body = match pem(key)? do
+    ("RSA PRIVATE KEY", body) -> body
+    ("PRIVATE KEY", body) -> inside(body, RSA)?
+    (kind, _) -> return Err(no_key(kind, "a private key for RSA"))
+  end
+  rsa_sign(body, data)
+end
+
+## Returns \`true\` if \`signature\` is valid for this data and the public key, in the PEM format, \`-----BEGIN PUBLIC KEY-----\`.
+pub fn is_signed_rsa(key: String, data: Bytes, signature: Bytes) Bool do
+  body = match pem(key) do
+    Ok(("RSA PUBLIC KEY", body)) -> Ok(body)
+    Ok(("PUBLIC KEY", body)) -> shown(body, RSA)
+    _ -> Err("")
+  end
+  match body do
+    Ok(body) -> rsa_is_signed(body, data, signature)
+    Err(_) -> false
+  end
+end
+
+## Signs data with ECDSA, the curve P-256 and SHA-256, as Apple asks for it. \`key\` is a private key in the PEM format, like
+## the file \`.p8\` of Apple. The signature has 64 bytes: two numbers of 32 bytes, as in a JSON Web Token.
+pub fn sign_ecdsa(key: String, data: Bytes) Result[Bytes, String] do
+  body = match pem(key)? do
+    ("EC PRIVATE KEY", body) -> body
+    ("PRIVATE KEY", body) -> inside(body, P256)?
+    (kind, _) -> return Err(no_key(kind, "a private key for P-256"))
+  end
+  secret, public = ec_parts(body)?
+  p256_sign(secret, public, data)
+end
+
+## Returns \`true\` if \`signature\`, with 64 bytes, is valid for this data and the public key in the PEM format.
+pub fn is_signed_ecdsa(key: String, data: Bytes, signature: Bytes) Bool do
+  body = match pem(key) do
+    Ok(("PUBLIC KEY", body)) -> shown(body, P256)
+    _ -> Err("")
+  end
+  match body do
+    Ok(point) -> p256_is_signed(point, data, signature)
+    Err(_) -> false
+  end
+end
+
+## Makes a public key for \`is_signed_rsa\` of its two numbers, the modulus and the exponent, with the first byte first.
+pub fn rsa_public_key(modulus: Bytes, exponent: Bytes) Result[String, String] do
+  if bytes.length(trimmed(modulus)) < 256 or bytes.length(trimmed(modulus)) > 1024 or bytes.length(trimmed(exponent)) > 8 do
+    return Err("a key for RSA has 2048 to 8192 bits")
+  end
+  Ok(to_pem("PUBLIC KEY", packed(0x30, packed(0x30, RSA + b"\\x05\\x00") + bits(packed(0x30, whole(modulus) + whole(exponent))))))
+end
+
+## Makes a public key for \`is_signed_ecdsa\` of the point on the curve P-256 that it is, with 32 bytes for each number.
+pub fn ecdsa_public_key(x: Bytes, y: Bytes) Result[String, String] do
+  if bytes.length(x) != 32 or bytes.length(y) != 32 do
+    return Err("a point of P-256 has two numbers with 32 bytes")
+  end
+  Ok(to_pem("PUBLIC KEY", packed(0x30, packed(0x30, EC + P256) + bits(b"\\x04" + x + y))))
+end
+
+extern fn rsa_sign(key: Bytes, data: Bytes) Result[Bytes, String]
+extern fn rsa_is_signed(key: Bytes, data: Bytes, signature: Bytes) Bool
+extern fn p256_sign(secret: Bytes, public: Bytes, data: Bytes) Result[Bytes, String]
+extern fn p256_is_signed(public: Bytes, data: Bytes, signature: Bytes) Bool
+
+# The names of what a key is for, in DER.
+RSA = b"\\x06\\x09\\x2a\\x86\\x48\\x86\\xf7\\x0d\\x01\\x01\\x01"
+EC = b"\\x06\\x07\\x2a\\x86\\x48\\xce\\x3d\\x02\\x01"
+P256 = b"\\x06\\x08\\x2a\\x86\\x48\\xce\\x3d\\x03\\x01\\x07"
+
+BROKEN = "this key is damaged"
+
+fn no_key(kind: String, wanted: String) String do
+  if strings.contains(kind, "ENCRYPTED") do
+    "this key has a password. \`openssl pkey -in key.pem -out open.pem\` takes it off"
+  else
+    "this is \`#{kind}\`, and #{wanted} is needed"
+  end
+end
+
+# The kind of the first part of a PEM file that is a key, and its bytes.
+fn pem(text: String) Result[(String, Bytes), String] do
+  missing = "a key in the PEM format begins with \`-----BEGIN\`"
+  _, rest = strings.split_once(text, "-----BEGIN ") |> options.ok_or(missing)?
+  kind, rest = strings.split_once(rest, "-----") |> options.ok_or(missing)?
+  body, behind = strings.split_once(rest, "-----END #{kind}-----") |> options.ok_or("the end of this key is missing")?
+  # Files of OpenSSL can begin with the name of the curve.
+  if kind == "EC PARAMETERS" do
+    return pem(behind)
+  end
+  # Old files with a password have lines like \`Proc-Type: 4,ENCRYPTED\`.
+  if strings.contains(body, ":") do
+    return Ok(("ENCRYPTED #{kind}", b""))
+  end
+  data = lists.join(strings.words(body), "") |> bytes.from_base64 |> results.map_err(_ -> BROKEN)?
+  Ok((kind, data))
+end
+
+fn to_pem(kind: String, data: Bytes) String do
+  lines = bytes.to_base64(data) |> strings.chars |> lists.chunk(64) |> lists.map(line -> lists.join(line, ""))
+  "-----BEGIN #{kind}-----\\n#{lists.join(lines, "\\n")}\\n-----END #{kind}-----\\n"
+end
+
+# The first item in DER: its tag, what is in it, and what stands behind it.
+fn item(data: Bytes) Result[(Int, Bytes, Bytes), String] do
+  tag, first = (options.unwrap_or(bytes.at(data, 0), -1), options.unwrap_or(bytes.at(data, 1), -1))
+  from, size = if first < 128 do
+    (2, first)
+  else
+    count = first - 128
+    if count < 1 or count > 3 or bytes.length(data) < 2 + count do
+      return Err(BROKEN)
+    end
+    (2 + count, lists.reduce(bytes.to_list(bytes.slice(data, 2, 2 + count)), 0, (n, byte) -> n * 256 + math.to_int(byte)))
+  end
+  if size < 0 or from + size > bytes.length(data) do
+    return Err(BROKEN)
+  end
+  Ok((tag, bytes.slice(data, from, from + size), bytes.slice(data, from + size, bytes.length(data))))
+end
+
+fn item_of(data: Bytes, wanted: Int) Result[(Bytes, Bytes), String] do
+  tag, inner, behind = item(data)?
+  if tag == wanted do Ok((inner, behind)) else Err(BROKEN) end
+end
+
+# The key in a private key of PKCS #8, if it is of this kind.
+fn inside(data: Bytes, kind: Bytes) Result[Bytes, String] do
+  all, _ = item_of(data, 0x30)?
+  _, rest = item_of(all, 0x02)?
+  about, rest = item_of(rest, 0x30)?
+  if bytes.find(about, kind) == None do
+    return Err("this key is of another kind")
+  end
+  key, _ = item_of(rest, 0x04)?
+  Ok(key)
+end
+
+# The same for a public key.
+fn shown(data: Bytes, kind: Bytes) Result[Bytes, String] do
+  all, _ = item_of(data, 0x30)?
+  about, rest = item_of(all, 0x30)?
+  key, _ = item_of(rest, 0x03)?
+  if bytes.find(about, kind) == None or bytes.at(key, 0) != Some(0) do Err(BROKEN) else Ok(bytes.slice(key, 1, bytes.length(key))) end
+end
+
+# The secret number of a key for ECDSA, and its public point.
+fn ec_parts(data: Bytes) Result[(Bytes, Bytes), String] do
+  all, _ = item_of(data, 0x30)?
+  _, rest = item_of(all, 0x02)?
+  secret, rest = item_of(rest, 0x04)?
+  tag, inner, behind = item(rest) |> results.map_err(_ -> NO_POINT)?
+  point = match tag do
+    # Which curve it is can stand in between.
+    0xa0 -> do
+      if bytes.find(inner, P256) == None do
+        return Err("this key is for another curve than P-256")
+      end
+      point, _ = item_of(behind, 0xa1) |> results.map_err(_ -> NO_POINT)?
+      point
+    end
+    0xa1 -> inner
+    _ -> return Err(BROKEN)
+  end
+  public, _ = item_of(point, 0x03)?
+  Ok((secret, bytes.slice(public, 1, bytes.length(public))))
+end
+
+NO_POINT = "the public part of this key is missing. \`openssl pkey -in key.pem -out whole.pem\` adds it"
+
+fn packed(tag: Int, data: Bytes) Bytes do
+  size = bytes.length(data)
+  length = if size < 128 do
+    <<size: U8>>
+  elsif size < 256 do
+    <<0x81: U8, size: U8>>
+  else
+    <<0x82: U8, size: U16>>
+  end
+  <<tag: U8>> + length + data
+end
+
+fn bits(data: Bytes) Bytes, do: packed(0x03, b"\\x00" + data)
+
+# A number in DER has no zeros in front, but one if it would be negative otherwise.
+fn whole(number: Bytes) Bytes do
+  data = trimmed(number)
+  packed(0x02, if options.unwrap_or(bytes.at(data, 0), 0) >= 128 do b"\\x00" + data else data end)
+end
+
+fn trimmed(number: Bytes) Bytes do
+  if bytes.length(number) > 1 and bytes.at(number, 0) == Some(0) do trimmed(bytes.slice(number, 1, bytes.length(number))) else number end
+end
 `,
 
   csv: `# Encoding and decoding of CSV, the format of spreadsheets and exports (RFC 4180). A row can be read directly into a struct,
@@ -2057,6 +2273,78 @@ fn begin(number: Int, owner: Address) Int do
   own(number)
   monitor owner
   number
+end
+
+## Watches a file, or a folder with everything in it, until the calling actor ends or the returned address gets a \`Close\`.
+## \`tell\` is called with the path of each file that was written, created, deleted or renamed. It usually sends a message:
+## \`files.watch("notes", path -> index |> cast Changed(path))\`.
+##
+## - It does not say what happened. Look at the file then, which may be gone again.
+## - Several changes shortly after each other are told once, when nothing more has come for 50 ms, or after a second.
+## - If very much changes at once, the system leaves something out. Then \`path\` is that of the folder itself.
+## - It needs Linux, and changes made by other machines in a network folder are not seen.
+pub fn watch(path: String, tell: fn(String)) Result[Address[FileWatch], String] do
+  watch = spawn FileWatch(opener(), path, tell)
+  call Begin on watch?
+  Ok(watch)
+end
+
+extern fn begin_watch(path: String) Result[Int, String]
+extern fn changed(handle: Int) List[String]
+extern fn await(handle: Int)
+
+QUIET = 50
+LONGEST = 1000
+
+## What \`watch\` returns.
+pub actor FileWatch(owner: Address, path: String, tell: fn(String)) do
+  state handle: Option[Int] = None
+  # What has changed and nobody knows yet, when that began, and how often something came since.
+  state news: List[String] = []
+  state since: Int = 0
+  state count: Int = 0
+
+  on Start, do: monitor owner
+
+  on Begin Result[Void, String] do
+    match begin_watch(path) do
+      Ok(handle) -> do
+        await(handle)
+        reply Ok() with (handle: Some(handle))
+      end
+      Err(why) -> do
+        cast Close on self
+        Err(why)
+      end
+    end
+  end
+
+  # The runtime sends this when something happened.
+  on Ready() do
+    match handle do
+      Some(handle) -> do
+        found = changed(handle)
+        await(handle)
+        if found != [] do
+          cast Settle(count + 1) on self after QUIET
+          next with (news: lists.unique(news + found), since: if news == [] do time.ticks() else since end, count: count + 1)
+        end
+      end
+      None -> None
+    end
+  end
+
+  on Settle(number: Int) do
+    if news != [] and (number == count or time.ticks() - since >= LONGEST) do
+      lists.for_each(news, tell)
+      next with (news: [])
+    end
+  end
+
+  ## Stops watching.
+  on Close(), do: stop
+
+  on Down(_, _), do: stop
 end
 `,
 
@@ -4500,6 +4788,181 @@ pub fn as_map(Object(fields:)), do: Some(fields)
 pub fn as_map(_), do: None
 `,
 
+  jwt: `# JSON Web Tokens: signed claims, as identity providers and many APIs use them. Everybody can read the claims of a token,
+# and nobody can change them without the key.
+#
+# \`\`\`eciton
+# struct Claims do
+#   sub: String
+#   exp: Int
+# end
+# #| fn main() do
+# #|   key = strings.bytes("a secret with 32 bytes or more....")
+# #|   now = time.now() / 1000
+# token = jwt.sign(Claims(sub: "ada", exp: now + 3600), Hs256(key))
+# claims: Result[Claims, String] = jwt.verify(results.unwrap(token), [Hs256(key)])
+# #|   io.print(results.is_ok(claims))
+# #| end
+# \`\`\`
+#
+# For the log-in of a web page, use the module \`sessions\`: a session can be ended at once, and a token is valid until it
+# expires.
+
+import bytes
+import crypto
+import json
+import lists
+import maps
+import options
+import results
+import strings
+import time
+
+## How a token is signed, and the key for that. \`Hs256\` has one secret for both sides, of at least 32 bytes. The others
+## have a key pair in the PEM format: \`sign\` takes the private key and \`verify\` the public one.
+pub type SigningKey =
+  | Hs256(secret: Bytes)
+  ## RSA with SHA-256, the most common one.
+  | Rs256(pem: String)
+  ## ECDSA with the curve P-256, as Apple uses it.
+  | Es256(pem: String)
+
+## The clocks of two servers can differ by so many seconds.
+LEEWAY = 60
+
+struct Header do
+  alg: String
+  typ: Option[String] = None
+  kid: Option[String] = None
+  crit: Option[List[String]] = None
+end
+
+struct Times do
+  exp: Option[Float] = None
+  nbf: Option[Float] = None
+end
+
+fn name(key: SigningKey) String
+fn name(Hs256(_)), do: "HS256"
+fn name(Rs256(_)), do: "RS256"
+fn name(Es256(_)), do: "ES256"
+
+## Signs the claims, which can be any value that \`json.write\` takes. \`exp\` is when the token expires, in seconds since
+## 1970: without it, the token is valid forever.
+pub fn sign[A](claims: A, key: SigningKey) Result[String, String], do: signed(json.write(claims), key, "")
+
+## The same with the name of the key in the header, \`kid\`, by which the other side finds the key.
+pub fn sign[A](claims: A, key: SigningKey, id: String) Result[String, String], do: signed(json.write(claims), key, id)
+
+fn signed(claims: String, key: SigningKey, id: String) Result[String, String] do
+  named = if id == "" do "" else ",\\"kid\\":#{json.write(id)}" end
+  text = "#{to_text(strings.bytes("{\\"alg\\":\\"#{name(key)}\\",\\"typ\\":\\"JWT\\"#{named}}"))}.#{to_text(strings.bytes(claims))}"
+  data = strings.bytes(text)
+  signature = match key do
+    Hs256(secret) when bytes.length(secret) < 32 -> Err("a secret for HS256 has at least 32 bytes, and this one has #{bytes.length(secret)}")
+    Hs256(secret) -> Ok(crypto.hmac(secret, data))
+    Rs256(pem) -> crypto.sign_rsa(pem, data)
+    Es256(pem) -> crypto.sign_ecdsa(pem, data)
+  end
+  Ok("#{text}.#{to_text(signature?)}")
+end
+
+fn to_text(data: Bytes) String, do: bytes.to_base64_url(data)
+
+## Checks the signature and the time of a token, and decodes its claims. It has to be signed with one of the keys, in the
+## way that belongs to the key: what the token says about that alone is never trusted. \`exp\` and \`nbf\` are checked, with a
+## minute of tolerance. What \`iss\` and \`aud\` have to be only the program knows, so compare them afterwards.
+pub fn verify[A](token: String, keys: List[SigningKey]) Result[A, String] do
+  claims = checked(token, keys)?
+  json.read(claims)
+end
+
+fn checked(token: String, keys: List[SigningKey]) Result[String, String] do
+  match strings.split(token, ".") do
+    [head, body, code] -> do
+      header: Header = json.read(part(head)?) |> results.map_err(_ -> "the header of this token is invalid")?
+      # It names what has to be understood, and nothing is.
+      if header.crit != None do
+        return Err("this token needs an extension that is not supported")
+      end
+      signature = bytes.from_base64_url(code) |> results.map_err(_ -> "the signature of this token is invalid")?
+      data = strings.bytes("#{head}.#{body}")
+      if not lists.any(keys, key -> name(key) == header.alg and fits(key, data, signature)) do
+        return Err("this token is not signed with a key that is known here")
+      end
+      claims = part(body)?
+      times: Times = json.read(claims) |> results.map_err(why -> "the claims of this token are invalid: #{why}")?
+      now = time.now() / 1000
+      if options.is_some(times.exp) and options.unwrap(times.exp) + LEEWAY <= now do
+        return Err("this token has expired")
+      end
+      if options.is_some(times.nbf) and options.unwrap(times.nbf) - LEEWAY > now do
+        return Err("this token is not valid yet")
+      end
+      Ok(claims)
+    end
+    _ -> Err("this is no token")
+  end
+end
+
+fn fits(key: SigningKey, data: Bytes, signature: Bytes) Bool do
+  match key do
+    Hs256(secret) -> bytes.length(secret) >= 32 and crypto.is_hmac(secret, data, signature)
+    Rs256(pem) -> crypto.is_signed_rsa(pem, data, signature)
+    Es256(pem) -> crypto.is_signed_ecdsa(pem, data, signature)
+  end
+end
+
+fn part(text: String) Result[String, String], do: bytes.from_base64_url(text) |> results.then(strings.from_bytes) |> results.map_err(_ -> "a part of this token is no text")
+
+## Returns the name of the key in the header of a token, \`kid\`, to find the key for \`verify\`. Nothing is checked yet.
+pub fn key_id(token: String) Option[String] do
+  head, _ = strings.split_once(token, ".")?
+  header: Result[Header, String] = json.read(results.ok(part(head))?)
+  results.ok(header)?.kid
+end
+
+struct Found do
+  kty: String
+  kid: Option[String] = None
+  crv: Option[String] = None
+  alg: Option[String] = None
+  n: Option[String] = None
+  e: Option[String] = None
+  x: Option[String] = None
+  y: Option[String] = None
+end
+
+struct All do
+  keys: List[Map[String, Json]]
+end
+
+## Reads the public keys of a provider, by their name: a *JSON Web SigningKey Set*, as found under an address like
+## \`https://www.googleapis.com/oauth2/v3/certs\`. Keys of other kinds are left out. Providers change them, so if a name is
+## missing, fetch the keys again.
+pub fn read_keys(text: String) Result[Map[String, SigningKey], String] do
+  all: All = json.read(text)?
+  Ok(maps.from(lists.filter_map(all.keys, key_of)))
+end
+
+fn key_of(fields: Map[String, Json]) Option[(String, SigningKey)] do
+  found: Result[Found, String] = json.read(json.write(fields))
+  match results.ok(found)? do
+    Found(kty: "RSA", kid:, n: Some(n), e: Some(e), alg:, ..) when alg == None or alg == Some("RS256") -> do
+      pem = crypto.rsa_public_key(number(n)?, number(e)?)
+      Some((options.unwrap_or(kid, ""), Rs256(results.ok(pem)?)))
+    end
+    Found(kty: "EC", crv: Some("P-256"), kid:, x: Some(x), y: Some(y), ..) -> do
+      pem = crypto.ecdsa_public_key(number(x)?, number(y)?)
+      Some((options.unwrap_or(kid, ""), Es256(results.ok(pem)?)))
+    end
+    _ -> None
+  end
+end
+
+fn number(text: String) Option[Bytes], do: results.ok(bytes.from_base64_url(text))
+`,
+
   kv: `# A persistent key-value store, for data that needs no tables of its own: settings,
 # sessions, carts, counters. It is stored in a database of \`sqlite\`, next to the other tables.
 #
@@ -5651,6 +6114,13 @@ fn part(all: String, at: Int) String, do: strings.split(all, "|") |> lists.get(a
 ## locales.months(locales.Locale(tag: "ms-MY")) |> lists.take(3)  # => ["Januari", "Februari", "Mac"]
 ## \`\`\`
 pub fn months(locale: Locale) List[String], do: strings.split(data(locale.tag).months, "|")
+
+## Returns the short names of the months. Some languages write them with a point.
+##
+## \`\`\`eciton
+## locales.short_months(locales.Locale(tag: "id-ID")) |> lists.take(3)  # => ["Jan", "Feb", "Mar"]
+## \`\`\`
+pub fn short_months(locale: Locale) List[String], do: strings.split(data(locale.tag).short_months, "|")
 
 ## Returns the names of the days of the week, beginning with Monday, as \`time.weekday\` counts them.
 ##
@@ -8086,10 +8556,13 @@ fn down[P: Ord, A](heap: List[(P, Int, A)], i: Int, entry: (P, Int, A)) List[(P,
 end
 `,
 
-  random: `# Random values. They all come from the operating system and are cryptographically secure, so they are suitable for
-# passwords and tokens too.
+  random: `# Random values. They come from the operating system and are cryptographically secure, so they are suitable for
+# passwords and tokens too. Only those that begin with \`next_\` can be repeated, from a \`seed\`.
 
+import crypto
 import lists
+import math
+import strings
 
 ## Returns a random integer between \`from\` and \`to\`, inclusive: \`random.int(1, 6)\`.
 pub extern fn int(from: Int, to: Int) Int
@@ -8115,6 +8588,92 @@ pub fn shuffle[A](list: List[A]) List[A] do
     |> lists.map(item -> (float(), item))
     |> lists.sort_by(placed -> placed[0])
     |> lists.map(placed -> placed[1])
+end
+
+## The state of a generator whose values can be repeated: the same seed always gives the same ones, on every machine and in
+## every version. It is for tests, games and simulations, and not for secrets, because who sees some values can work out the
+## next ones.
+##
+## \`\`\`eciton
+## start = random.seed(42)
+## dice, later = random.next_int(start, 1, 6)
+## #| assert.equal(random.next_int(random.seed(42), 1, 6)[0], dice)
+## coin, _ = random.next_int(later, 0, 1)
+## #| assert.is_true(coin < 2)
+## \`\`\`
+pub struct Seed do
+  a: Int
+  b: Int
+  c: Int
+  d: Int
+end
+
+## Returns the start of a generator. Every number gives other values.
+pub fn seed(number: Int) Seed do
+  match strings.bytes("#{number}") |> crypto.sha256 do
+    <<a: U32, b: U32, c: U32, d: U32 | _>> -> Seed(a: math.to_int(a), b: math.to_int(b), c: math.to_int(c), d: math.to_int(d))
+    _ -> panic("a hash has 32 bytes")
+  end
+end
+
+FULL = 4_294_967_295
+
+fn turn(n: Int, by: Int) Int, do: math.bit_and(math.shift_left(n, by), FULL) + math.shift_right(n, 32 - by)
+
+# 32 bits, with xoshiro128++ of Blackman and Vigna.
+fn step(seed: Seed) (Int, Seed) do
+  Seed(a:, b:, c:, d:) = seed
+  sum = math.bit_and(turn(math.bit_and(a + d, FULL), 7) + a, FULL)
+  moved = math.bit_and(math.shift_left(b, 9), FULL)
+  c = math.bit_xor(c, a)
+  d = math.bit_xor(d, b)
+  (sum, Seed(a: math.bit_xor(a, d), b: math.bit_xor(b, c), c: math.bit_xor(c, moved), d: turn(d, 11)))
+end
+
+fn two(seed: Seed) (Int, Int, Seed) do
+  one, later = step(seed)
+  other, later = step(later)
+  (one, other, later)
+end
+
+MOST = 4_611_686_018_427_387_904
+
+## Returns an integer between \`from\` and \`to\`, inclusive, and the seed for the next value.
+##
+## \`\`\`eciton
+## random.next_int(random.seed(1), 1, 100)[0]  # => 40
+## \`\`\`
+pub fn next_int(seed: Seed, from: Int, to: Int) (Int, Seed) do
+  if from > to do
+    panic("there is no number from #{from} to #{to}")
+  end
+  below(seed, from, to - from + 1)
+end
+
+fn below(seed: Seed, from: Int, size: Int) (Int, Seed) do
+  if size > MOST do
+    panic("there can be at most #{MOST} numbers to choose from")
+  end
+  one, other, later = two(seed)
+  number = math.shift_right(one, 1) * 2_147_483_648 + math.shift_right(other, 1)
+  # The last ones would make the small numbers a bit more likely.
+  if number >= MOST - MOST % size do below(later, from, size) else (from + number % size, later) end
+end
+
+## Returns a number from 0.0 up to 1.0, exclusive, and the seed for the next value.
+pub fn next_float(seed: Seed) (Float, Seed) do
+  one, other, later = two(seed)
+  (math.to_float(math.shift_right(one, 5) * 67_108_864 + math.shift_right(other, 6)) / 9_007_199_254_740_992.0, later)
+end
+
+## Returns the items of \`list\` in another order, and the seed for the next value.
+pub fn next_shuffle[A](seed: Seed, list: List[A]) (List[A], Seed) do
+  lists.reduce(lists.reverse(1..lists.length(list) - 1), (list, seed), (so_far, last) -> do
+    list, seed = so_far
+    at, seed = next_int(seed, 0, last)
+    item = list[at]
+    (lists.put(list, at, list[last]) |> lists.put(last, item), seed)
+  end)
 end
 `,
 
@@ -8976,6 +9535,31 @@ pub fn truncate(text: String, width: Int) String do
   end
 end
 
+## Returns how many columns \`text\` takes in a terminal. Chinese characters and emoji take two, and an accent none, so
+## \`length\` would make a table crooked.
+##
+## \`\`\`eciton
+## strings.width("お茶")  # => 4
+## strings.width("tea")   # => 3
+## \`\`\`
+pub extern fn width(text: String) Int
+
+## Returns the longest start of \`text\` that fits into so many columns of a terminal. No character is cut in half.
+##
+## \`\`\`eciton
+## strings.take_width("お茶です", 5)  # => "お茶"
+## \`\`\`
+pub extern fn take_width(text: String, columns: Int) String
+
+## Writes characters that can be encoded in several ways in one of them (the form NFC of Unicode). An \`é\` can be one
+## character, or an \`e\` with an accent behind it, and files from macOS often have the second. They look the same, but \`==\`
+## says that they differ. So normalize names before you compare or store them.
+##
+## \`\`\`eciton
+## strings.normalize("e\\u{301}") == "é"  # => true
+## \`\`\`
+pub extern fn normalize(text: String) String
+
 ## Wraps \`text\` at whitespace into lines of at most \`width\` characters. A longer word gets a line of its own. Line breaks in
 ## \`text\` stay.
 ##
@@ -9177,6 +9761,11 @@ pub extern fn add[K, V: Num](table: Table[K, V], key: K, amount: V) V
   tasks: `# Concurrent work: a task runs a function in its own actor and returns its result.
 # \`tasks.async\` starts it, and \`tasks.await\` waits for the result.
 
+import lists
+import math
+import random
+import time
+
 # Private to this module, so every task has been started.
 struct Number do
   number: Int
@@ -9215,6 +9804,44 @@ fn gather[A](started: List[Task[A]], at: Int, found: List[A]) Result[List[A], St
     None -> Ok(found)
   end
 end
+
+## Runs a function until it returns an \`Ok\`, at most \`attempts\` times, and returns the last \`Err\` otherwise. It waits in
+## between, for about 1, 2, 4 seconds and so on, up to 30. Each wait is up to half shorter by chance, so that many who
+## failed together do not come back together. A crash is not caught.
+##
+## \`\`\`eciton
+## fn rates() Result[String, String] do
+##   answer = http.get("https://example.com/rates")?
+##   # Another attempt does not help against a 404, so only errors of the server are an \`Err\`.
+##   if answer.status >= 500 do Err("status #{answer.status}") else strings.from_bytes(answer.body) end
+## end
+##
+## fn main(), do: io.print(tasks.retry(4, rates))
+## \`\`\`
+##
+## Only repeat what may happen twice: if a payment timed out, it can still have been made. For work that has to survive a
+## restart of the program, there is the module \`jobs\`.
+pub fn retry[A, E](attempts: Int, work: fn() Result[A, E]) Result[A, E], do: retry(attempts, 1000, work)
+
+## The same with another first wait, in milliseconds.
+##
+## \`\`\`eciton
+## tasks.retry(3, 1, () -> Err("closed"))  # => Err("closed")
+## \`\`\`
+pub fn retry[A, E](attempts: Int, wait: Int, work: fn() Result[A, E]) Result[A, E] do
+  if attempts < 1 do
+    panic("there has to be at least one attempt, and not #{attempts}")
+  end
+  match work() do
+    Err(_) when attempts > 1 -> do
+      time.sleep(random.int((wait + 1) / 2, wait))
+      retry(attempts - 1, math.max(wait, math.min(wait * 2, LONGEST_WAIT)), work)
+    end
+    result -> result
+  end
+end
+
+LONGEST_WAIT = 30_000
 `,
 
   tcp: `# TCP connections, as a client and as a server, with bytes in both directions.
@@ -9649,9 +10276,415 @@ fn begin(number: Int, start: fn(Address[Socket]) Address[Connection], socket: Ad
 end
 `,
 
+  terminal: `# The terminal of the program, for apps that react to every key, like an editor or a menu. For a program that only
+# prints and asks for a line, \`io\` is enough.
+#
+# \`\`\`eciton
+# actor Menu(terminal: Address[Terminal]) do
+#   on Key(key: Key) do
+#     match key do
+#       ArrowUp -> io.write("up\\n")
+#       Char(text) -> io.write("#{text}\\n")
+#       # Nothing happens by itself, so an app has to end when somebody presses Ctrl-C.
+#       Ctrl("c") -> cast Close on terminal
+#       _ -> None
+#     end
+#   end
+#   on Pasted(text: String), do: io.write(text)
+#   on Mouse(_: Mouse), do: None
+#   on Resized(_: Size), do: None
+# end
+#
+# fn main() do
+#   match terminal.run(terminal -> spawn Menu(terminal)) do
+#     Ok(_) -> io.print("bye")
+#     Err(why) -> io.print(why)
+#   end
+# end
+# \`\`\`
+#
+# Write with \`io.write\`, and move the cursor and set colours with the escape sequences of terminals. \`strings.width\` says
+# how many columns a text takes. However the program ends, the terminal is as it was before.
+
+import actors
+import bytes
+import lists
+import strings
+import time
+
+## The size of the window, in characters.
+pub struct Size do
+  rows: Int
+  columns: Int
+end
+
+## A key. With Shift, Ctrl or Alt, arrows and the other keys without a letter are the same as without.
+pub type Key =
+  ## One character, also a space, as the keyboard makes it: with Shift it is \`A\`.
+  | Char(text: String)
+  ## A letter with Ctrl, in lower case. Terminals send the same for Ctrl-I and Tab, Ctrl-M and Enter, and Ctrl-H and Backspace.
+  | Ctrl(letter: String)
+  ## A character with Alt.
+  | Alt(text: String)
+  | Enter
+  | Tab
+  ## Tab with Shift.
+  | BackTab
+  | Backspace
+  | Escape
+  | ArrowUp
+  | ArrowDown
+  | ArrowLeft
+  | ArrowRight
+  | Home
+  | End
+  | PageUp
+  | PageDown
+  | Insert
+  | Delete
+  ## \`Function(1)\` is F1.
+  | Function(number: Int)
+
+## What happened with the mouse, and where. Rows and columns count from 0.
+pub struct Mouse do
+  kind: MouseKind
+  row: Int
+  column: Int
+end
+
+## Which button, or the wheel. \`Press\` and \`Release\` are about the left one.
+pub type MouseKind =
+  | Press
+  | Release
+  | ScrollUp
+  | ScrollDown
+
+## The program has an actor for the terminal, which implements this protocol.
+pub protocol Receiver do
+  on Key(key: Key)
+  ## Somebody pasted a text. Its keys do not come one by one.
+  on Pasted(text: String)
+  ## Only with \`mouse: true\`.
+  on Mouse(mouse: Mouse)
+  on Resized(size: Size)
+end
+
+## How to use the terminal.
+pub struct Settings do
+  ## Whether the app has a screen of its own, which is empty at first. What was there before comes back at the end.
+  full_screen: Bool = false
+  ## Whether clicks come to the app. Then nobody can select text with the mouse as usual.
+  mouse: Bool = false
+end
+
+## Returns whether somebody sits in front of this program: input and output are a terminal, and no file or pipe.
+pub fn is_terminal() Bool, do: is_there()
+
+extern fn is_there() Bool
+
+## Returns the size of the window, or \`None\` if the output is no terminal.
+pub extern fn size() Option[Size]
+
+## Asks for a password or a key, and shows nothing of what is typed. If the input is no terminal, it is the next line.
+pub fn read_secret(question: String) Result[String, String], do: read_hidden(question)
+
+# Asks only when nothing is shown any more, as somebody may type at once.
+extern fn read_hidden(question: String) Result[String, String]
+extern fn take(full_screen: Bool, mouse: Bool) Result[(Int, Int), String]
+extern fn read(keys: Int) Option[Bytes]
+extern fn is_resized(bell: Int) Bool
+extern fn await(handle: Int)
+# Like \`monitor\`, but if the owner is gone already, \`Down\` comes at once instead of a crash.
+extern fn watch(owner: Address)
+
+## Does the same as \`open\`, and waits until the app has ended. Most programs do that in \`main\`. If the app crashed, this is an
+## \`Err\` that says why, as the log went to a screen that is gone.
+pub fn run(start: fn(Address[Terminal]) Address[Receiver]) Result[Void, String], do: run(Settings(), start)
+
+## The same with settings: \`terminal.run(terminal.Settings(full_screen: true), start)\`.
+pub fn run(settings: Settings, start: fn(Address[Terminal]) Address[Receiver]) Result[Void, String] do
+  terminal = open(settings, start)?
+  call Wait on terminal within time.infinity
+end
+
+## Takes the terminal, so every key arrives at once. \`start\` returns the actor of the program that receives them. If one
+## of the two ends, so does the other. An \`Err\` means that there is no terminal, or another actor has it.
+pub fn open(start: fn(Address[Terminal]) Address[Receiver]) Result[Address[Terminal], String], do: open(Settings(), start)
+
+## The same with settings: \`terminal.open(terminal.Settings(full_screen: true), start)\`.
+pub fn open(settings: Settings, start: fn(Address[Terminal]) Address[Receiver]) Result[Address[Terminal], String] do
+  terminal = spawn Terminal(settings, start)
+  call Begin on terminal?
+  Ok(terminal)
+end
+
+# After an Escape alone, the rest of a longer key would be there within this time.
+PATIENCE = 30
+
+## The terminal, as returned by \`open\`.
+pub actor Terminal(settings: Settings, start: fn(Address[Terminal]) Address[Receiver]) do
+  state handles: Option[(Int, Int)] = None
+  state owner: Option[Address[Receiver]] = None
+  # The beginning of a key, whose end is still on its way.
+  state rest: Bytes = b""
+  state count: Int = 0
+  state waiting: List[Caller[Result[Void, String]]] = []
+
+  on Wait Result[Void, String] from caller do
+    next with (waiting: lists.append(waiting, caller))
+  end
+
+  on Begin Result[Void, String] do
+    match take(settings.full_screen, settings.mouse) do
+      Ok((keys, bell)) -> do
+        app = start(self)
+        watch(app)
+        await(keys)
+        await(bell)
+        reply Ok() with (handles: Some((keys, bell)), owner: Some(app))
+      end
+      Err(why) -> do
+        cast Close on self
+        Err(why)
+      end
+    end
+  end
+
+  ## Gives the terminal back, after all messages that were sent before.
+  on Close() do
+    lists.for_each(waiting, caller -> actors.reply(caller, Ok()))
+    stop
+  end
+
+  # Something was typed, or the window has another size.
+  on Ready() do
+    match (handles, owner) do
+      (Some((keys, bell)), Some(owner)) -> do
+        if is_resized(bell) do
+          match size() do
+            Some(size) -> cast Resized(size) on owner
+            None -> None
+          end
+        end
+        await(bell)
+        match read(keys) do
+          # The window is gone.
+          Some(b"") -> cast Close on self
+          Some(data) -> do
+            left = tell(owner, decode(rest + data, false))
+            await(keys)
+            if left != b"" do
+              cast Settle(count + 1) on self after PATIENCE
+            end
+            next with (rest: left, count: count + 1)
+          end
+          None -> await(keys)
+        end
+      end
+      _ -> None
+    end
+  end
+
+  on Settle(number: Int) do
+    match owner do
+      Some(owner) when number == count and not bytes.starts_with(rest, b"\\x1b[200~") -> do
+        _ = tell(owner, decode(rest, true))
+        next with (rest: b"")
+      end
+      _ -> None
+    end
+  end
+
+  on Down(_, reason) do
+    answer = if reason == "normal" do Ok() else Err("the app crashed: #{reason}") end
+    lists.for_each(waiting, caller -> actors.reply(caller, answer))
+    stop
+  end
+end
+
+# What came, in one type, so it stays in order.
+type Event =
+  | Typed(key: Key)
+  | Gave(text: String)
+  | Moved(mouse: Mouse)
+
+fn tell(owner: Address[Receiver], found: (List[Event], Bytes)) Bytes do
+  events, left = found
+  for event in events do
+    match event do
+      Typed(key) -> cast Key(key) on owner
+      Gave(text) -> cast Pasted(text) on owner
+      Moved(mouse) -> cast Mouse(mouse) on owner
+    end
+  end
+  left
+end
+
+# The keys, and the bytes at the end that are only the beginning of one. If \`is_all\`, nothing more comes.
+fn decode(data: Bytes, is_all: Bool) (List[Event], Bytes), do: decode(data, is_all, [])
+
+fn decode(data: Bytes, is_all: Bool, done: List[Event]) (List[Event], Bytes) do
+  match data do
+    b"" -> (done, b"")
+    <<0x1b: U8, 0x5b: U8 | rest>> -> do
+      if bytes.starts_with(rest, b"200~") do
+        text = bytes.slice(rest, 4, bytes.length(rest))
+        return match bytes.find(text, b"\\x1b[201~") do
+          Some(at) -> decode(bytes.slice(text, at + 6, bytes.length(text)), is_all, lists.append(done, Gave(pasted(bytes.slice(text, 0, at)))))
+          None -> (done, data)
+        end
+      end
+      match sequence(rest, 0) do
+        Some(size) -> decode(bytes.slice(rest, size, bytes.length(rest)), is_all, done + special(bytes.slice(rest, 0, size)))
+        # Nothing that a terminal sends is that long.
+        None -> if is_all and rest == b"" do (lists.append(done, Typed(Alt("["))), b"") elsif is_all or bytes.length(rest) > 40 do (done, b"") else (done, data) end
+      end
+    end
+    # Some terminals send the arrows like this, and F1 to F4.
+    <<0x1b: U8, 0x4f: U8, name: U8 | rest>> -> decode(rest, is_all, done + named(name))
+    <<0x1b: U8>> -> if is_all do (lists.append(done, Typed(Escape)), b"") else (done, data) end
+    <<0x1b: U8, 0x1b: U8 | rest>> -> decode(<<0x1b: U8, rest: Bytes>>, is_all, lists.append(done, Typed(Escape)))
+    <<0x1b: U8, 0x4f: U8>> when not is_all -> (done, data)
+    <<0x1b: U8 | rest>> -> match letter(rest) do
+      Some((text, after)) -> decode(after, is_all, lists.append(done, Typed(if is_plain(text) do Alt(text) else Escape end)))
+      None -> if is_all do (done, b"") else (done, data) end
+    end
+    _ -> match letter(data) do
+      Some((text, after)) -> decode(after, is_all, done + typed(text))
+      None -> if is_all do (done, b"") else (done, data) end
+    end
+  end
+end
+
+fn pasted(data: Bytes) String do
+  # A terminal sends line breaks like the key Enter.
+  text = match strings.from_bytes(data) do
+    Ok(text) -> text
+    Err(_) -> ""
+  end
+  strings.replace(text, "\\r\\n", "\\n") |> strings.replace("\\r", "\\n")
+end
+
+# The first character, and the bytes after it. It can still be on its way.
+fn letter(data: Bytes) Option[(String, Bytes)] do
+  size = match bytes.at(data, 0) do
+    Some(first) when first >= 0xf0 -> 4
+    Some(first) when first >= 0xe0 -> 3
+    Some(first) when first >= 0xc0 -> 2
+    Some(_) -> 1
+    None -> return None
+  end
+  if bytes.length(data) < size do
+    return None
+  end
+  match strings.from_bytes(bytes.slice(data, 0, size)) do
+    Ok(text) -> Some((text, bytes.slice(data, size, bytes.length(data))))
+    # Not UTF-8, so nobody knows what it was.
+    Err(_) -> Some(("", bytes.slice(data, 1, bytes.length(data))))
+  end
+end
+
+fn is_plain(text: String) Bool, do: text != "" and not lists.any(strings.code_points(text), code -> code < 32 or code == 127)
+
+fn typed(text: String) List[Event] do
+  match text do
+    "" -> []
+    "\\r" -> [Typed(Enter)]
+    "\\n" -> [Typed(Enter)]
+    "\\t" -> [Typed(Tab)]
+    "\\u{7f}" -> [Typed(Backspace)]
+    "\\u{8}" -> [Typed(Backspace)]
+    _ -> do
+      code = strings.code_points(text)[0]
+      if code >= 32 do
+        [Typed(Char(text))]
+      elsif code >= 1 and code <= 26 do
+        [Typed(Ctrl(strings.slice("abcdefghijklmnopqrstuvwxyz", code - 1, code)))]
+      else
+        []
+      end
+    end
+  end
+end
+
+# The length of a sequence after \`ESC [\`, up to the letter that ends it.
+fn sequence(data: Bytes, at: Int) Option[Int] do
+  byte = bytes.at(data, at)?
+  if byte >= 0x40 and byte <= 0x7e do Some(at + 1) else sequence(data, at + 1) end
+end
+
+fn special(data: Bytes) List[Event] do
+  last = bytes.length(data) - 1
+  text = match strings.from_bytes(bytes.slice(data, 0, last)) do
+    Ok(text) -> text
+    Err(_) -> return []
+  end
+  numbers = strings.trim_prefix(text, "<") |> strings.split(";") |> lists.filter_map(strings.parse_int)
+  match (bytes.at(data, last), numbers) do
+    (Some(0x4d), [button, column, row]) -> mouse(button, row, column, Press)
+    (Some(0x6d), [button, column, row]) -> mouse(button, row, column, Release)
+    (Some(0x5a), _) -> [Typed(BackTab)]
+    (Some(0x7e), [number | _]) -> numbered(number)
+    (Some(name), _) -> named(U8(name))
+    (None, _) -> []
+  end
+end
+
+fn mouse(button: Int, row: Int, column: Int, kind: MouseKind) List[Event] do
+  match button do
+    64 -> [Moved(Mouse(kind: ScrollUp, row: row - 1, column: column - 1))]
+    65 -> [Moved(Mouse(kind: ScrollDown, row: row - 1, column: column - 1))]
+    0 -> [Moved(Mouse(kind:, row: row - 1, column: column - 1))]
+    _ -> []
+  end
+end
+
+fn named(name: U8) List[Event] do
+  match name do
+    0x41 -> [Typed(ArrowUp)]
+    0x42 -> [Typed(ArrowDown)]
+    0x43 -> [Typed(ArrowRight)]
+    0x44 -> [Typed(ArrowLeft)]
+    0x46 -> [Typed(End)]
+    0x48 -> [Typed(Home)]
+    0x50 -> [Typed(Function(1))]
+    0x51 -> [Typed(Function(2))]
+    0x52 -> [Typed(Function(3))]
+    0x53 -> [Typed(Function(4))]
+    _ -> []
+  end
+end
+
+fn numbered(number: Int) List[Event] do
+  match number do
+    1 -> [Typed(Home)]
+    2 -> [Typed(Insert)]
+    3 -> [Typed(Delete)]
+    4 -> [Typed(End)]
+    5 -> [Typed(PageUp)]
+    6 -> [Typed(PageDown)]
+    7 -> [Typed(Home)]
+    8 -> [Typed(End)]
+    _ -> do
+      # The numbers of the keys F1 to F12 have gaps.
+      match lists.find_index([11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 23, 24], code -> code == number) do
+        Some(at) -> [Typed(Function(at + 1))]
+        None -> []
+      end
+    end
+  end
+end
+`,
+
   time: `# Clocks, dates, time zones and sleeping. All durations are in milliseconds, and a moment is a Unix timestamp: the
 # milliseconds since 1970. It is the same everywhere, and only a date depends on the time zone. Without
 # a \`Zone\` dates are in UTC.
+
+import lists
+import maps
+import math
+import options
+import strings
 
 # \`infinity\`, a timeout that never expires, is here as well. No type can be written for
 # it, so the checker knows it by name.
@@ -9758,6 +10791,657 @@ pub fn weekday(moment: Int, zone: Zone) Int, do: weekday(moment + offset(moment,
 ## time.to_iso(0, results.unwrap(time.zone("Asia/Tokyo")))  # => "1970-01-01T09:00:00.000+09:00"
 ## \`\`\`
 pub fn to_iso(moment: Int, zone: Zone) String, do: iso_in_zone(moment, zone)
+
+## Formats a timestamp in UTC by a pattern. For people, the module \`locales\` writes dates as they are used to.
+##
+## | In the pattern | Stands for |
+## | --- | --- |
+## | \`yyyy\`, \`yy\` | the year: \`2026\`, \`26\` |
+## | \`MM\`, \`M\` | the month: \`07\`, \`7\` |
+## | \`MMMM\`, \`MMM\` | its name: \`July\`, \`Jul\` |
+## | \`dd\`, \`d\` | the day: \`05\`, \`5\` |
+## | \`EEEE\`, \`EEE\` | the day of the week: \`Sunday\`, \`Sun\` |
+## | \`HH\`, \`H\` | the hour from 0 to 23 |
+## | \`hh\`, \`h\`, and \`a\` | the hour from 1 to 12, and \`AM\` or \`PM\` |
+## | \`mm\`, \`ss\`, \`SSS\` | minutes, seconds and milliseconds |
+## | \`XXX\` | the offset from UTC: \`+07:00\` or \`Z\` |
+## | \`'at'\` | exactly this text. \`''\` is one quote |
+##
+## Everything that is no letter stands for itself. These are the patterns of Unicode, as in Java and Swift, so a year is
+## \`yyyy\` and not \`YYYY\`. An unknown letter crashes.
+##
+## \`\`\`eciton
+## time.format(0, "dd/MM/yyyy HH:mm")       # => "01/01/1970 00:00"
+## time.format(0, "EEE, d MMM yyyy 'UTC'")  # => "Thu, 1 Jan 1970 UTC"
+## \`\`\`
+pub fn format(moment: Int, pattern: String) String, do: formatted(moment, date(moment), 0, pattern, [])
+
+## The same with the local time of a zone.
+##
+## \`\`\`eciton
+## time.format(0, "yyyy-MM-dd HH:mm XXX", results.unwrap(time.zone("Asia/Jakarta")))  # => "1970-01-01 07:00 +07:00"
+## \`\`\`
+pub fn format(moment: Int, pattern: String, zone: Zone) String, do: format(moment, pattern, zone, [])
+
+## The same with the names of the months in another language, for \`MMMM\` and \`MMM\`. \`locales.months\` returns them.
+pub fn format(moment: Int, pattern: String, zone: Zone, months: List[String]) String do
+  formatted(moment, date(moment, zone), offset(moment, zone), pattern, months)
+end
+
+fn formatted(moment: Int, date: Date, ahead: Int, pattern: String, months: List[String]) String do
+  day = weekday(moment + ahead) - 1
+  parts_of(pattern)
+    |> lists.map(part -> match part do
+      Plain(text) -> text
+      Field("yyyy") -> strings.pad_start("#{date.year}", 4, "0")
+      Field("yy") -> two(math.mod(date.year, 100))
+      Field("MMMM") -> if months == [] do MONTHS[date.month - 1] else months[date.month - 1] end
+      Field("MMM") -> if months == [] do strings.slice(MONTHS[date.month - 1], 0, 3) else months[date.month - 1] end
+      Field("MM") -> two(date.month)
+      Field("M") -> "#{date.month}"
+      Field("dd") -> two(date.day)
+      Field("d") -> "#{date.day}"
+      Field("EEEE") -> DAYS[day]
+      Field("EEE") -> strings.slice(DAYS[day], 0, 3)
+      Field("HH") -> two(date.hour)
+      Field("H") -> "#{date.hour}"
+      Field("hh") -> two((date.hour + 11) % 12 + 1)
+      Field("h") -> "#{(date.hour + 11) % 12 + 1}"
+      Field("a") -> if date.hour < 12 do "AM" else "PM" end
+      Field("mm") -> two(date.minute)
+      Field("ss") -> two(date.second)
+      Field("SSS") -> strings.pad_start("#{date.millisecond}", 3, "0")
+      Field(_) -> if ahead == 0 do "Z" else "#{if ahead < 0 do "-" else "+" end}#{two(math.abs(ahead) / 3_600_000)}:#{two(math.abs(ahead) / 60_000 % 60)}" end
+    end)
+    |> lists.join("")
+end
+
+## Parses a date and time in UTC by a pattern, as in \`format\`, and returns the timestamp. What the pattern does not have is
+## the first possible: the 1st, or midnight. \`yy\` is a year from 1970 to 2069. Upper and lower case are the same in
+## names. An \`Err\` says what is wrong, and a date that does not exist is wrong too.
+##
+## \`\`\`eciton
+## time.parse("31/12/2026", "dd/MM/yyyy") |> results.map(time.to_iso)  # => Ok("2026-12-31T00:00:00.000Z")
+## time.parse("31/02/2026", "dd/MM/yyyy")                              # => Err("\`31/02/2026\` is no date that exists")
+## time.parse("2026", "dd/MM/yyyy")                                    # => Err("\`2026\` is not written like \`dd/MM/yyyy\`")
+## \`\`\`
+pub fn parse(text: String, pattern: String) Result[Int, String], do: parsed(text, pattern, None, [])
+
+## The same for the local time in a zone. With \`XXX\` in the pattern, the offset in the text counts.
+pub fn parse(text: String, pattern: String, zone: Zone) Result[Int, String], do: parsed(text, pattern, Some(zone), [])
+
+## The same with the names of the months in another language, for \`MMMM\` and \`MMM\`. With \`locales.months\` and
+## \`locales.short_months\`, both kinds can be there.
+##
+## \`\`\`eciton
+## jakarta = results.unwrap(time.zone("Asia/Jakarta"))
+## time.parse("17 Agustus 2026", "d MMMM yyyy", jakarta, locales.months(locales.Locale(tag: "id-ID"))) |> results.map(time.to_iso)  # => Ok("2026-08-16T17:00:00.000Z")
+## \`\`\`
+pub fn parse(text: String, pattern: String, zone: Zone, months: List[String]) Result[Int, String], do: parsed(text, pattern, Some(zone), months)
+
+fn parsed(text: String, pattern: String, zone: Option[Zone], months: List[String]) Result[Int, String] do
+  other = "\`#{strings.truncate(text, 40)}\` is not written like \`#{pattern}\`"
+  found = read_parts(parts_of(pattern), text, if months == [] do MONTHS else months end, {}) |> options.ok_or(other)?
+  get = (name, otherwise) -> options.unwrap_or(maps.get(found, name), otherwise)
+  hour = match maps.get(found, "h") do
+    Some(hour) when hour < 1 or hour > 12 -> return Err("\`#{strings.truncate(text, 40)}\` has no hour from 1 to 12")
+    Some(hour) -> hour % 12 + get("a", 0) * 12
+    None -> get("H", 0)
+  end
+  written = Date(year: get("y", 1970), month: get("M", 1), day: get("d", 1), hour:, minute: get("m", 0), second: get("s", 0), millisecond: get("S", 0))
+  shown = moment(written)
+  # Fields that are too large would go over into the next one.
+  if date(shown) != written or get("E", weekday(shown)) != weekday(shown) do
+    return Err("\`#{strings.truncate(text, 40)}\` is no date that exists")
+  end
+  Ok(match (maps.get(found, "X"), zone) do
+    (Some(ahead), _) -> shown - ahead
+    (None, Some(zone)) -> moment(written, zone)
+    (None, None) -> shown
+  end)
+end
+
+fn read_parts(parts: List[Part], text: String, months: List[String], found: Map[String, Int]) Option[Map[String, Int]] do
+  match parts do
+    [] -> if text == "" do Some(found) else None end
+    [Plain(plain) | rest] -> if strings.starts_with(text, plain) do read_parts(rest, strings.trim_prefix(text, plain), months, found) else None end
+    [Field(field) | rest] -> do
+      number, left = read_field(field, text, months)?
+      name = strings.slice(field, 0, 1)
+      if options.unwrap_or(maps.get(found, name), number) != number do
+        return None
+      end
+      read_parts(rest, left, months, maps.put(found, name, number))
+    end
+  end
+end
+
+fn read_field(field: String, text: String, months: List[String]) Option[(Int, String)] do
+  match field do
+    "yyyy" -> digits(text, 4, 4)
+    "yy" -> options.map(digits(text, 2, 2), (year, rest) -> (if year < 70 do 2000 + year else 1900 + year end, rest))
+    "SSS" -> digits(text, 3, 3)
+    "MMMM" -> name_in(text, months)
+    "MMM" -> name_in(text, if months == MONTHS do lists.map(MONTHS, m -> strings.slice(m, 0, 3)) else months end)
+    "EEEE" -> name_in(text, DAYS)
+    "EEE" -> name_in(text, lists.map(DAYS, day -> strings.slice(day, 0, 3)))
+    "a" -> options.map(name_in(text, ["AM", "PM"]), (at, rest) -> (at - 1, rest))
+    "XXX" -> ahead_in(text)
+    "M" -> digits(text, 1, 2)
+    "d" -> digits(text, 1, 2)
+    "H" -> digits(text, 1, 2)
+    "h" -> digits(text, 1, 2)
+    _ -> digits(text, 2, 2)
+  end
+end
+
+fn digits(text: String, least: Int, most: Int) Option[(Int, String)] do
+  count = strings.slice(text, 0, most) |> strings.chars |> lists.take_while(char -> strings.contains("0123456789", char)) |> lists.length
+  if count < least do
+    return None
+  end
+  strings.parse_int(strings.slice(text, 0, count)) |> options.map(n -> (n, strings.slice(text, count, strings.length(text))))
+end
+
+# Which of the names the text begins with, from 1. The longest one that fits is meant.
+fn name_in(text: String, names: List[String]) Option[(Int, String)] do
+  lists.enumerate(names)
+    |> lists.filter((_, name) -> name != "" and strings.lower(strings.slice(text, 0, strings.length(name))) == strings.lower(name))
+    |> lists.max_by((_, name) -> strings.length(name))
+    |> options.map((at, name) -> (at + 1, strings.slice(text, strings.length(name), strings.length(text))))
+end
+
+fn ahead_in(text: String) Option[(Int, String)] do
+  if strings.starts_with(text, "Z") do
+    return Some((0, strings.trim_prefix(text, "Z")))
+  end
+  sign = match strings.slice(text, 0, 1) do
+    "+" -> 1
+    "-" -> -1
+    _ -> return None
+  end
+  hours, rest = digits(strings.slice(text, 1, strings.length(text)), 2, 2)?
+  minutes, rest = digits(strings.trim_prefix(rest, ":"), 2, 2)?
+  if hours > 23 or minutes > 59 do None else Some((sign * (hours * 60 + minutes) * 60_000, rest)) end
+end
+
+type Part =
+  | Field(letters: String)
+  | Plain(text: String)
+
+FIELDS = ["yyyy", "yy", "MMMM", "MMM", "MM", "M", "dd", "d", "EEEE", "EEE", "HH", "H", "hh", "h", "a", "mm", "ss", "SSS", "XXX"]
+MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+
+fn two(n: Int) String, do: strings.pad_start("#{n}", 2, "0")
+
+fn parts_of(pattern: String) List[Part], do: parts_from(strings.chars(pattern), [])
+
+fn parts_from(chars: List[String], done: List[Part]) List[Part] do
+  match chars do
+    [] -> done
+    ["'", "'" | rest] -> parts_from(rest, lists.append(done, Plain("'")))
+    ["'" | rest] -> do
+      text = lists.take_while(rest, char -> char != "'")
+      if lists.length(text) == lists.length(rest) do
+        panic("a \`'\` is missing in the pattern of a date")
+      end
+      parts_from(lists.drop(rest, lists.length(text) + 1), lists.append(done, Plain(lists.join(text, ""))))
+    end
+    [first | rest] when is_letter(first) -> do
+      same = lists.take_while(rest, char -> char == first)
+      field = strings.repeat(first, lists.length(same) + 1)
+      if not lists.contains(FIELDS, field) do
+        hint = match first do
+          "Y" -> ". The year is \`yyyy\`"
+          "D" -> ". The day is \`dd\`"
+          _ -> ". Text stands in quotes, like \`'at'\`"
+        end
+        panic("\`#{field}\` is no part of a date#{hint}")
+      end
+      parts_from(lists.drop(rest, lists.length(same)), lists.append(done, Field(field)))
+    end
+    [first | rest] -> parts_from(rest, lists.append(done, Plain(first)))
+  end
+end
+
+fn is_letter(char: String) Bool, do: strings.contains("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ", char)
+`,
+
+  toml: `# Decoding of TOML 1.0, the format of many configuration files. It uses the same \`Json\` as the module \`json\`.
+#
+# \`\`\`eciton
+# struct Settings do
+#   name: String
+#   ports: List[Int] = []
+# end
+# #| fn main() do
+# settings: Result[Settings, String] = toml.read("name = 'tea'\\nports = [80, 443]")
+# #|   io.print(settings)
+# #| end
+# \`\`\`
+
+import json
+import lists
+import maps
+import math
+import options
+import regex
+import results
+import strings
+import time
+
+## Decodes TOML directly into a type, as \`json.read\` does. Dates and times arrive as a \`String\`, which \`time.parse_iso\` can
+## read.
+pub fn read[A](text: String) Result[A, String] do
+  value = parse(text)?
+  json.read(json.write(value))
+end
+
+# What stands in a table so far. Only the names of tables can go on with one that is there already.
+type Item =
+  | Value(value: Json)
+  | Items(items: List[Item])
+  ## \`[a.b]\` also makes \`a\`, which may still come itself. What is \`closed\` stays as it is.
+  | Table(fields: Map[String, Item], is_named: Bool, is_dotted: Bool)
+
+# The characters, and where to go on.
+struct Spot do
+  chars: List[String]
+  i: Int
+end
+
+EMPTY = Table(fields: {}, is_named: false, is_dotted: false)
+
+## Parses TOML into a \`Json\`, whose outermost value is always an \`Object\`. Dates and times are a \`Text\`, and \`inf\` and \`nan\`
+## are an error, as JSON does not have them. The error says where
+## the syntax is invalid.
+##
+## \`\`\`eciton
+## toml.parse("[owner]\\nname = \\"Ada\\"") |> results.map(json.write)  # => Ok("{\\"owner\\":{\\"name\\":\\"Ada\\"}}")
+## \`\`\`
+pub fn parse(text: String) Result[Json, String] do
+  chars = strings.trim_prefix(text, "\\u{feff}") |> strings.replace("\\r\\n", "\\n") |> strings.chars
+  match lines(Spot(chars:, i: 0), EMPTY, []) do
+    Ok(table) -> Ok(plain(table))
+    Err((i, why)) -> do
+      before = lists.take(chars, i)
+      line = 1 + lists.count(before, char -> char == "\\n")
+      Err("line #{line}: #{why}")
+    end
+  end
+end
+
+fn plain(item: Item) Json do
+  match item do
+    Value(value) -> value
+    Items(items) -> Array(lists.map(items, plain))
+    Table(fields, _, _) -> Object(maps.map_values(fields, plain))
+  end
+end
+
+fn char(at: Spot) String, do: options.unwrap_or(lists.get(at.chars, at.i), "")
+fn starts(at: Spot, text: String) Bool, do: lists.join(lists.slice(at.chars, at.i, at.i + strings.length(text)), "") == text
+fn past(at: Spot, count: Int) Spot, do: at with (i: at.i + count)
+
+fn blank(at: Spot) Spot, do: if char(at) == " " or char(at) == "\\t" do blank(past(at, 1)) else at end
+
+fn is_control(char: String) Bool, do: lists.any(strings.code_points(char), code -> code < 32 and code != 9 or code == 127)
+
+# The end of a comment, if there is one.
+fn comment(at: Spot) Result[Spot, (Int, String)] do
+  if char(at) != "#" do
+    return Ok(at)
+  end
+  end_at = line_end(at)
+  if lists.any(lists.slice(at.chars, at.i, end_at.i), is_control) do
+    return Err((at.i, "this comment has a control character"))
+  end
+  Ok(end_at)
+end
+
+fn line_end(at: Spot) Spot, do: if char(at) == "" or char(at) == "\\n" do at else line_end(past(at, 1)) end
+
+# Spaces, comments and empty lines.
+fn gap(at: Spot) Result[Spot, (Int, String)] do
+  at = comment(blank(at))?
+  if char(at) == "\\n" do gap(past(at, 1)) else Ok(at) end
+end
+
+fn lines(at: Spot, root: Item, open: List[String]) Result[Item, (Int, String)] do
+  at = gap(at)?
+  if char(at) == "" do
+    return Ok(root)
+  end
+  start = at.i
+  if starts(at, "[[") do
+    names, at = key(blank(past(at, 2)))?
+    if not starts(at, "]]") do
+      return Err((at.i, "\`]]\` is missing"))
+    end
+    root = add_table(root, names) |> results.map_err(why -> (start, why))?
+    lines(ended(past(at, 2))?, root, names)
+  elsif char(at) == "[" do
+    names, at = key(blank(past(at, 1)))?
+    if char(at) != "]" do
+      return Err((at.i, "\`]\` is missing"))
+    end
+    root = name_table(root, names) |> results.map_err(why -> (start, why))?
+    lines(ended(past(at, 1))?, root, names)
+  else
+    names, item, at = pair(at)?
+    root = change(root, open, table -> put(table, names, item)) |> results.map_err(why -> (start, why))?
+    lines(ended(at)?, root, open)
+  end
+end
+
+fn ended(at: Spot) Result[Spot, (Int, String)] do
+  at = comment(blank(at))?
+  if char(at) == "" or char(at) == "\\n" do Ok(at) else Err((at.i, "the line has to end here")) end
+end
+
+fn pair(at: Spot) Result[(List[String], Item, Spot), (Int, String)] do
+  names, at = key(at)?
+  if char(at) != "=" do
+    return Err((at.i, "\`=\` is missing after the key"))
+  end
+  item, at = value(blank(past(at, 1)), 0)?
+  Ok((names, item, at))
+end
+
+# ---- keys
+
+# \`a."b c".d\` has three parts. What follows is no space.
+fn key(at: Spot) Result[(List[String], Spot), (Int, String)], do: key(at, [])
+
+fn key(at: Spot, done: List[String]) Result[(List[String], Spot), (Int, String)] do
+  name, at = match char(at) do
+    "\\"" when not starts(at, "\\"\\"\\"") -> quoted(past(at, 1), at.i)?
+    "'" when not starts(at, "'''") -> literal(past(at, 1), at.i)?
+    _ -> do
+      name = lists.drop(at.chars, at.i) |> lists.take_while(is_bare) |> lists.join("")
+      if name == "" do
+        return Err((at.i, "a key is missing"))
+      end
+      (name, past(at, strings.length(name)))
+    end
+  end
+  at = blank(at)
+  done = lists.append(done, name)
+  if char(at) == "." do key(blank(past(at, 1)), done) else Ok((done, at)) end
+end
+
+fn is_bare(char: String) Bool, do: strings.contains("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_", char)
+
+# ---- tables
+
+# Changes the table with this name. In a list of tables, that is the last one.
+fn change(item: Item, names: List[String], f: fn(Item) Result[Item, String]) Result[Item, String] do
+  match (item, names) do
+    (Items(items), _) when items != [] -> do
+      last = lists.length(items) - 1
+      Ok(Items(lists.put(items, last, change(items[last], names, f)?)))
+    end
+    (_, []) -> f(item)
+    (Table(fields, is_named, is_dotted), [name | rest]) -> do
+      inner = options.unwrap_or(maps.get(fields, name), EMPTY)
+      Ok(Table(fields: maps.put(fields, name, change(inner, rest, f)?), is_named:, is_dotted:))
+    end
+    (_, [name | _]) -> Err("\`#{name}\` cannot be in a value")
+  end
+end
+
+fn name_table(root: Item, names: List[String]) Result[Item, String] do
+  outer, name = halves(names)
+  change(root, outer, table -> match table do
+    Table(fields, is_named, is_dotted) -> match maps.get(fields, name) do
+      None -> Ok(Table(fields: maps.put(fields, name, Table(fields: {}, is_named: true, is_dotted: false)), is_named:, is_dotted:))
+      Some(Table(inner, false, false)) -> Ok(Table(fields: maps.put(fields, name, Table(fields: inner, is_named: true, is_dotted: false)), is_named:, is_dotted:))
+      Some(_) -> Err("\`#{lists.join(names, ".")}\` is there already")
+    end
+    _ -> Err("\`#{lists.join(outer, ".")}\` is no table")
+  end)
+end
+
+fn add_table(root: Item, names: List[String]) Result[Item, String] do
+  outer, name = halves(names)
+  new = Table(fields: {}, is_named: true, is_dotted: false)
+  change(root, outer, table -> match table do
+    Table(fields, is_named, is_dotted) -> match maps.get(fields, name) do
+      None -> Ok(Table(fields: maps.put(fields, name, Items([new])), is_named:, is_dotted:))
+      Some(Items(items)) -> Ok(Table(fields: maps.put(fields, name, Items(lists.append(items, new))), is_named:, is_dotted:))
+      Some(_) -> Err("\`#{lists.join(names, ".")}\` is there already")
+    end
+    _ -> Err("\`#{lists.join(outer, ".")}\` is no table")
+  end)
+end
+
+fn halves(names: List[String]) (List[String], String) do
+  last = lists.length(names) - 1
+  (lists.take(names, last), names[last])
+end
+
+# \`a.b = 1\` makes the table \`a\`, or goes on with one that was made like that.
+fn put(table: Item, names: List[String], item: Item) Result[Item, String] do
+  match (table, names) do
+    (Table(fields, is_named, is_dotted), [name]) -> do
+      if maps.has_key(fields, name) do
+        return Err("\`#{name}\` is there already")
+      end
+      Ok(Table(fields: maps.put(fields, name, item), is_named:, is_dotted:))
+    end
+    (Table(fields, is_named, is_dotted), [name | rest]) -> do
+      inner = match maps.get(fields, name) do
+        None -> Table(fields: {}, is_named: false, is_dotted: true)
+        Some(Table(inner, false, true)) -> Table(fields: inner, is_named: false, is_dotted: true)
+        Some(_) -> return Err("\`#{name}\` is there already")
+      end
+      Ok(Table(fields: maps.put(fields, name, put(inner, rest, item)?), is_named:, is_dotted:))
+    end
+    _ -> Err("a key is missing")
+  end
+end
+
+# ---- values
+
+MOST_DEPTH = 200
+
+fn value(at: Spot, depth: Int) Result[(Item, Spot), (Int, String)] do
+  if depth > MOST_DEPTH do
+    return Err((at.i, "values are nested deeper than #{MOST_DEPTH}"))
+  end
+  match char(at) do
+    "\\"" -> do
+      text, behind = if starts(at, "\\"\\"\\"") do long_quoted(first_line(past(at, 3)), at.i, [])? else quoted(past(at, 1), at.i)? end
+      Ok((Value(Text(text)), behind))
+    end
+    "'" -> do
+      text, behind = if starts(at, "'''") do long_literal(first_line(past(at, 3)), at.i)? else literal(past(at, 1), at.i)? end
+      Ok((Value(Text(text)), behind))
+    end
+    "[" -> array(gap(past(at, 1))?, depth, [])
+    "{" -> do
+      behind = blank(past(at, 1))
+      if char(behind) == "}" do Ok((closed(EMPTY), past(behind, 1))) else inline(behind, depth, EMPTY) end
+    end
+    _ -> word(at)
+  end
+end
+
+fn array(at: Spot, depth: Int, done: List[Json]) Result[(Item, Spot), (Int, String)] do
+  if char(at) == "]" do
+    return Ok((Value(Array(done)), past(at, 1)))
+  end
+  item, at = value(at, depth + 1)?
+  at = gap(at)?
+  done = lists.append(done, plain(item))
+  match char(at) do
+    "," -> array(gap(past(at, 1))?, depth, done)
+    "]" -> Ok((Value(Array(done)), past(at, 1)))
+    _ -> Err((at.i, "\`,\` or \`]\` is missing in a list"))
+  end
+end
+
+# Nothing can be added to a table in braces later.
+fn closed(table: Item) Item, do: Value(plain(table))
+
+fn inline(at: Spot, depth: Int, table: Item) Result[(Item, Spot), (Int, String)] do
+  start = at.i
+  names, behind = key(at)?
+  if char(behind) != "=" do
+    return Err((behind.i, "\`=\` is missing after the key"))
+  end
+  item, behind = value(blank(past(behind, 1)), depth + 1)?
+  table = put(table, names, item) |> results.map_err(why -> (start, why))?
+  behind = blank(behind)
+  match char(behind) do
+    "," -> inline(blank(past(behind, 1)), depth, table)
+    "}" -> Ok((closed(table), past(behind, 1)))
+    _ -> Err((behind.i, "\`,\` or \`}\` is missing in a table"))
+  end
+end
+
+# ---- texts
+
+# A line break right after the quotes does not count.
+fn first_line(at: Spot) Spot, do: if char(at) == "\\n" do past(at, 1) else at end
+
+fn literal(at: Spot, start: Int) Result[(String, Spot), (Int, String)] do
+  text = lists.drop(at.chars, at.i) |> lists.take_while(char -> char != "'" and char != "\\n")
+  behind = past(at, lists.length(text))
+  if char(behind) != "'" or lists.any(text, is_control) do
+    return Err((start, "this string never ends, or has a control character"))
+  end
+  Ok((lists.join(text, ""), past(behind, 1)))
+end
+
+fn long_literal(at: Spot, start: Int) Result[(String, Spot), (Int, String)] do
+  size = long_size(at, "'")
+  text = lists.slice(at.chars, at.i, at.i + size)
+  if not starts(past(at, size), "'''") or lists.any(text, char -> char != "\\n" and is_control(char)) do
+    return Err((start, "this string never ends, or has a control character"))
+  end
+  Ok((lists.join(text, ""), past(at, size + 3)))
+end
+
+# So many characters until three quotes. One or two more belong to the text.
+fn long_size(at: Spot, quote: String) Int, do: long_size(at, quote, 0)
+
+fn long_size(at: Spot, quote: String, size: Int) Int do
+  behind = past(at, size)
+  if char(behind) == "" do
+    return size
+  end
+  count = quotes(behind, quote, 0)
+  if count >= 3 do size + math.min(count - 3, 2) else long_size(at, quote, size + 1) end
+end
+
+# How many quotes stand here, one after the other.
+fn quotes(at: Spot, quote: String, count: Int) Int, do: if char(at) == quote do quotes(past(at, 1), quote, count + 1) else count end
+
+fn quoted(at: Spot, start: Int) Result[(String, Spot), (Int, String)], do: quoted(at, start, [])
+
+fn quoted(at: Spot, start: Int, done: List[String]) Result[(String, Spot), (Int, String)] do
+  match char(at) do
+    "\\"" -> Ok((lists.join(done, ""), past(at, 1)))
+    "\\\\" -> do
+      text, at = escaped(at)?
+      quoted(at, start, lists.append(done, text))
+    end
+    char when char == "" or is_control(char) -> Err((start, "this string never ends, or has a control character"))
+    char -> quoted(past(at, 1), start, lists.append(done, char))
+  end
+end
+
+fn long_quoted(at: Spot, start: Int, done: List[String]) Result[(String, Spot), (Int, String)] do
+  if starts(at, "\\"\\"\\"") do
+    # One or two more belong to the text.
+    more = math.min(quotes(at, "\\"", 0) - 3, 2)
+    return Ok((lists.join(done, "") + strings.repeat("\\"", more), past(at, 3 + more)))
+  end
+  match char(at) do
+    "\\\\" -> do
+      # Spot the end of a line, it takes all spaces and empty lines away.
+      if char(blank(past(at, 1))) == "\\n" do
+        long_quoted(all_blank(past(at, 1)), start, done)
+      else
+        text, at = escaped(at)?
+        long_quoted(at, start, lists.append(done, text))
+      end
+    end
+    char when char == "" or char != "\\n" and is_control(char) -> Err((start, "this string never ends, or has a control character"))
+    char -> long_quoted(past(at, 1), start, lists.append(done, char))
+  end
+end
+
+fn all_blank(at: Spot) Spot, do: if strings.contains(" \\t\\n", char(at)) and char(at) != "" do all_blank(past(at, 1)) else at end
+
+SIGNS = {"b": "\\u{8}", "t": "\\t", "n": "\\n", "f": "\\u{c}", "r": "\\r", "\\"": "\\"", "\\\\": "\\\\"}
+
+fn escaped(at: Spot) Result[(String, Spot), (Int, String)] do
+  sign = char(past(at, 1))
+  size = match sign do
+    "u" -> 4
+    "U" -> 8
+    _ -> 0
+  end
+  if size == 0 do
+    text = maps.get(SIGNS, sign) |> options.ok_or((at.i, "there is no escape sequence \`\\\\#{sign}\`"))?
+    return Ok((text, past(at, 2)))
+  end
+  digits = lists.slice(at.chars, at.i + 2, at.i + 2 + size) |> lists.join("")
+  found = if regex.matches(digits, "[0-9a-fA-F]{#{size}}") do options.then(strings.parse_int(digits, 16), code -> strings.from_code_points([code])) else None end
+  text = found |> options.ok_or((at.i, "\`\\\\#{sign}#{digits}\` is no character"))?
+  Ok((text, past(at, 2 + size)))
+end
+
+# ---- numbers, booleans and dates
+
+DAY = "[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])"
+CLOCK = "([01][0-9]|2[0-3]):[0-5][0-9]:([0-5][0-9]|60)(\\\\.[0-9]+)?"
+WHEN = "#{DAY}([Tt ]#{CLOCK}([Zz]|[+-]([01][0-9]|2[0-3]):[0-5][0-9])?)?|#{CLOCK}"
+WHOLE = "[+-]?(0|[1-9](_?[0-9])*)"
+FLOAT = "#{WHOLE}((\\\\.[0-9](_?[0-9])*)?([eE][+-]?[0-9](_?[0-9])*)?)"
+
+fn word(at: Spot) Result[(Item, Spot), (Int, String)] do
+  text = lists.drop(at.chars, at.i) |> lists.take_while(char -> not strings.contains(" \\t\\n,]}#", char)) |> lists.join("")
+  # A date can have a space before the time.
+  longer = lists.slice(at.chars, at.i, at.i + 11) |> lists.join("")
+  text = if regex.matches(longer, "#{DAY} ") and regex.contains(char(past(at, 11)), "[0-9]") do
+    longer + (lists.drop(at.chars, at.i + 11) |> lists.take_while(char -> not strings.contains(" \\t\\n,]}#", char)) |> lists.join(""))
+  else
+    text
+  end
+  behind = past(at, strings.length(text))
+  clean = strings.replace(text, "_", "")
+  if regex.matches(text, WHEN) do
+    if regex.contains(text, "^[0-9]{4}-") and time.parse_iso(strings.slice(text, 0, 10)) == None do
+      return Err((at.i, "there is no day \`#{strings.slice(text, 0, 10)}\`"))
+    end
+    return Ok((Value(Text(text)), behind))
+  end
+  based = [("0x", 16, "0x[0-9a-fA-F](_?[0-9a-fA-F])*"), ("0o", 8, "0o[0-7](_?[0-7])*"), ("0b", 2, "0b[01](_?[01])*")] |> lists.find((_, _, form) -> regex.matches(text, form))
+  match (text, based) do
+    ("true", _) -> Ok((Value(Flag(true)), behind))
+    ("false", _) -> Ok((Value(Flag(false)), behind))
+    (_, Some((start, base, _))) -> whole(strings.parse_int(strings.trim_prefix(clean, start), base), text, at, behind)
+    _ when regex.matches(text, WHOLE) -> whole(strings.parse_int(strings.trim_prefix(clean, "+")), text, at, behind)
+    _ when regex.matches(text, FLOAT) -> match strings.parse_float(strings.trim_prefix(clean, "+")) do
+      Some(number) -> Ok((Value(Number(number)), behind))
+      None -> Err((at.i, "\`#{text}\` is too large"))
+    end
+    _ when regex.matches(text, "[+-]?(inf|nan)") -> Err((at.i, "\`#{text}\` cannot be a value here, as in JSON"))
+    ("", _) -> Err((at.i, "a value is missing"))
+    _ -> Err((at.i, "\`#{strings.truncate(text, 30)}\` is no value. A string needs quotes"))
+  end
+end
+
+fn whole(number: Option[Int], text: String, at: Spot, behind: Spot) Result[(Item, Spot), (Int, String)] do
+  match number do
+    Some(number) -> Ok((Value(Whole(number)), behind))
+    None -> Err((at.i, "\`#{text}\` does not fit into an Int"))
+  end
+end
 `,
 
   topics: `# Publish/subscribe (pub/sub). The publisher does not know the subscribers, and nobody has
@@ -9864,6 +11548,110 @@ pub actor Watch(owner: Address, begin: fn() Result[Bool, String], work: fn() Boo
   on Close(), do: stop
 
   on Down(_, _), do: stop
+end
+`,
+
+  totp: `# Codes for a log-in with two steps: six digits that change every 30 seconds, as Google Authenticator, 1Password and other
+# apps show them (RFC 6238).
+#
+# \`\`\`eciton
+# secret = totp.new_secret()                       # store it with the user, encrypted with \`crypto.seal\`
+# totp.url(secret, "Tea shop", "ada@example.com")  # show it as a QR code, once
+# #| code = totp.code(secret, time.now())
+# totp.check(secret, code, None) |> options.is_some  # => true
+# \`\`\`
+
+import bytes
+import crypto
+import lists
+import math
+import options
+import random
+import strings
+import time
+import urls
+
+STEP = 30_000
+LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+
+## Returns a random secret for one user, with 160 bits, in the letters that apps expect.
+pub fn new_secret() String, do: random.bytes(20) |> bytes.to_list |> lists.chunk(5) |> lists.map(five) |> lists.join("")
+
+# Five bytes are eight letters.
+fn five(part: List[U8]) String do
+  whole = lists.reduce(part, 0, (n, byte) -> n * 256 + math.to_int(byte))
+  0..7 |> lists.map(i -> letter(math.shift_right(whole, 35 - 5 * i) % 32)) |> lists.join("")
+end
+
+fn letter(at: Int) String, do: strings.slice(LETTERS, at, at + 1)
+
+fn from_letters(secret: String) Result[Bytes, String] do
+  text = strings.replace(secret, " ", "") |> strings.replace("=", "") |> strings.upper
+  numbers = lists.filter_map(strings.chars(text), char -> strings.find(LETTERS, char))
+  if lists.length(numbers) != strings.length(text) or numbers == [] do
+    return Err("a secret only has the letters A to Z and the digits 2 to 7")
+  end
+  _, _, done = lists.reduce(numbers, (0, 0, []), (so_far, n) -> do
+    rest, size, done = so_far
+    rest = rest * 32 + n
+    if size + 5 >= 8 do
+      left = size + 5 - 8
+      (rest % math.shift_left(1, left), left, lists.append(done, U8(math.shift_right(rest, left))))
+    else
+      (rest, size + 5, done)
+    end
+  end)
+  Ok(bytes.from_list(done))
+end
+
+## Returns the address that an app reads from a QR code. \`issuer\` is the name of your program, and \`account\` that of the
+## user.
+##
+## \`\`\`eciton
+## totp.url("JBSWY3DPEHPK3PXP", "Tea", "ada")  # => "otpauth://totp/Tea:ada?secret=JBSWY3DPEHPK3PXP&issuer=Tea"
+## \`\`\`
+pub fn url(secret: String, issuer: String, account: String) String do
+  "otpauth://totp/#{urls.encode(issuer)}:#{urls.encode(account)}?secret=#{secret}&issuer=#{urls.encode(issuer)}"
+end
+
+## Returns the code at a point in time. It crashes if the secret is invalid.
+##
+## \`\`\`eciton
+## totp.code("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", 59_000)  # => "287082"
+## \`\`\`
+pub fn code(secret: String, moment: Int) String do
+  match from_letters(secret) do
+    Ok(key) -> of_step(key, moment / STEP)
+    Err(why) -> panic(why)
+  end
+end
+
+fn of_step(key: Bytes, step: Int) String do
+  hash = bytes.to_list(crypto.hmac_sha1(key, <<step: U64>>)) |> lists.map(byte -> math.to_int(byte))
+  at = hash[19] % 16
+  number = (hash[at] % 128) * 16_777_216 + hash[at + 1] * 65_536 + hash[at + 2] * 256 + hash[at + 3]
+  strings.pad_start("#{number % 1_000_000}", 6, "0")
+end
+
+## Checks the code that a user has typed. The one before and the next one are valid too, as clocks differ. Returns the number
+## of the time step if it is right: store it with the user, and hand it in as \`last\` the next time, so nobody can
+## use a code twice. A code only has a million possibilities, so also limit the attempts, with \`http.Limiter\`.
+##
+## \`\`\`eciton
+## #| secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+## step = totp.check(secret, totp.code(secret, time.now()), None)
+## totp.check(secret, totp.code(secret, time.now()), step)  # => None
+## \`\`\`
+pub fn check(secret: String, code: String, last: Option[Int]) Option[Int] do
+  key = match from_letters(secret) do
+    Ok(key) -> key
+    Err(why) -> panic(why)
+  end
+  typed = strings.bytes(strings.replace(code, " ", ""))
+  now = time.now() / STEP
+  [now, now - 1, now + 1]
+    |> lists.filter(step -> crypto.is_same(strings.bytes(of_step(key, step)), typed))
+    |> lists.find(step -> step > options.unwrap_or(last, -1))
 end
 `,
 
@@ -10302,6 +12090,344 @@ fn limits([key | rest], look, found) do
     Some(n) -> limits(rest, look, maps.put(found, key, n))
     None -> limits(rest, look, found)
   end
+end
+`,
+
+  xml: `# Reading and writing XML 1.0, as in RSS feeds, sitemaps, SOAP and the files of other programs.
+#
+# \`\`\`eciton
+# feed = xml.parse("<feed><post id='1'>Tea &amp; cake</post><post id='2'>Milk</post></feed>")?
+# xml.all(feed, "post") |> lists.map(xml.text)  # => ["Tea & cake", "Milk"]
+# \`\`\`
+#
+# A document cannot declare entities of its own. Those can blow up a small document into gigabytes, or read files of the
+# server, so \`parse\` refuses them.
+
+import lists
+import maps
+import options
+import strings
+
+## An element with its attributes, in the order in which they are written. A name keeps its prefix, as in \`soap:Body\`.
+pub struct Element do
+  name: String
+  attributes: List[(String, String)] = []
+  children: List[Node] = []
+end
+
+## What is inside an element.
+pub type Node =
+  | Child(element: Element)
+  | Text(text: String)
+
+## Elements can be nested this deep.
+MOST_DEPTH = 500
+
+HEAD = "<?xml version=\\"1.0\\" encoding=\\"UTF-8\\"?>\\n"
+
+# An element that is not closed yet, and the line where it begins.
+struct Open do
+  element: Element
+  line: Int
+end
+
+## Parses a document and returns its outermost element. Comments and instructions like \`<?xml ...?>\` are left out, and
+## whitespace between elements stays, as text. An \`Err\` says in which line the mistake is.
+##
+## \`\`\`eciton
+## xml.parse("<a><b></a>")  # => Err("line 1: \`</a>\` closes \`<b>\`")
+## \`\`\`
+pub fn parse(text: String) Result[Element, String] do
+  # In XML, every line break is a \`\\n\`.
+  text = if strings.contains(text, "\\r") do strings.replace(text, "\\r\\n", "\\n") |> strings.replace("\\r", "\\n") else text end
+  match strings.split(strings.trim_prefix(text, "\\u{feff}"), "<") do
+    [before | pieces] -> do
+      if strings.trim(before) != "" do
+        return wrong(1, "a document begins with \`<\`")
+      end
+      read(pieces, 1 + strings.count(before, "\\n"), [], None)
+    end
+    [] -> wrong(1, "there is no element")
+  end
+end
+
+fn wrong[A](line: Int, why: String) Result[A, String], do: Err("line #{line}: #{why}")
+
+# A \`<\` only ever begins a tag, a comment or CDATA. So every piece is a tag without its \`<\`, and the text behind it.
+fn read(pieces: List[String], line: Int, open: List[Open], done: Option[Element]) Result[Element, String] do
+  match pieces do
+    [] -> match (open, done) do
+      ([Open(element:, line:) | _], _) -> wrong(line, "\`<#{element.name}>\` is never closed")
+      (_, Some(element)) -> Ok(element)
+      _ -> wrong(line, "there is no element")
+    end
+    ["!--" + rest | others] -> do
+      _, behind, others = past(rest, others, "-->") |> options.ok_or("line #{line}: this comment never ends")?
+      step(others, "", behind, line_after(pieces, others, behind, line), line_after(pieces, others, "", line), open, done)
+    end
+    ["![CDATA[" + rest | others] -> do
+      inside, behind, others = past(rest, others, "]]>") |> options.ok_or("line #{line}: this CDATA never ends")?
+      if open == [] do
+        return wrong(line, "there is text outside of the outermost element")
+      end
+      step(others, inside, behind, line_after(pieces, others, behind, line), line_after(pieces, others, "", line), open, done)
+    end
+    ["?" + rest | others] -> do
+      _, behind, others = past(rest, others, "?>") |> options.ok_or("line #{line}: this \`<?\` never ends")?
+      step(others, "", behind, line_after(pieces, others, behind, line), line_after(pieces, others, "", line), open, done)
+    end
+    ["!DOCTYPE" + rest | others] -> do
+      # What such a declaration has inside of \`[...]\` begins before any \`>\`.
+      if strings.contains(options.unwrap_or(options.map(strings.split_once(rest, ">"), pair -> pair[0]), rest), "[") do
+        return wrong(line, "a document cannot declare entities of its own")
+      end
+      tag, behind = strings.split_once(rest, ">") |> options.ok_or("line #{line}: this \`<!DOCTYPE\` never ends")?
+      step(others, "", behind, line + strings.count(tag, "\\n"), line + strings.count(rest, "\\n"), open, done)
+    end
+    ["/" + rest | others] -> do
+      tag, behind = strings.split_once(rest, ">") |> options.ok_or("line #{line}: \`</\` without \`>\`")?
+      name = strings.trim_end(tag)
+      match open do
+        [] -> wrong(line, "\`</#{name}>\` closes nothing")
+        [Open(element:, line: begun) | outer] -> do
+          if element.name != name do
+            return wrong(line, "\`</#{name}>\` closes \`<#{element.name}>\`#{if begun == line do "" else " of line #{begun}" end}")
+          end
+          here = line + strings.count(tag, "\\n")
+          match outer do
+            [] -> step(others, "", behind, here, line + strings.count(rest, "\\n"), [], Some(element))
+            [_ | _] -> step(others, "", behind, here, line + strings.count(rest, "\\n"), with_child(outer, Child(element)), done)
+          end
+        end
+      end
+    end
+    [piece | others] -> do
+      if open == [] and done != None do
+        return wrong(line, "a document has one outermost element")
+      end
+      if lists.length(open) >= MOST_DEPTH do
+        return wrong(line, "elements are nested deeper than #{MOST_DEPTH}")
+      end
+      element, is_closed, behind = tag(piece, line)?
+      here = line + strings.count(piece, "\\n") - strings.count(behind, "\\n")
+      after = line + strings.count(piece, "\\n")
+      match (is_closed, open) do
+        (false, _) -> step(others, "", behind, here, after, [Open(element:, line:) | open], done)
+        (true, []) -> step(others, "", behind, here, after, [], Some(element))
+        (true, _) -> step(others, "", behind, here, after, with_child(open, Child(element)), done)
+      end
+    end
+  end
+end
+
+# Takes the text behind a tag, and goes on. \`raw\` is text that has no entities.
+fn step(pieces: List[String], raw: String, behind: String, line: Int, after: Int, open: List[Open], done: Option[Element]) Result[Element, String] do
+  match open do
+    [] when strings.trim(behind) != "" -> wrong(line, "there is text outside of the outermost element")
+    [] -> read(pieces, after, open, done)
+    [_ | _] -> do
+      text = raw + plain(behind, line)?
+      read(pieces, after, if text == "" do open else with_child(open, Text(text)) end, done)
+    end
+  end
+end
+
+fn with_child(open: List[Open], node: Node) List[Open] do
+  match open do
+    [Open(element:, line:) | outer] -> do
+      children = match (node, lists.last(element.children)) do
+        # Around a comment or CDATA, it is still one text.
+        (Text(text), Some(Text(before))) -> lists.put(element.children, lists.length(element.children) - 1, Text(before + text))
+        _ -> lists.append(element.children, node)
+      end
+      [Open(element: element with (children:), line:) | outer]
+    end
+    [] -> []
+  end
+end
+
+# Everything up to \`end\`, what stands behind it, and the other pieces. A \`<\` in between split it.
+fn past(first: String, others: List[String], end_mark: String) Option[(String, String, List[String])], do: past(first, others, end_mark, [])
+
+fn past(piece: String, others: List[String], end_mark: String, before: List[String]) Option[(String, String, List[String])] do
+  match (strings.split_once(piece, end_mark), others) do
+    (Some((inside, behind)), _) -> Some((lists.append(before, inside) |> lists.join("<"), behind, others))
+    (None, [other | rest]) -> past(other, rest, end_mark, lists.append(before, piece))
+    (None, []) -> None
+  end
+end
+
+# The line after some pieces, without what stands \`behind\` the last of them.
+fn line_after(pieces: List[String], left: List[String], behind: String, line: Int) Int do
+  taken = lists.take(pieces, lists.length(pieces) - lists.length(left))
+  line + lists.sum(lists.map(taken, p -> strings.count(p, "\\n"))) - strings.count(behind, "\\n")
+end
+
+ENDS = [" ", "\\n", "\\t", "/", ">"]
+
+# An element without its children, whether it ends at once, and the text behind the tag.
+fn tag(piece: String, line: Int) Result[(Element, Bool, String), String] do
+  size = ENDS |> lists.filter_map(end_mark -> strings.find(piece, end_mark)) |> lists.min |> options.ok_or("line #{line}: \`<#{strings.truncate(piece, 20) |> strings.replace("\\n", " ")}\` without \`>\`")?
+  name = strings.slice(piece, 0, size)
+  if not is_name(name) do
+    return wrong(line, "\`<\` begins a tag. In a text, write \`&lt;\`")
+  end
+  attributes(name, strings.slice(piece, size, strings.length(piece)), line, [])
+end
+
+fn attributes(name: String, rest: String, line: Int, found: List[(String, String)]) Result[(Element, Bool, String), String] do
+  text = strings.trim_start(rest)
+  match text do
+    ">" + behind -> Ok((Element(name:, attributes: found), false, behind))
+    "/>" + behind -> Ok((Element(name:, attributes: found), true, behind))
+    _ -> do
+      key, value = strings.split_once(text, "=") |> options.ok_or("line #{line}: \`<#{name}\` without \`>\`")?
+      key = strings.trim_end(key)
+      if not is_name(key) or text == rest do
+        return wrong(line, "an attribute of \`<#{name}>\` is written like name=\\"value\\"")
+      end
+      if lists.any(found, pair -> pair[0] == key) do
+        return wrong(line, "\`<#{name}>\` has the attribute \`#{key}\` twice")
+      end
+      value = strings.trim_start(value)
+      quote = strings.slice(value, 0, 1)
+      if quote != "\\"" and quote != "'" do
+        return wrong(line, "the value of \`#{key}\` needs quotes")
+      end
+      value, behind = strings.split_once(strings.slice(value, 1, strings.length(value)), quote) |> options.ok_or("line #{line}: the value of \`#{key}\` never ends")?
+      # A line break or a tab in an attribute is a space, unless it is written like \`&#10;\`.
+      value = strings.replace(value, "\\n", " ") |> strings.replace("\\t", " ")
+      attributes(name, behind, line, lists.append(found, (key, plain(value, line)?)))
+    end
+  end
+end
+
+NOT_IN_NAMES = [" ", "\\n", "\\t", "/", ">", "=", "\\"", "'", "&", "!", "?", "(", ")", "[", "]", "{", "}", ";", ",", "#", "$", "%", "*", "+", "@", "^", "\`", "|", "~", "\\\\"]
+
+fn is_name(name: String) Bool do
+  first = strings.slice(name, 0, 1)
+  name != "" and not strings.contains("0123456789-.", first) and not lists.any(NOT_IN_NAMES, sign -> strings.contains(name, sign))
+end
+
+NAMED = {"lt": "<", "gt": ">", "amp": "&", "quot": "\\"", "apos": "'"}
+
+# A text without entities.
+fn plain(text: String, line: Int) Result[String, String] do
+  if not strings.contains(text, "&") do
+    return Ok(text)
+  end
+  match strings.split(text, "&") do
+    [first | parts] -> do
+      parts = lists.map(parts, part -> entity(part, line)) |> results_of([])
+      Ok(first + lists.join(parts?, ""))
+    end
+    [] -> Ok("")
+  end
+end
+
+fn results_of(all: List[Result[String, String]], done: List[String]) Result[List[String], String] do
+  match all do
+    [] -> Ok(done)
+    [first | rest] -> results_of(rest, lists.append(done, first?))
+  end
+end
+
+fn entity(part: String, line: Int) Result[String, String] do
+  name, behind = strings.split_once(part, ";") |> options.ok_or("line #{line}: a \`&\` in a text is written \`&amp;\`")?
+  number = match name do
+    "#x" + digits -> strings.parse_int(digits, 16)
+    "#" + digits -> strings.parse_int(digits)
+    _ -> None
+  end
+  found = match number do
+    Some(code) when code >= 32 or code == 9 or code == 10 or code == 13 -> strings.from_code_points([code])
+    _ -> maps.get(NAMED, name)
+  end
+  match found do
+    Some(char) -> Ok(char + behind)
+    None -> wrong(line, "there is no entity \`&#{strings.truncate(name, 20)};\`. A \`&\` in a text is written \`&amp;\`")
+  end
+end
+
+## Writes a document in UTF-8. An \`Element\` without children becomes one tag, like \`<br/>\`. Names have to be valid, and so
+## do not take them from users.
+##
+## \`\`\`eciton
+## page = xml.Element(name: "url", children: [xml.Child(xml.Element(name: "loc", children: [xml.Text("/a?b&c")]))])
+## xml.write(page) |> strings.lines |> lists.last  # => Some("<url><loc>/a?b&amp;c</loc></url>")
+## \`\`\`
+pub fn write(element: Element) String, do: HEAD + lists.join(written([], Child(element)), "")
+
+fn written(out: List[String], node: Node) List[String] do
+  match node do
+    Text(text) -> lists.append(out, escape(text))
+    Child(Element(name:, attributes:, children:)) -> do
+      if not is_name(name) or lists.any(attributes, pair -> not is_name(pair[0])) do
+        panic("\`#{name}\` or one of its attributes is no name in XML")
+      end
+      start = "<#{name}#{lists.map(attributes, (key, value) -> " #{key}=\\"#{escape(value) |> strings.replace("\\n", "&#10;") |> strings.replace("\\t", "&#9;")}\\"") |> lists.join("")}"
+      if children == [] do
+        lists.append(out, start + "/>")
+      else
+        lists.reduce(children, lists.append(out, start + ">"), written) |> lists.append("</#{name}>")
+      end
+    end
+  end
+end
+
+## Escapes the characters that have a meaning in XML. \`write\` does that by itself. Control characters, which XML cannot
+## contain, are left out.
+##
+## \`\`\`eciton
+## xml.escape("a < b & c")  # => "a &lt; b &amp; c"
+## \`\`\`
+pub fn escape(text: String) String do
+  text = lists.reduce(CONTROLS, text, (text, sign) -> if strings.contains(text, sign) do strings.replace(text, sign, "") else text end)
+  text
+    |> strings.replace("&", "&amp;")
+    |> strings.replace("<", "&lt;")
+    |> strings.replace(">", "&gt;")
+    |> strings.replace("\\"", "&quot;")
+    |> strings.replace("\\r", "&#13;")
+end
+
+CONTROLS = 0..31 |> lists.filter(code -> code != 9 and code != 10 and code != 13) |> lists.filter_map(code -> strings.from_code_points([code]))
+
+## Returns all text inside of an element, also that of the elements in it.
+##
+## \`\`\`eciton
+## xml.parse("<p>two <b>cups</b></p>") |> results.map(xml.text)  # => Ok("two cups")
+## \`\`\`
+pub fn text(element: Element) String do
+  element.children
+    |> lists.map(node -> match node do
+      Text(text) -> text
+      Child(inner) -> text(inner)
+    end)
+    |> lists.join("")
+end
+
+## Returns the first element with this name directly inside of \`element\`.
+pub fn first(element: Element, name: String) Option[Element], do: lists.first(all(element, name))
+
+## Returns all elements with this name directly inside of \`element\`.
+pub fn all(element: Element, name: String) List[Element], do: lists.filter(elements(element), inner -> inner.name == name)
+
+## Returns all elements directly inside of \`element\`, without the text between them.
+pub fn elements(element: Element) List[Element] do
+  lists.filter_map(element.children, node -> match node do
+    Child(inner) -> Some(inner)
+    Text(_) -> None
+  end)
+end
+
+## Returns the value of an attribute.
+##
+## \`\`\`eciton
+## xml.parse("<a href='/tea'/>") |> results.map(a -> xml.attribute(a, "href"))  # => Ok(Some("/tea"))
+## \`\`\`
+pub fn attribute(element: Element, name: String) Option[String] do
+  lists.find(element.attributes, pair -> pair[0] == name) |> options.map(pair -> pair[1])
 end
 `,
 

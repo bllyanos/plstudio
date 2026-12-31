@@ -85,6 +85,8 @@ const canStart = (c) => isServer(c) && c.handlers === 'shared' && c.blocks !== '
 export const runsStart = (c) => canStart(c) && c.startHandler === 'on';
 const canSayMessages = (c) => isServer(c) && c.messageSyntax === 'operator' && c.blocks !== 'sexpr';
 /** `call Total() on counter` and `cast Add(1) on counter`, in words. */
+/** Whether a function without a name can do nothing but send a message: `() -> cast Add(1) on counter`. */
+export const sendsBehindArrow = (c) => c.concurrency === 'actors' && c.messageSyntax === 'operator' && c.lambda !== 'named' && c.blocks !== 'sexpr';
 export const saysMessages = (c) => canSayMessages(c) && c.messageWords === 'on';
 const canLeaveParens = (c) => isServer(c) && c.blocks !== 'sexpr';
 /** `call Total on counter`: a message that carries nothing is only its name. */
