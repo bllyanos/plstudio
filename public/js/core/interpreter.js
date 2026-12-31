@@ -1278,7 +1278,7 @@ class Interpreter {
     // A message moves along when its actor restarts, so what counts is who holds it now.
     yield* this.wait(() => item.asked.done || item.holder.done || due?.done, loc);
     if (!item.asked.done) item.asked.over = true; // a reply that still comes is for nobody
-    if (!item.asked.done && !item.holder.done) throw new NoAnswer(`${item.holder.name} did not answer within ${limit} ms`, loc);
+    if (!item.asked.done && !item.holder.done) throw new NoAnswer(`${item.holder.name} did not answer${value.k === 'variant' ? ` ${value.name}` : ''} within ${limit} ms`, loc);
     this.cancel(due);
     if (item.asked.problem) throw new NoAnswer(item.asked.problem, loc);
     if (item.asked.done) return item.asked.value;

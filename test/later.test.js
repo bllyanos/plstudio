@@ -52,7 +52,7 @@ io.print(gate !? Open())`), 'Ok(Item { id: 1 })', '1 0', 'Ok(())', 'true false',
 });
 
 test('whoever waits hears that no reply comes', () => {
-  fails(cfg(), code('let gate = spawn Gate()\nio.print(gate !? Lose())'), 'runtime', /Gate did not answer within 5000 ms/);
+  fails(cfg(), code('let gate = spawn Gate()\nio.print(gate !? Lose())'), 'runtime', /Gate did not answer Lose within 5000 ms/);
   fails(cfg(), code('let gate = spawn Gate()\nio.print(gate !? Bad())'), 'runtime', /Gate crashed while answering: oh/);
 });
 
