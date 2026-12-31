@@ -20,7 +20,7 @@ const expectedOf = (folder, name) => {
   const file = path.join(folder, 'tests/expected', `${name}.txt`);
   if (!fs.existsSync(file)) return null;
   const [said, wrong = ''] = fs.readFileSync(file, 'utf8').split(/^--- errors$/m);
-  return { said: said.trimEnd(), crash: /^main (?:crashed: )?(.*)$/m.exec(wrong)?.[1] ?? null };
+  return { said: said.trimEnd(), crash: /^main (?:crashed: )?(.*)$/m.exec(wrong)?.[1] ?? (wrong.trim() || null) }; // `main` can also return its error
 };
 /** News about crashes and what goes to the log stand between the lines here, and in the error output there. */
 const plain = (output) => output.filter((l) => !/^\[.*( (crashed: |stopped\b|skipped |closed|was left open)).*\]$/.test(l) && !/^(debug|info |warn |error) /.test(l)).join('\n').trimEnd();

@@ -2,19 +2,19 @@ import { leadsTo } from './nodes.js';
 import { sayActor, LOOP_ITEM, hasServices, hasFieldValues, writesHtml, repliesLater, runsStart, givesTasks, sharesTables, applies, checksMessages, hasNotes, hasTraits, hasTypes, readsTypes, saysVoid } from './schema.js';
 import { canonicalName, convertName } from './naming.js';
 import { PLError, foreignWordHint } from './errors.js';
-import { asFunction, builtin, byteType, characterType, onlyFunctions } from './builtins.js';
+import { asFunction, builtin, byteType, characterType, inModules, onlyFunctions } from './builtins.js';
 import { conversion, externMessage, fixedField, heldBy, immutableMessage, joinHint, movedMessage, movesData, noAccess, noBytes, rebindMessage, stateMessage } from './interpreter.js';
 import { notHere, problemsOf } from './c.js';
 import { C_LIBRARY } from './library.js';
 import { assetProblem, notWrittenOut } from './library/assets.js';
 import { Float, sizeLimits } from './values.js';
-import { repliesAnytime, callsRegistries, concatOp, concatSign, constructStyle, hasChars, hasDownHandler, joinAddress, marksFields, setsNextState, sizedTypes, splitAddress } from './lexer.js';
+import { errorWords, repliesAnytime, callsRegistries, concatOp, concatSign, constructStyle, hasChars, hasDownHandler, joinAddress, marksFields, setsNextState, sizedTypes, splitAddress } from './lexer.js';
 import { hiddenField } from './shapes.js';
 import { layoutOf, whyNotHere } from './html.js';
 import { failingStep, holdsType, typeToString } from './ast.js';
 import { LEADS, printPattern, printType } from './printer.js';
 import { LIBRARY_NOTES, fieldKey, isSingle, isWrittenOut, shapeKey, shapesIn, unreadable } from './formats.js';
-import { mapPattern, reachable, sameMessage, uncovered, versionsOf } from './patterns.js';
+import { eachWay, mapPattern, patternNames, reachable, sameMessage, uncovered, versionsOf } from './patterns.js';
 
 /** Whether the last thing this does is `io.inspect`, which gives back what somebody else has already. */
 function inspects(node) {
@@ -87,6 +87,25 @@ class Scope {
 /** Whether a kind of node occurs anywhere in there. */
 const uses = (value, type) => Boolean(value) && typeof value === 'object' && (value.type === type || Object.values(value).some((v) => uses(v, type)));
 
+/**
+ * What leaves a loop from within: each `break` and `continue` of its own, and what ends the whole function. Whatever
+ * stands in a loop inside of it counts for that one, unless it names this loop.
+ */
+function leavesIn(body, label) {
+  const out = [];
+  const walk = (n, inner) => {
+    if (!n || typeof n !== 'object') return;
+    if (Array.isArray(n)) { n.forEach((x) => walk(x, inner)); return; }
+    if (['Lambda', 'Fn', 'Defer'].includes(n.type)) return;
+    if (n.type === 'Break' || n.type === 'Continue') { if (n.label ? n.label === label || (!inner && n.type === 'Break') : !inner) out.push(n); return; }
+    if (['Return', 'Throw', 'Stop', 'Finish'].includes(n.type) && !inner) out.push(n);
+    const loops = inner || ['ForIn', 'CFor', 'While'].includes(n.type);
+    for (const [key, value] of Object.entries(n)) if (key !== 'loc') walk(value, loops);
+  };
+  walk(body, false);
+  return out;
+}
+
 class Checker {
   constructor(cfg) {
     this.cfg = cfg;
@@ -115,8 +134,10 @@ class Checker {
     this.fn = null;
     this.lambda = null; // the function without a name around this, if there is one
     this.lambdas = new Set();
+    this.same = null; // the names of an `or` that stand on its first side already
     this.generics = new Map(); // type parameters in scope, with what they can do
     this.seen = new WeakMap(); // the type of every expression, for finding unused results
+    this.lacking = new WeakSet(); // every `if` that was said to need an `else`
     this.moved = new Set();
     this.instances = new Set();
     this.reuse = applies('rebinding', cfg) ? cfg.rebinding : 'shadow';
@@ -150,6 +171,7 @@ class Checker {
     for (const node of [...own, ...tests]) this.typeNames(node.c ?? node, new Map());
     for (const { c, ...node } of own) if (c) for (const [message, loc] of problemsOf({ ...node, c }, this.types, this.cfg, (t) => this.say(t))) this.report(message, loc);
     if (this.cfg.entryPoint === 'main' && !this.functions.has('main') && !this.functions.has('Main') && !tests.length) this.report('there is no `main` function to start with', null);
+    this.mainReturns(this.functions.get('main') ?? this.functions.get('Main'));
     if (this.calls) for (const n of all) if (n.type === 'RegistryDecl' && (this.functions.has(n.name) || this.ctors.has(n.name))) this.report(`\`${n.name}\` is a registry and something else as well`, n.loc);
     for (const node of this.across) this.leavesNode(node);
     this.findNames([own, tests]);
@@ -625,6 +647,12 @@ class Checker {
   }
 
   introduce(name, type, scope, loc, mutable = false) {
+    const known = this.same?.get(name);
+    if (known) {
+      if (!known.type) known.type = settled(type);
+      else if (type && !(this.compatible(known.type, type) && this.compatible(settled(type), known.type))) this.report(`\`${name}\` is ${this.say(known.type)} on one side of \`or\`, and ${this.say(type)} on another`, loc);
+      return known;
+    }
     if (this.reuse !== 'shadow' && name !== '_' && !name.startsWith(LOOP_ITEM) && scope.findLocal(name) && !(this.reuse === 'block' && scope.vars.has(name))) this.report(rebindMessage(name, this.cfg), loc);
     scope.add(name, type, mutable);
   }
@@ -731,7 +759,7 @@ class Checker {
     const finish = (body, inner) => {
       if (node.ret && this.cfg.returnStyle === 'implicit') this.expecting(body.at(-1), this.open(node.ret));
       const result = this.block(body, inner);
-      if (node.ret && this.cfg.returnStyle === 'implicit' && !this.endsEarly(body)) node.ret.name !== 'Unit' && this.expect(this.open(node.ret), result, body.at(-1)?.loc ?? node.loc, `\`${node.name}\``);
+      if (node.ret && this.cfg.returnStyle === 'implicit' && !this.endsEarly(body)) node.ret.name !== 'Unit' && !this.lacksElse(body.at(-1)) && this.expect(this.open(node.ret), result, body.at(-1)?.loc ?? node.loc, `\`${node.name}\``);
     };
     this.needsTypes(node);
     const types = inputs(node).map((p) => this.open(p.ann));
@@ -788,8 +816,15 @@ class Checker {
     const rows = [];
     for (const arm of arms) {
       const row = arm.patterns ?? [arm.pattern];
-      if (!reachable(rows, row, types, shapes)) this.report('this never runs, because what stands above covers it already', arm.loc ?? row[0]?.loc);
-      if (!arm.when) rows.push(row);
+      const loc = arm.loc ?? row[0]?.loc;
+      let ways;
+      try { ways = eachWay(row, loc); } catch (e) { if (!(e instanceof PLError)) throw e; this.report(e.message, loc); return []; }
+      // With a condition, a second way is looked at if it fails for the first.
+      const before = [...rows], fits = [];
+      for (const way of ways) if (reachable(before, way, types, shapes)) { fits.push(way); if (ways.length > 1) before.push(way); }
+      if (!fits.length) this.report('this never runs, because what stands above covers it already', loc);
+      else if (fits.length < ways.length) this.report('a part of this never fits, because what stands before it covers it already', loc);
+      if (!arm.when) rows.push(...ways);
     }
     return uncovered(rows, types, shapes);
   }
@@ -826,6 +861,65 @@ class Checker {
   /** With late bounds a type parameter is unknown while its function is defined. */
   open(t) { return this.cfg.bounds === 'late' && this.generics.size ? fill(t, new Map([...this.generics.keys()].map((n) => [n, this.instance?.get(n) ?? null]))) : t; }
 
+  /** `Num(value: Float)`, as this language writes it. */
+  withField(name, field, type) {
+    const { blocks, typeSyntax } = this.cfg;
+    if (blocks === 'sexpr') return `(${field} : ${type})`;
+    return `${name}(${typeSyntax === 'prefix' ? `${type} ${field}` : `${field}: ${type}`})`;
+  }
+
+  /**
+   * Whether nothing gets past these lines. In a loop, only its own `break` leads to what comes after it.
+   */
+  neverEnds(body) {
+    const either = (...bodies) => bodies.every((b) => this.neverEnds(b ? [b].flat() : []));
+    return body.some((n) => {
+      switch (n.type) {
+        case 'Return': case 'Throw': case 'Stop': case 'Finish': case 'Break': case 'Continue': return true;
+        case 'Call': return n.callee.name === 'panic';
+        case 'If': return either(n.then, n.else);
+        case 'Match': return (this.cfg.matching === 'match' || n.arms.some((a) => a.pattern.type === 'PWild' && !a.when)) && either(...n.arms.map((a) => a.body));
+        case 'Receive': return either(...n.arms.map((a) => a.body), ...(n.after ? [n.after.body] : []));
+        case 'Try': return either(n.body, n.handler);
+        case 'Block': case 'Using': return either(n.body);
+        case 'While': return n.cond.type === 'Bool' && n.cond.value && !leavesIn(n.body, n.label).some((x) => x.type === 'Break');
+        default: return false;
+      }
+    });
+  }
+
+  /** Looks whether a loop can come to a second round at all. */
+  endLoop({ body, label, loc }) {
+    if (!this.neverEnds(body)) return;
+    const all = leavesIn(body, label);
+    if (all.some((n) => n.type === 'Continue')) return;
+    const last = all.findLast((n) => n.type !== 'Break');
+    const word = last ? { Return: 'return', Stop: 'stop', Throw: errorWords(this.cfg).raise, Finish: last.delegated ? 'delegate' : last.value ? 'reply' : 'next' }[last.type] : all.length ? 'break' : null;
+    if (!word) return; // it crashes, which somebody meant
+    const spell = (own, plain) => convertName(inModules(this.cfg) ? own : plain, this.cfg.naming);
+    this.report(`this loop ends after its first round, because ${word === 'next' ? `\`next\` ends the whole handler. Compute the new state first, for example with \`${spell('lists.reduce', 'reduce')}\`, and write \`next with ${this.cfg.blocks === 'braces' ? '{ ... }' : '(...)'}\` once, after it` : `\`${word}\` stands on every way through it`}`, loc);
+  }
+
+  /**
+   * An `if` without `else` whose value somebody wants. Gives whether it said so.
+   */
+  lacksElse(node) {
+    const inLast = (body) => Boolean(body?.length) && !this.endsEarly(body) && this.lacksElse(body.at(-1));
+    switch (node?.type) {
+      case 'If': {
+        if (node.else) return [node.then, [node.else].flat()].map(inLast).some(Boolean);
+        const last = node.then.at(-1), type = last && this.seen.get(last);
+        if (!type || type.name === 'Unit' || this.endsEarly(node.then)) return false;
+        if (!this.lacking.has(node)) this.report('this `if` has no value if its condition is false, so it needs an `else`', last.loc ?? node.loc);
+        this.lacking.add(node);
+        return true;
+      }
+      case 'Match': return node.arms.map((a) => inLast(a.body)).some(Boolean);
+      case 'Block': return inLast(node.body);
+      default: return false;
+    }
+  }
+
   /** True when control never falls off the end, so the last expression's type is irrelevant. */
   endsEarly(body) {
     const last = body.at(-1);
@@ -835,6 +929,7 @@ class Checker {
   let(node, scope) {
     const got = this.inferAs(node.value, this.open(node.ann), scope);
     this.oneType(node.value);
+    this.lacksElse(node.value);
     const mutable = this.cfg.mutability === 'mutable_default' || Boolean(node.mutable);
     if (node.pattern) {
       const before = this.errors.length;
@@ -874,6 +969,8 @@ class Checker {
   infer(node, scope) {
     const type = this.typeOf(node, scope);
     this.seen.set(node, type);
+    const parts = { Call: node.args, MethodCall: node.args, Construct: node.args, List: node.items, Tuple: node.items, Binary: [node.left, node.right] }[node.type];
+    parts?.forEach((x) => this.lacksElse(node.type === 'Construct' ? x.value : x));
     return type;
   }
 
@@ -915,9 +1012,10 @@ class Checker {
       case 'Ident': return this.ident(node, scope);
       case 'Fn': this.function(node, scope); if (scope.parent) scope.add(node.name, null); return UNIT;
       case 'TypeDecl': {
-        for (const f of node.fields ?? node.variants.flatMap((v) => v.fields)) {
+        for (const { name, fields } of node.fields ? [node] : node.variants) for (const f of fields) {
           if (f.default) this.expect(f.ann, this.inferAs(f.default, f.ann, scope), f.default.loc ?? loc, `\`${f.name}\``);
-          if (!f.ann && this.writesTypes) this.report(`\`${f.name}\` in \`${node.name}\` needs a type`, loc);
+          if (!f.ann && this.writesTypes && /^\p{Lu}/u.test(f.name)) this.report(`a field needs a name in front of its type: \`${this.withField(name, fields.length === 1 ? 'value' : 'first', f.name)}\``, loc);
+          else if (!f.ann && this.writesTypes) this.report(`\`${f.name}\` in \`${node.name}\` needs a type`, loc);
         }
         for (const m of node.methods ?? []) this.function(m, scope, node.name);
         this.notesOn(node, scope);
@@ -961,7 +1059,7 @@ class Checker {
         if (node.value) this.oneType(node.value);
         if (this.fn) {
           this.fn.returns = true;
-          if (this.fn.node.ret && !(this.fn.node.type === 'Handler' && repliesAnytime(this.cfg))) this.expect(this.open(this.fn.node.ret), got, loc, `\`${this.fn.node.name}\``);
+          if (this.fn.node.ret && !(this.fn.node.type === 'Handler' && repliesAnytime(this.cfg)) && !this.lacksElse(node.value)) this.expect(this.open(this.fn.node.ret), got, loc, `\`${this.fn.node.name}\``);
         }
         return null;
       }
@@ -1007,15 +1105,17 @@ class Checker {
         }
         this.introduce(node.name, item, inner, loc, mutable);
         this.repeated(() => this.block(node.body, inner), scope);
+        this.endLoop(node);
         return UNIT;
       }
       case 'CFor': {
         const inner = new Scope(scope);
         this.infer(node.init, inner); this.condition(node.cond, inner); this.infer(node.step, inner);
         this.repeated(() => this.scoped(node.body, inner), scope);
+        this.endLoop(node);
         return UNIT;
       }
-      case 'While': this.condition(node.cond, scope); this.repeated(() => this.scoped(node.body, scope), scope); return UNIT;
+      case 'While': this.condition(node.cond, scope); this.repeated(() => this.scoped(node.body, scope), scope); this.endLoop(node); return UNIT;
       case 'Try': {
         this.scoped(node.body, scope);
         const inner = new Scope(scope);
@@ -1158,6 +1258,7 @@ class Checker {
   handsOver(t, loc) {
     const ret = this.open(this.fn?.node.ret);
     const { type, name } = this.fn?.node ?? {};
+    if (type === 'Fn' && canonicalName(name) === 'main' && !ret && this.writesReturns && t?.name === 'Result') return void this.report(`\`?\` leaves \`${name}\` with the error, so \`${name}\` has to return a Result, not nothing`, loc);
     if (type === 'Fn' && name && !ret && this.writesReturns) this.report(`\`?\` leaves \`${name}\` with the error, but \`${name}\` returns nothing`, loc);
     if (!t || !ret || (type === 'Handler' && repliesAnytime(this.cfg))) return;
     this.leaves(t, ret, `\`${name}\``, loc);
@@ -1213,7 +1314,7 @@ class Checker {
     else if (delegated && !handler.ret && this.writesReturns) this.expect(T('Unit'), got, loc, `\`${handler.name}\``);
     else if (value && !handler.ret && this.writesReturns) this.report(`${handler.name} says no type for its reply. Write one after its name, or \`next with\``, loc);
     else if (value) this.expect(handler.ret, got, loc, `the reply to ${handler.name}`);
-    else if (handler.from) { /* the reply comes later */ } else if (!changes.length) this.report('`next` also says how the state changes. Only a handler with `from` can leave that out', loc);
+    else if (handler.from) { /* the reply comes later */ } else if (!changes.length) this.report(`\`next\` also says how the state changes, as in \`next with ${this.cfg.blocks === 'braces' ? '{ count: 1 }' : '(count: 1)'}\`. If nothing changes, write \`return\`. Only a handler with \`from\` can leave that out`, loc);
     else if (handler.ret) this.report(`${handler.name} has to reply with ${this.say(handler.ret)}: write \`reply ... with\``, loc);
     if (delegated && handler?.from) this.report(`\`delegate\` hands over whoever waits, so nothing is left for \`${handler.from}\``, loc);
     if (this.fn) this.fn.returns = true;
@@ -1237,8 +1338,9 @@ class Checker {
     const type = object && this.types.get(object.name);
     if (object && !type) return this.report(`${this.say(object)} has no fields to change`, node.loc);
     const vars = new Map((type?.params ?? []).map((p, i) => [p.name, object.args?.[i] ?? null]));
+    const known = ctor ?? (type && this.variantOf(node.object, type, scope));
     for (const { name, value } of node.changes) {
-      const field = (ctor ?? type)?.fields.find((f) => f.name === name);
+      const field = (known ?? type)?.fields.find((f) => f.name === name);
       const got = this.inferAs(value, fill(field?.ann, vars), scope);
       const hidden = hiddenField(type, field, node.from, this.cfg);
       if (hidden) this.report(hidden, node.loc);
@@ -1388,6 +1490,13 @@ class Checker {
 
   noRegistry(name, loc) { return this.report(`there is no registry called \`${name}\`${this.registries.size ? `, only ${[...this.registries.keys()].join(', ')}` : `. Declare it with \`registry ${name}\``}`, loc); }
 
+  /** `main` can fail where errors are values. Anything else that it returned would be lost. */
+  mainReturns(main) {
+    const ret = main?.ret;
+    if (this.cfg.entryPoint !== 'main' || this.cfg.errors !== 'result' || !ret || ret.name === 'Unit' || (ret.name === 'Result' && (!ret.args[0] || ret.args[0].name === 'Unit'))) return;
+    this.report(`\`main\` returns nothing, or \`${this.say(T('Result', UNIT, STRING))}\` if it can fail. Nobody is there to look at ${this.say(ret)}`, main.loc);
+  }
+
   /** Whether this code runs for whoever calls it, so nobody can say which messages may be waiting. */
   get inHelper() { const { type, name } = this.fn?.node ?? {}; return type === 'Fn' && canonicalName(name) !== 'main'; }
 
@@ -1404,17 +1513,23 @@ class Checker {
     let unknown = false;
     this.branches(arms.map(({ pattern, body, when }) => () => {
       const inner = new Scope(scope);
-      const p = pattern.type === 'PWhole' ? pattern.pattern : pattern;
-      if (p !== pattern) this.introduce(pattern.name, null, inner, pattern.nameLoc ?? pattern.loc);
-      const message = p.type === 'PCtor' && all.find((m) => m.name === p.name);
-      if (p.type === 'PBind' || p.type === 'PWild') this.bind(p, null, inner); else if (!message) {
-        unknown = true;
-        this.report(`${p.type === 'PCtor' ? p.name : 'this'} never arrives here. ${actor ? `${actor.name} accepts ${names || 'nothing: declare its messages with `message Job(n: Int)`'}` : `Only actors accept messages, and ${hears ? 'others just hear Down' : 'nothing else receives any'}`}`, p.loc ?? body[0]?.loc ?? loc);
-        p.args?.forEach((a) => this.bind(a, null, inner));
-      } else {
-        if (p.args.length !== message.params.length) this.report(`${p.name} carries ${message.params.length} value${message.params.length === 1 ? '' : 's'}, not ${p.args.length}`, p.loc);
-        p.args.forEach((a, i) => this.bind(a, message.params[i]?.ann ?? null, inner));
-      }
+      const whole = pattern.type === 'PWhole' ? pattern.pattern : pattern;
+      if (whole !== pattern) this.introduce(pattern.name, null, inner, pattern.nameLoc ?? pattern.loc);
+      const several = whole.type === 'POr' ? whole.items : [whole];
+      const around = this.same;
+      several.forEach((p, i) => {
+        if (i) this.same = new Map(patternNames(several[0]).map((n) => [n, inner.vars.get(n)]));
+        const message = p.type === 'PCtor' && all.find((m) => m.name === p.name);
+        if (p.type === 'PBind' || p.type === 'PWild') this.bind(p, null, inner); else if (!message) {
+          unknown = true;
+          this.report(`${p.type === 'PCtor' ? p.name : 'this'} never arrives here. ${actor ? `${actor.name} accepts ${names || 'nothing: declare its messages with `message Job(n: Int)`'}` : `Only actors accept messages, and ${hears ? 'others just hear Down' : 'nothing else receives any'}`}`, p.loc ?? body[0]?.loc ?? loc);
+          p.args?.forEach((a) => this.bind(a, null, inner));
+        } else {
+          if (p.args.length !== message.params.length) this.report(`${p.name} carries ${message.params.length} value${message.params.length === 1 ? '' : 's'}, not ${p.args.length}`, p.loc);
+          p.args.forEach((a, i) => this.bind(a, message.params[i]?.ann ?? null, inner));
+        }
+      });
+      this.same = around;
       this.guard({ when }, inner);
       return this.block(body, inner);
     }));
@@ -1501,7 +1616,7 @@ class Checker {
       const byValue = !repliesAnytime(this.cfg);
       const finish = (body, inner) => {
         const result = this.block(body, inner);
-        if (m.ret && byValue && this.cfg.returnStyle === 'implicit' && !this.endsEarly(body)) this.expect(m.ret, result, body.at(-1)?.loc ?? m.loc, `the reply to ${m.name}`);
+        if (m.ret && byValue && this.cfg.returnStyle === 'implicit' && !this.endsEarly(body) && (m.ret.name === 'Unit' || !this.lacksElse(body.at(-1)))) this.expect(m.ret, result, body.at(-1)?.loc ?? m.loc, `the reply to ${m.name}`);
       };
       if (m.name !== 'Down') this.needsTypes(m);
       const types = m.params.map((p, i) => p.ann ?? news[i] ?? null);
@@ -2001,13 +2116,21 @@ class Checker {
       const field = type.fields.find((f) => f.name === node.name);
       const hidden = hiddenField(type, field, node.from, this.cfg);
       if (hidden) return this.report(hidden, node.loc);
-      if (field) return fill(field.ann, new Map((type.params ?? []).map((p, i) => [p.name, object.args?.[i] ?? null]))) ?? null;
+      const own = field ?? this.variantOf(node.object, type, scope)?.fields.find((f) => f.name === node.name);
+      if (own) return fill(own.ann, new Map((type.params ?? []).map((p, i) => [p.name, object.args?.[i] ?? null]))) ?? null;
       const some = type.variants?.filter((v) => v.fields.some((f) => f.name === node.name)).map((v) => v.name);
       return this.report(some?.length ? `only ${some.join(', ')} ${some.length === 1 ? 'has' : 'have'} \`${node.name}\`, so look first which ${object.name} it is` : `${object.name} has no field \`${node.name}\``, node.loc);
     }
     if (object.name === 'Response') return { status: INT, url: STRING, body: this.cfg.bytesType === 'own' ? BYTES : STRING }[node.name] ?? this.report(`Response has no field \`${node.name}\``, node.loc);
     if (object.name === 'Error') return node.name === 'message' ? null : this.report(`Error has no field \`${node.name}\``, node.loc);
     return this.report(`${this.say(bare(object))} has no field \`${node.name}\``, node.loc);
+  }
+
+  /** The variant of what a name stands for, if a pattern has looked at that: `Online(..) as o`. */
+  variantOf(node, type, scope) {
+    const v = node.type === 'Ident' ? scope.find(node.name) : null;
+    const ctor = v?.variant && !v.mutable ? this.ctors.get(v.variant) : null;
+    return ctor && (ctor.type === type.name || this.hasShape(type.name, v.variant)) ? ctor : null;
   }
 
   /** A page, in which no value may become anything but text. */
@@ -2081,7 +2204,24 @@ class Checker {
       if (p.rest) this.bind(p.rest, BYTES, scope);
       return;
     }
-    if (p.type === 'PWhole') { this.bind(p.pattern, type, scope); this.introduce(p.name, type, scope, p.nameLoc ?? p.loc); return; }
+    if (p.type === 'PWhole') {
+      this.bind(p.pattern, type, scope);
+      const isKnown = this.same?.has(p.name);
+      this.introduce(p.name, type, scope, p.nameLoc ?? p.loc);
+      const whole = this.same?.get(p.name) ?? scope.vars.get(p.name);
+      const variant = p.pattern.type === 'PCtor' && this.ctors.has(p.pattern.name) ? p.pattern.name : null;
+      // `Online(sent:, ..) as o`: from here on, `o.sent` is known to be there.
+      if (whole) whole.variant = isKnown && whole.variant !== variant ? null : variant;
+      return;
+    }
+    if (p.type === 'POr') {
+      const [first, ...others] = p.items, around = this.same;
+      this.bind(first, type, scope);
+      this.same = new Map([...(around ?? []), ...patternNames(first).flatMap((n) => { const v = around?.get(n) ?? scope.vars.get(n); return v ? [[n, v]] : []; })]);
+      for (const other of others) this.bind(other, type, scope);
+      this.same = around;
+      return;
+    }
     if (p.type === 'PBind') this.introduce(p.name, type, scope, p.loc);
     if (p.type === 'PLiteral' && type && p.value !== null) {
       const own = this.infer({ type: { string: 'Str', boolean: 'Bool' }[typeof p.value] ?? ({ char: 'Char', bytes: 'Bytes' }[p.value.k] ?? 'Num'), value: p.value }, scope);

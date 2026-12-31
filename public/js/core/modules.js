@@ -379,7 +379,7 @@ function rewriter(mod, file, order, cfg) {
   /** What a message is called belongs to the server that takes it, and to no module. */
   const isMessage = (x) => checksMessages(cfg) && isUpper(x.type === 'Call' ? x.callee.name : ['Ident', 'Construct'].includes(x.type) ? x.name : '');
   const message = (x, scope) => (x.type === 'Call' ? { ...x, args: x.args.map((a) => walk(a, scope)) } : x.type === 'Construct' ? { ...x, ...here, args: x.args.map((a) => ({ ...a, value: walk(a.value, scope) })) } : x);
-  const heard = (p) => (p.type === 'PCtor' && !p.module && checksMessages(cfg) ? { ...p, ...here, ...(p.args && { args: p.args.map(marked) }), ...(p.fields && { fields: p.fields.map((f) => ({ ...f, pattern: marked(f.pattern) })) }) } : p.type === 'PWhole' ? { ...p, pattern: heard(p.pattern) } : marked(p));
+  const heard = (p) => (p.type === 'PCtor' && !p.module && checksMessages(cfg) ? { ...p, ...here, ...(p.args && { args: p.args.map(marked) }), ...(p.fields && { fields: p.fields.map((f) => ({ ...f, pattern: marked(f.pattern) })) }) } : p.type === 'PWhole' ? { ...p, pattern: heard(p.pattern) } : p.type === 'POr' ? { ...p, items: p.items.map(heard) } : marked(p));
   const defaults = (fields) => fields.map((f) => noted(f.default ? { ...f, default: walk(f.default, null) } : f));
 
   const child = (parent, own = []) => ({ own: new Set(own), parent });

@@ -5,7 +5,7 @@ import { isPublic } from './naming.js';
 import { PLError } from './errors.js';
 import { holdsType } from './ast.js';
 import { printType } from './printer.js';
-import { mapPattern } from './patterns.js';
+import { eachWay, mapPattern, uncovered } from './patterns.js';
 
 /**
  * What a program says about its own types, worked out once for the checker and the interpreter:
@@ -292,11 +292,25 @@ export function shapesOf(nodes, cfg) {
     return { ...rest, args: args.every((a) => a.type === 'PWild') ? [] : args };
   };
 
+  /** Every shape a value can have if it can look like one of these, whose types nobody knows yet. */
+  function shapesLike(_, found) {
+    if (!found.length) return null;
+    const [{ key, parts }] = found;
+    const c = ctors.get(key);
+    if (c) return (c.kind === 'adt' ? c.type.variants : [{ name: key, fields: c.fields }]).map((v) => ({ key: v.name, types: v.fields.map(() => null) }));
+    const pair = [['Some', 'None'], ['Ok', 'Err'], ['true', 'false']].find((names) => names.includes(key));
+    if (pair) return pair.map((name) => ({ key: name, types: found.find((f) => f.key === name)?.parts.map(() => null) ?? [] }));
+    if (key === 'tuple') return [{ key, types: parts.map(() => null) }];
+    return ['item', 'empty'].includes(key) ? [{ key: 'empty', types: [] }, { key: 'item', types: [null, null] }] : null;
+  }
+
   /** A binding has no other branch, so its pattern has to fit whatever comes. */
   function fitsAlways(p) {
     if (p.type === 'PBind' || p.type === 'PWild') return;
     if (p.type === 'PWhole') { fitsAlways(p.pattern); return; }
     if (p.type === 'PTuple') { p.items.forEach(fitsAlways); return; }
+    // Together, the sides of an `or` can cover everything.
+    if (p.type === 'POr' && !uncovered(eachWay([p]), [null], shapesLike).length) return;
     const c = p.type === 'PCtor' ? ctors.get(p.name) : null;
     if (!c) fail(`this may not fit, and a binding has no other branch: use \`${cfg.matching === 'if_only' ? 'a function with multiple clauses' : cfg.matching === 'switch' && cfg.blocks !== 'sexpr' ? 'switch' : cfg.matching === 'switch' ? 'case' : 'match'}\``, p.loc);
     if (c.kind === 'adt' && c.type.variants.length > 1) fail(`\`${p.name}\` is one of ${c.type.variants.length} variants of \`${c.type.name}\`, so this may not fit. A binding has no other branch`, p.loc);

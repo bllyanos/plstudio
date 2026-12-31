@@ -53,6 +53,7 @@ export const LIBRARY_DESIGN = Object.freeze({
   armGuard: 'when',
   listPattern: 'bar',
   wholePattern: 'as',
+  orPattern: 'or',
   elseIf: 'elsif',
   conditional: 'if_expr',
   guards: 'none',

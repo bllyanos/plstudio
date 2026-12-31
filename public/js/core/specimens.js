@@ -12,7 +12,7 @@ import { EDITION, LANGUAGE_VERSION, PROJECT, commands, formatFile, lockFile, pac
  * Short programs that show what one option does to the source. They go through the
  * same printer as the samples, so an option previews in the language as designed so far.
  */
-const { N, T, make, joinTwo, pFields, id, num, str, nil, list, lambda, call, method, bin, pipe, iff, print, comment, letb, letMany, param, fn, versions, pBind, pLit, pWild, pWhole, pJoin, pBytes, unit, note, pList, leadsTo, addressIn, spawn, tell, handler, child, supervisor, ret, doc, moduleDoc, text } = build;
+const { N, T, make, joinTwo, pFields, id, num, str, nil, list, lambda, call, method, bin, pipe, iff, print, comment, letb, letMany, param, fn, versions, pBind, pLit, pWild, pWhole, pOr, pJoin, pBytes, unit, note, pList, leadsTo, addressIn, spawn, tell, handler, child, supervisor, ret, doc, moduleDoc, text } = build;
 const Int = T('Int'), Str = T('String');
 const twice = (body) => fn('double', [param('n', Int)], Int, body);
 /** Shown with a block over several lines, whatever the short form is. */
@@ -114,6 +114,9 @@ const SPECIMENS = {
     const known = c.wholePattern === 'none' ? pList([pBind('first')], pWild()) : pWhole(pList([pBind('first')], pWild()), 'all');
     return cases(c, 'items', T('List', Int), [[pList([]), num(0)], [known, c.wholePattern === 'none' ? id('first') : bin('+', id('first'), call('len', id('all')))]]);
   },
+  orPattern: (c) => cases(c, 'code', Int, c.orPattern === 'or'
+    ? [[pOr(pLit(200), pLit(204)), str('fine')], [pWild(), str('failed')]]
+    : [[pLit(200), str('fine')], [pLit(204), str('fine')], [pWild(), str('failed')]]),
   returnStyle: () => spread([twice([bin('*', id('n'), num(2))])]),
   returnArrow: () => signature(fn('area', [param('w', Int)], Int, [num(0)])),
   pipeOp: (c) => [c.pipeOp === 'enabled'
