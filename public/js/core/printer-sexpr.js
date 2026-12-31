@@ -177,6 +177,7 @@ class SexprPrinter {
     if (p.type === 'PList') return `[${[...p.items.map((x) => this.pattern(x)), ...(p.rest ? this.restSign(this.pattern(p.rest)) : [])].join(' ')}]`;
     if (p.type === 'PTuple') return `(values ${p.items.map((x) => this.pattern(x)).join(' ')})`;
     if (p.type === 'PWild') return '_';
+    if (p.type === 'POr') return `(or ${p.items.map((x) => this.pattern(x)).join(' ')})`;
     if (p.type === 'PWhole') return `(${wholeSign(this.cfg)} ${this.pattern(p.pattern)} ${this.local(p.name)})`;
     if (p.type === 'PBind') return this.local(p.name);
     if (p.type === 'PLiteral') return printLiteral(p.value);

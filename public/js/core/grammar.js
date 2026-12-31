@@ -1,4 +1,4 @@
-import { applies, asksWhetherTaken, namesNodes, checksMessages, hasNotes, hasProtocols, hasTraits, hasTypes, hasPatterns, joinsInPatterns, packsBytes, delegates, repliesLater, genericMessages, saysMessages, sendsBehindArrow, loopsOverParts, takesTuples, writesHtml, wholeSign, hasCLibraries, hasExtern } from './schema.js';
+import { applies, asksWhetherTaken, namesNodes, checksMessages, hasNotes, hasProtocols, hasTraits, hasTypes, hasPatterns, joinsInPatterns, packsBytes, splitsPatterns, delegates, repliesLater, genericMessages, saysMessages, sendsBehindArrow, loopsOverParts, takesTuples, writesHtml, wholeSign, hasCLibraries, hasExtern } from './schema.js';
 import {
   actorKeyword,
   endsWithState, repliesAnytime,
@@ -263,7 +263,7 @@ function surfaceGrammar(cfg) {
   const keyword = cfg.varKeyword === 'none' ? (mut ? `[ ${q(mut)} ]` : '') : mut === 'var' ? `( ${q(cfg.varKeyword)} | "var" )` : `${q(cfg.varKeyword)}${mut ? ` , [ ${q(mut)} ]` : ''}`;
   const cases = cfg.blocks === 'indent' ? '":" , NEWLINE , INDENT , { statement } , DEDENT' : '":" , { statement }';
   const statements = [
-    ['binding', `${keyword ? `${keyword} , ` : ''}typed_name , { "," , identifier } , ${op} , expression${hasPatterns(cfg) ? `\n| ${keyword ? `${keyword} , ` : ''}${wholeSign(cfg) === '=' ? 'plain_pattern' : 'pattern'} , ${op} , expression   (* a value with one shape, taken apart *)` : ''}`],
+    ['binding', `${keyword ? `${keyword} , ` : ''}typed_name , { "," , identifier } , ${op} , expression${hasPatterns(cfg) ? `\n| ${keyword ? `${keyword} , ` : ''}${wholeSign(cfg) === '=' ? (splitsPatterns(cfg) ? 'either' : 'plain_pattern') : 'pattern'} , ${op} , expression   (* a value with one shape, taken apart *)` : ''}`],
     ...(cfg.mutability !== 'pure_immutable' ? [['assignment', `postfix , ${op} , expression`]] : []),
     ['return', '"return" , [ expression , { "," , expression } ]'],
     ...(cfg.cleanup === 'defer' ? [['defer', '"defer" , expression']] : []),
@@ -313,8 +313,9 @@ function surfaceGrammar(cfg) {
     const rest = cfg.fieldRest === 'marked' ? ' , [ [ "," ] , ".." ]' : '';
     const byName = style === 'order' ? '' : `| type_name , ${style === 'braces' ? '"{"' : '"("'} , [ field_pattern , { "," , field_pattern } ]${rest} , ${style === 'braces' ? '"}"' : '")"'}\n`;
     if (byName) statements.push(['field_pattern', namedField(cfg, 'pattern')]);
-    if (wholeSign(cfg)) statements.push(['pattern', `plain_pattern , [ ${q(wholeSign(cfg))} , identifier ]`]);
-    statements.push([wholeSign(cfg) ? 'plain_pattern' : 'pattern', `"_" | literal | identifier\n| type_name , [ "(" , pattern , { "," , pattern } , ")" ]\n${byName}| "(" , pattern , { "," , pattern } , ")"\n| ${rests(cfg, 'pattern', true)}${joinsInPatterns(cfg) ? '\n| joined' : ''}${packsBytes(cfg) ? '\n| packed' : ''}`]);
+    if (wholeSign(cfg)) statements.push(['pattern', `${splitsPatterns(cfg) ? 'either' : 'plain_pattern'} , [ ${q(wholeSign(cfg))} , identifier ]`]);
+    if (splitsPatterns(cfg)) statements.push([wholeSign(cfg) ? 'either' : 'pattern', 'plain_pattern , { ( "or" | "||" ) , plain_pattern }']);
+    statements.push([wholeSign(cfg) || splitsPatterns(cfg) ? 'plain_pattern' : 'pattern', `"_" | literal | identifier\n| type_name , [ "(" , pattern , { "," , pattern } , ")" ]\n${byName}| "(" , pattern , { "," , pattern } , ")"\n| ${rests(cfg, 'pattern', true)}${joinsInPatterns(cfg) ? '\n| joined' : ''}${packsBytes(cfg) ? '\n| packed' : ''}`]);
     if (joinsInPatterns(cfg)) statements.push(['joined', `known , ${q(concatSign(cfg))} , part , [ ${q(concatSign(cfg))} , known ]\n| part , ${q(concatSign(cfg))} , known`], ['known', cfg.bytesType === 'own' ? 'string | bytes' : 'string'], ['part', '"_" | identifier']);
     if (packsBytes(cfg)) {
       const more = cfg.listPattern === 'bar' ? '[ "|" , sum ]' : '[ "," , ".." , sum ]';
@@ -465,7 +466,7 @@ function sexprGrammar(cfg) {
   if (cfg.matching === 'switch') special.push(['switch', '"(" , "case" , form , { arm } , ")"']);
   if (cfg.matching !== 'if_only' || actors) special.push(['arm', `"[" , pattern${condition} , form , { form } , "]"`]);
   if (hasPatterns(cfg)) {
-    special.push(['pattern', `"_" | "else" | literal | identifier | type_name\n| "(" , type_name , { pattern } , ")"\n${style === 'order' ? '' : `| "(" , type_name , { ":" , identifier , ${cfg.fieldShorthand === 'on' ? '[ pattern ]' : 'pattern'} }${cfg.fieldRest === 'marked' ? ' , [ ".." ]' : ''} , ")"\n`}${wholeSign(cfg) ? `| "(" , ${q(wholeSign(cfg))} , pattern , identifier , ")"\n` : ''}| "(" , "values" , { pattern } , ")"\n| "[" , { pattern } , [ ${cfg.listPattern === 'bar' ? '"|" , pattern' : '".." , [ pattern ]'} ] , "]"`]);
+    special.push(['pattern', `"_" | "else" | literal | identifier | type_name\n| "(" , type_name , { pattern } , ")"\n${style === 'order' ? '' : `| "(" , type_name , { ":" , identifier , ${cfg.fieldShorthand === 'on' ? '[ pattern ]' : 'pattern'} }${cfg.fieldRest === 'marked' ? ' , [ ".." ]' : ''} , ")"\n`}${wholeSign(cfg) ? `| "(" , ${q(wholeSign(cfg))} , pattern , identifier , ")"\n` : ''}${splitsPatterns(cfg) ? '| "(" , "or" , pattern , pattern , { pattern } , ")"\n' : ''}| "(" , "values" , { pattern } , ")"\n| "[" , { pattern } , [ ${cfg.listPattern === 'bar' ? '"|" , pattern' : '".." , [ pattern ]'} ] , "]"`]);
     if (condition) special.push(['condition', `${q(cfg.armGuard)} , form`]);
   }
   if (loops) {

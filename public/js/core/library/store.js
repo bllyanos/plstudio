@@ -179,6 +179,9 @@ export const storeNatives = (made) => {
       if (path !== ':memory:') all.set(path, base);
       return variant('Ok', (rt.doors ??= []).push({ base, within: [], isOver: false }));
     },
+    // What a constraint says of itself, and who had to wait for too long.
+    'sqlite.is_conflict': (rt, [error]) => error.startsWith('UNIQUE constraint failed: '),
+    'sqlite.is_busy': (rt, [error]) => ['the database is busy: ', 'database is locked: '].some((b) => error.startsWith(b)),
     'sqlite.own': () => undefined,
     'sqlite.opener': (rt) => rt.current.ref ?? rt.current,
     'sqlite.line_up': (rt, [number]) => number,

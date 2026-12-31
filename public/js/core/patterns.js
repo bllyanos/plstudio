@@ -2,6 +2,7 @@
  * Patterns, apart from how they are written: the versions of a function become one function
  * that looks at its arguments, and a set of patterns can be asked what it leaves out.
  */
+import { PLError } from './errors.js';
 import { printBytes } from './values.js';
 
 /** Whether two messages are one: they share their name and, where functions can differ in it, how many values they carry. */
@@ -63,8 +64,9 @@ function join(group, fail, empty) {
   return { ...(head ?? only), params, body: [{ type: 'Versions', name, arms, loc: first.loc }] };
 }
 
-/** Every name a pattern gives to a part of the value. */
-export const patternNames = (p) => (p.type === 'PBind' ? [p.name] : [...partsOf(p).flatMap(patternNames), ...(p.type === 'PWhole' ? [p.name] : [])]);
+/** Every name a pattern gives to a part of the value. Around `or` they are the same on both sides. */
+export const patternNames = (p) => namesIn(p).map((x) => x.name);
+const namesIn = (p) => (p.type === 'PBind' ? [{ name: p.name, loc: p.loc }] : p.type === 'POr' ? namesIn(p.items[0]) : [...partsOf(p).flatMap(namesIn), ...(p.type === 'PWhole' ? [{ name: p.name, loc: p.nameLoc ?? p.loc }] : [])]);
 
 /** Every name that stands for a size in a pattern, as in `Bytes(size)`. */
 export const patternSizes = (p) => [...(p.units ?? []).map((u) => u?.size).filter((x) => x?.type), ...partsOf(p).flatMap(patternSizes)];
@@ -85,10 +87,57 @@ export function mapPattern(p, change) {
 export function namedOnce(patterns, fail) {
   const seen = new Set();
   const walk = (p) => {
+    if (p.type === 'POr') { walk(p.items[0]); return; }
     partsOf(p).forEach(walk);
     if (p.type === 'PBind' || p.type === 'PWhole') { if (seen.has(p.name)) fail(`\`${p.name}\` stands for two parts of this pattern. Give them different names, and compare those`, p.nameLoc ?? p.loc); seen.add(p.name); }
   };
   patterns.forEach(walk);
+}
+
+/** `first or second`. Fails if a name stands on one side only, as nobody knew its value then. */
+export function eitherOf(patterns, fail) {
+  const items = patterns.flatMap((p) => (p.type === 'POr' ? p.items : [p]));
+  const first = namesIn(items[0]);
+  for (const p of items) {
+    namedOnce([p], fail);
+    const own = namesIn(p);
+    const lone = own.find((n) => !first.some((f) => f.name === n.name)) ?? first.find((f) => !own.some((n) => n.name === f.name));
+    if (lone) fail(`\`${lone.name}\` stands on one side of \`or\` only, so it would not always have a value. Write \`_\`, or a branch for each`, lone.loc);
+  }
+  return { type: 'POr', items };
+}
+
+// ---- alternatives ---------------------------------------------------------
+/** So many patterns can one branch stand for. Each `or` in a tuple multiplies them. */
+const MOST_WAYS = 1000;
+const TOO_MANY = `with every \`or\` in it, this stands for more than ${MOST_WAYS} patterns. Take it apart into several branches`;
+const hasOr = (p) => p.type === 'POr' || partsOf(p).some(hasOr) || Boolean(p.among?.some(hasOr));
+
+/** The same patterns without any `or`: every way in which values can fit, in their order. */
+export function eachWay(row, loc = row[0]?.loc) {
+  if (!row.some(hasOr)) return [row];
+  let out = [[]];
+  for (const p of row) {
+    const ways = waysOf(p, loc);
+    if (out.length * ways.length > MOST_WAYS) throw new PLError(TOO_MANY, loc, 'check');
+    out = out.flatMap((before) => ways.map((way) => [...before, way]));
+  }
+  return out;
+}
+
+function waysOf(p, loc) {
+  if (!hasOr(p)) return [p];
+  const of = (parts, make) => eachWay(parts, loc).map(make);
+  const several = p.type === 'POr' ? p.items : p.among;
+  if (several) {
+    const all = several.flatMap((x) => waysOf(x, loc));
+    if (all.length > MOST_WAYS) throw new PLError(TOO_MANY, loc, 'check');
+    return all;
+  }
+  if (p.type === 'PWhole') return waysOf(p.pattern, loc).map((pattern) => ({ ...p, pattern }));
+  if (p.fields) return of(p.fields.map((f) => f.pattern), (parts) => ({ ...p, fields: p.fields.map((f, i) => ({ ...f, pattern: parts[i] })) }));
+  if (p.type === 'PCtor') return of(p.args, (args) => ({ ...p, args }));
+  return of([...p.items, ...(p.rest ? [p.rest] : [])], (parts) => ({ ...p, items: parts.slice(0, p.items.length), ...(p.rest && { rest: parts.at(-1) }) }));
 }
 
 // ---- coverage -------------------------------------------------------------

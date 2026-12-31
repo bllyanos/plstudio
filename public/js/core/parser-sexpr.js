@@ -1,8 +1,8 @@
 import { isServerLanguage, endsWithState, bytesValue, canUpdate, concatSign, hasDownHandler, hasRegistries, hasSupervisors, isChar, methodsInside, mutableKeyword, nullLiteral, numberValue, recordWord, stringValue, supervisorWords, templateParts, usesArrows } from './lexer.js';
 import { canonicalName, convertName } from './naming.js';
-import { sayActor, checksMessages, hasPatterns, hasTraits, hasTypes, wholeSign } from './schema.js';
+import { sayActor, checksMessages, hasPatterns, hasTraits, hasTypes, splitsPatterns, wholeSign } from './schema.js';
 import { PLError, foreignWordHint } from './errors.js';
-import { joinVersions, namedOnce, patternNames } from './patterns.js';
+import { eitherOf, joinVersions, namedOnce, patternNames } from './patterns.js';
 import { charValue, checkedField, ctorPattern, holeTokens, received } from './parser.js';
 import { Bytes } from './values.js';
 
@@ -163,7 +163,7 @@ class SexprParser {
   }
 
   target(form) {
-    if (form.list === '(' && /^\p{Lu}/u.test(form.items[0]?.atom ?? '')) {
+    if (form.list === '(' && (/^\p{Lu}/u.test(form.items[0]?.atom ?? '') || (form.items[0]?.atom === 'or' && form.items[1]?.items))) {
       if (!hasPatterns(this.cfg)) this.fail(`${this.cfg.name} has no patterns. Read the fields one by one`, form);
       const pattern = this.pattern(form);
       namedOnce([pattern], (message, at) => { throw new PLError(message, at, 'syntax'); });
@@ -213,6 +213,7 @@ class SexprParser {
     if (form.list) {
       const [head, ...args] = form.items;
       if (['as', '='].includes(head?.atom)) return this.whole(form, head, args);
+      if (head?.atom === 'or') return this.either(form, args);
       return this.ctor(this.symbol(head, 'a constructor'), args, form);
     }
     const { type } = form.tok;
@@ -225,6 +226,13 @@ class SexprParser {
     if (form.atom === this.nil) return { type: 'PLiteral', value: null };
     const name = this.symbol(form, 'a pattern');
     return /^\p{Lu}/u.test(name) ? { type: 'PCtor', name, args: [] } : { type: 'PBind', name };
+  }
+
+  /** `(or 1 2)`: one of several patterns. */
+  either(form, args) {
+    if (!splitsPatterns(this.cfg)) this.fail(`patterns in ${this.cfg.name} have no \`or\`: write a branch for each`, form);
+    if (args.length < 2) this.fail('`or` takes at least two patterns', form);
+    return eitherOf(args.map((a) => this.pattern(a)), (message, at) => { throw new PLError(message, at, 'syntax'); });
   }
 
   /** `(as (Circle r) shape)`: a name for the whole value. */

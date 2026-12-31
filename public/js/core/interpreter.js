@@ -7,7 +7,8 @@ import { failingStep } from './ast.js';
 import { Bytes, Char, Decimal, Float, INFINITY, NONE, Sized, characters, compareDecimals, decimalMath, deepCopy, dict, equal, errorValue, float, format, isInt, isNumeric, isWhole, keyOf, nothingWrong, plainNumber, shortName, sizeLimits, smallest, struct, toDecimal, tuple, typeName, variant } from './values.js';
 import { callC } from './c.js';
 import { C_LIBRARY, FILES } from './library.js';
-import { versionsOf } from './patterns.js';
+import { eachWay, versionsOf } from './patterns.js';
+import { printPattern } from './printer.js';
 import { hiddenField } from './shapes.js';
 import { readJson } from './formats.js';
 import { nativeFor } from './library/index.js';
@@ -66,6 +67,7 @@ export function execute(program, cfg, test = null, maxSteps = MAX_STEPS) {
   rt.program = program;
   let error = null;
   try {
+    rt.isTest = test !== null;
     rt.run(test ? program.library : program.body, test);
   } catch (e) {
     if (e instanceof PLError) error = e;
@@ -100,6 +102,7 @@ class Interpreter {
     this.within = new Map(); // the types that have another type as one of their shapes
     this.decls = new Map(); // every declared type, with everything that was said about it
     this.methods = new Map();
+    this.ways = new WeakMap(); // the patterns of every branch, without any `or`
     this.globals = new Env(null, true);
     this.names = new Map(); // actors by registered name or address
     this.registries = new Set();
@@ -139,7 +142,10 @@ class Interpreter {
       if (entry?.value.k !== 'fn') throw new PLError('there is no `main` function to start with', null);
       let result = yield* self.call(entry.value, [], null);
       if (result?.k === 'future') result = yield* self.await(result, null);
-      if (result?.k === 'variant' && result.name === 'Err') throw new PLError(`main returned ${format(result, self.nil, true)}`, null);
+      if (result?.k === 'variant' && result.name === 'Err') {
+        self.exitCode = 1;
+        throw new PLError(format(result.args[0], self.nil), null);
+      }
     }), 'main'), { node });
     const main = this.main = this.startMain();
     for (;;) {
@@ -1272,7 +1278,7 @@ class Interpreter {
     // A message moves along when its actor restarts, so what counts is who holds it now.
     yield* this.wait(() => item.asked.done || item.holder.done || due?.done, loc);
     if (!item.asked.done) item.asked.over = true; // a reply that still comes is for nobody
-    if (!item.asked.done && !item.holder.done) throw new NoAnswer(`${item.holder.name} did not answer within ${limit} ms`, loc);
+    if (!item.asked.done && !item.holder.done) throw new NoAnswer(`${item.holder.name} did not answer${value.k === 'variant' ? ` ${value.name}` : ''} within ${limit} ms`, loc);
     this.cancel(due);
     if (item.asked.problem) throw new NoAnswer(item.asked.problem, loc);
     if (item.asked.done) return item.asked.value;
@@ -1616,8 +1622,8 @@ class Interpreter {
     const value = this.asWritten(node.ann, this.own(yield* this.ev(node.value, env)), node.loc);
     const mutable = this.cfg.mutability === 'mutable_default' || Boolean(node.mutable);
     if (node.pattern) {
-      const parts = new Env(null, true);
-      if (!this.matches(node.pattern, value, parts)) throw new PLError(`${format(value, this.nil, true)} is no \`${node.pattern.name}\``, node.loc);
+      let parts;
+      if (!this.waysOf(node).some(([p]) => this.matches(p, value, parts = new Env(null, true)))) throw new PLError(`${format(value, this.nil, true)} is no \`${node.pattern.type === 'PCtor' ? node.pattern.name : printPattern(node.pattern, this.cfg)}\``, node.loc);
       for (const n of node.names) this.bind(n, parts.vars.get(n)?.value, mutable, env, node.loc);
       return undefined;
     }
@@ -1720,11 +1726,20 @@ class Interpreter {
   /** The first branch whose patterns and condition fit, and the names it gives. */
   *choose(arms, values, env) {
     for (const arm of arms) {
-      const inner = new Env(env);
-      if (!(arm.patterns ?? [arm.pattern]).every((p, i) => this.matches(p, values[i], inner))) continue;
-      if (!arm.when || this.bool(yield* this.ev(arm.when, inner), arm.when.loc)) return { arm, inner };
+      // The condition is asked again for each side of an `or`.
+      for (const way of this.waysOf(arm)) {
+        const inner = new Env(env);
+        if (!way.every((p, i) => this.matches(p, values[i], inner))) continue;
+        if (!arm.when || this.bool(yield* this.ev(arm.when, inner), arm.when.loc)) return { arm, inner };
+      }
     }
     return null;
+  }
+
+  /** The patterns of a branch without any `or`, which stay the same for the whole run. */
+  waysOf(arm) {
+    if (!this.ways.has(arm)) this.ways.set(arm, eachWay(arm.patterns ?? [arm.pattern], arm.loc));
+    return this.ways.get(arm);
   }
 
   *matchArms(node, value, env) {

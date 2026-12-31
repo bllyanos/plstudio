@@ -110,7 +110,7 @@ test('C, macros and code that runs while compiling', () => {
 test('actors: waiting, losing and sharing', () => {
   const actors = (over) => a({ concurrency: 'actors', actorAddress: 'ref', onCrash: 'stop', handlers: 'split', ...over });
   const slow = 'server Slow { call Get() -> Int { sleep(9000)\n 1 } }\nlet s = spawn Slow()\n';
-  fails(actors({ askTimeout: 'limit' }), `${slow}print(s !? Get())`, 'runtime', /did not answer within 5000 ms/);
+  fails(actors({ askTimeout: 'limit' }), `${slow}print(s !? Get())`, 'runtime', /did not answer Get within 5000 ms/);
   prints(actors({ askTimeout: 'none' }), `${slow}print(s !? Get())`, '1');
   prints(actors({ askResult: 'value' }), `${slow}match s !? Get() within 10 { Ok(n) => print(n), Err(e) => print("late") }`, 'late');
   const gone = 'server S { cast Go() { stop } }\nlet s = spawn S()\ns ! Go()\nsleep(1)\ns ! Go()\nprint("on")';

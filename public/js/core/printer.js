@@ -463,6 +463,7 @@ export class Printer {
     if (p.type === 'PWild') return '_';
     if (p.type === 'PList') return this.withRest(p.items.map((x) => this.pattern(x)), p.rest && this.pattern(p.rest));
     if (p.type === 'PTuple') return `(${p.items.map((x) => this.pattern(x)).join(', ')})`;
+    if (p.type === 'POr') return p.items.map((x) => (x.type === 'PWhole' ? `(${this.pattern(x)})` : this.pattern(x))).join(' or ');
     if (p.type === 'PWhole') return `${this.pattern(p.pattern)} ${wholeSign(this.cfg)} ${this.local(p.name)}`;
     if (p.type === 'PJoin') return [p.before, p.items[0], p.after].filter((x) => x !== null).map((x) => (x.type ? this.pattern(x) : printLiteral(x))).join(` ${concatSign(this.cfg)} `);
     if (p.type === 'PBytes') return this.packed(p, (x) => this.pattern(x));

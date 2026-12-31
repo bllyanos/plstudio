@@ -13,7 +13,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   intSizes: 'one', intOverflow: 'checked', division: 'float', intRounding: 'zero', numberMix: 'auto', floatZero: 'crash', decimals: 'none',
   interpolation: 'none', concat: 'plus', textUnit: 'codepoint', charType: 'text', textAccess: 'direct', rawText: 'none', bytesType: 'list', htmlText: 'none',
   fnKeyword: 'fn', fnClauses: 'clauses', shortFn: 'block', lambda: 'fat', lambdaParts: 'none', returnStyle: 'implicit', returnArrow: 'arrow', callStyle: 'positional', pipeOp: 'enabled',
-  matching: 'match', matchArrow: 'fat', armGuard: 'when', listPattern: 'bar', wholePattern: 'none', joinPattern: 'none', bytesPattern: 'none', elseIf: 'else_if', conditional: 'if_expr', guards: 'none',
+  matching: 'match', matchArrow: 'fat', armGuard: 'when', listPattern: 'bar', wholePattern: 'none', orPattern: 'none', joinPattern: 'none', bytesPattern: 'none', elseIf: 'else_if', conditional: 'if_expr', guards: 'none',
   loops: 'for_in', rangeSyntax: 'inclusive', indexed: 'pair', loopParts: 'name', comprehension: 'none', forever: 'loop', loopExit: 'plain',
   dataModel: 'struct_trait', productForm: 'variant', traits: 'none', shapeForm: 'own', methodPlace: 'apart', inheritance: 'open', newWord: 'word', variants: 'enum',
   construct: 'braces', fieldNames: 'always', fieldShorthand: 'on', fieldRest: 'marked', fieldDefaults: 'on', update: 'spread', typeAlias: 'alias',
@@ -116,6 +116,8 @@ export const packsBytes = (c) => c.bytesPattern === 'typed' && c.bytesType === '
 /** Something in this language takes values apart. */
 /** What stands between a pattern and a name for the whole value, or null. */
 export const wholeSign = (c) => (hasPatterns(c) ? { as: 'as', equals: '=' }[c.wholePattern] ?? null : null);
+/** `"a" or "b" -> ...`: one branch for several patterns. */
+export const splitsPatterns = (c) => hasPatterns(c) && c.orPattern === 'or';
 /** Whether a loop over tuples could name their parts. */
 const takesLoopsApart = (c) => c.loops === 'for_in' && c.blocks !== 'sexpr';
 export const loopsOverParts = (c) => takesLoopsApart(c) && c.loopParts === 'tuple';
@@ -535,6 +537,12 @@ export const STEPS = [
           opt('none', 'Not possible', 'Bind the value first, and destructure it inside.'),
           opt('as', 'Circle(r) as shape', 'Reads like a sentence. Python, Gleam, OCaml, F#.'),
           opt('equals', 'Circle(r) = shape', 'No new keyword, but `=` then has two meanings. Elixir, Erlang.'),
+        ],
+      },
+      {
+        key: 'orPattern', label: 'Or-patterns', when: hasPatterns, options: [
+          opt('none', 'Not possible', 'Every pattern has a branch of its own. Erlang, Elixir.'),
+          opt('or', '1 or 2', 'One branch for several patterns, with the same variables in each. C# writes it like this, and Rust, Python and Gleam use `|`.'),
         ],
       },
       {

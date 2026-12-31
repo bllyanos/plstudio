@@ -1,4 +1,4 @@
-import { Digits, asResult, dataOf, fieldKey, fit, isSingle, jsonText, parseJson, plainOf, problemsOf, put, shapesIn, treeOf, varsOf } from '../formats.js';
+import { Digits, asResult, dataOf, fieldKey, fit, isSingle, jsonText, parseJson, plainOf, problemsOf, put, shapesIn, treeOf, varsOf, writeJson } from '../formats.js';
 import { PLError } from '../errors.js';
 import { printType } from '../printer.js';
 import { NONE, dict, format, shortName, struct, variant } from '../values.js';
@@ -144,12 +144,13 @@ export const DATA = {
   'csv.header': (rt, [rows], loc, type, vars) => rowOf(rt, vars?.get('A') ?? { name: rows[0].type }, loc).map((c) => c.key),
   'csv.cells': (rt, [row], loc) => [...dataOf(rt, row, loc, 'csv').values()].map((d) => (d === null ? '' : typeof d === 'string' ? d : d instanceof Digits ? d.text : String(d))),
   'json.parse': (rt, [text], loc) => asResult(function* () { return treeOf(rt, parseJson(text, true), loc); }),
-  'json.from': (rt, [value], loc) => treeOf(rt, dataOf(rt, value, loc), loc),
-  'json.pretty': (rt, [value], loc) => jsonText(dataOf(rt, value, loc), true, loc),
+  'json.from': (rt, [value], loc, type, vars) => treeOf(rt, dataOf(rt, value, loc, 'json', vars?.get('A')), loc),
+  'json.write': (rt, [value], loc, type, vars) => writeJson(rt, value, loc, vars?.get('A')),
+  'json.pretty': (rt, [value], loc, type, vars) => jsonText(dataOf(rt, value, loc, 'json', vars?.get('A')), true, loc),
   'yaml.parse': (rt, [text], loc) => asData(function* () { return treeOf(rt, yield* onlyDocument(text), loc); }),
   'yaml.parse_all': (rt, [text], loc) => asResult(function* () { return parseYaml(text).map((d) => treeOf(rt, d, loc)); }),
   'yaml.read': (rt, [text], loc, type) => asData(function* () { return yield* fit(rt, yield* onlyDocument(text), type, '', loc, 'yaml'); }),
-  'yaml.write': (rt, [value], loc) => writeYaml(dataOf(rt, value, loc, 'yaml')),
+  'yaml.write': (rt, [value], loc, type, vars) => writeYaml(dataOf(rt, value, loc, 'yaml', vars?.get('A'))),
   'validations.json': json,
   'validations.form': form,
   ...checkedBy(made),

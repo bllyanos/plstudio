@@ -1,3 +1,4 @@
+import { PLError } from '../errors.js';
 import { variant } from '../values.js';
 
 /** Clocks of other places. The browser knows the time zones. */
@@ -36,6 +37,8 @@ function isZone(name) {
 const nameOf = (zone) => zone.fields.get('name');
 
 export const timeNatives = (made) => ({
+  // The clock of the simulator always jumps to the next timer when all wait, so there is nothing to change in a test.
+  'time.pause': (rt, args, loc) => { if (!rt.isTest) throw new PLError('`time.pause` only works in tests', loc); },
   'time.zone': (rt, [name], loc) => (isZone(name) ? variant('Ok', made(rt, 'time', 'Zone', { name }, loc)) : variant('Err', `there is no time zone \`${name}\`. They are called like \`Asia/Jakarta\``)),
   'time.local_name': () => { const { timeZone } = new Intl.DateTimeFormat().resolvedOptions(); return isZone(timeZone) ? timeZone : 'UTC'; },
   'time.offset': (rt, [moment, zone]) => offset(moment, nameOf(zone)),

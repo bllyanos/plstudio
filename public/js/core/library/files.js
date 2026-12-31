@@ -22,16 +22,21 @@ function foldersOf(rt) {
   }
   return rt.folders;
 }
+// Programs ask with `files.is_missing` what an error is about, so no other one may look like these.
+const MISSING = ['there is no file ', 'there is no folder '];
+const isMissing = (text) => MISSING.some((m) => text.startsWith(m));
+/** A path at the beginning of an error. One that begins like the errors above gets a `./`, and is still the same. */
+const named = (path) => (isMissing(path) ? `./${path}` : path);
 /** Why there is no such file to read. */
-const missing = (rt, path) => (!path ? `there is no file ${path}` : foldersOf(rt).has(clean(path)) ? `${path} is a folder` : rt.disk.has(clean(path)) ? null : `there is no file ${path}`);
+const missing = (rt, path) => (!path ? `there is no file ${path}` : foldersOf(rt).has(clean(path)) ? `${named(path)} is a folder` : rt.disk.has(clean(path)) ? null : `there is no file ${path}`);
 function put(rt, path, data) {
   const own = clean(path);
-  if (foldersOf(rt).has(own)) return `${path} is a folder`;
+  if (foldersOf(rt).has(own)) return `${named(path)} is a folder`;
   if (!foldersOf(rt).has(parentOf(own))) return `there is no folder for ${path}`;
   if (own === NOWHERE) return null;
   let size = data.length ?? data.data.length;
   for (const [other, x] of rt.disk) if (other !== own) size += x.length ?? x.data.length;
-  if (size > MOST) return `${path}: no space is left. The disk of the simulator has ${MOST / 1_000_000} MB`;
+  if (size > MOST) return `${named(path)}: no space is left. The disk of the simulator has ${MOST / 1_000_000} MB`;
   rt.disk.set(own, data);
   tell(rt, own);
   return null;
@@ -60,10 +65,10 @@ export function lookAt(rt, path) {
 
 const ok = (rt, problem, value, loc) => rt.outcome(problem, problem ? null : value, loc);
 const done = (rt, problem, loc) => (problem ? variant('Err', problem) : rt.outcome(null, undefined, loc));
-const readText = (rt, path, make) => { const why = missing(rt, path); if (why) return variant('Err', why); const s = textOf(rt.disk.get(clean(path))); return s === null ? variant('Err', `${path} is no text in UTF-8`) : variant('Ok', make(s)); };
+const readText = (rt, path, make) => { const why = missing(rt, path); if (why) return variant('Err', why); const s = textOf(rt.disk.get(clean(path))); return s === null ? variant('Err', `${named(path)} is no text in UTF-8`) : variant('Ok', make(s)); };
 
 function write(rt, file, data) {
-  if (file.access === READING) return `${file.path} can only be read`;
+  if (file.access === READING) return `${named(file.path)} can only be read`;
   const all = bytesOf(rt.disk.get(file.own) ?? '');
   const at = file.access === ADDING ? all.length : file.at;
   while (all.length < at) all.push(0);
@@ -88,17 +93,17 @@ function info(rt, [path], loc) {
   return isThere ? variant('Ok', infoOf(rt, path, loc)) : variant('Err', `there is no file ${path}`);
 }
 function copy(rt, [from, to], loc) {
-  const why = foldersOf(rt).has(clean(from)) ? `${from} is a folder, and \`files.copy_all\` copies those` : missing(rt, from) ?? (clean(from) === clean(to) ? `${from} and ${to} are the same file` : null);
+  const why = foldersOf(rt).has(clean(from)) ? `${named(from)} is a folder, and \`files.copy_all\` copies those` : missing(rt, from) ?? (clean(from) === clean(to) ? `${named(from)} and ${to} are the same file` : null);
   return done(rt, why ?? put(rt, to, rt.disk.get(clean(from))), loc);
 }
 /** Everything at one place comes to another one as well. */
 function copyTree(rt, from, to) {
   const [own, there] = [clean(from), clean(to)], folders = foldersOf(rt);
   if (!folders.has(own)) return missing(rt, from) ?? put(rt, to, rt.disk.get(own));
-  if (there === own || there.startsWith(`${own}/`)) return `${to} is inside of ${from}, so copying it would never end`;
+  if (there === own || there.startsWith(`${own}/`)) return `${named(to)} is inside of ${from}, so copying it would never end`;
   if (!folders.has(parentOf(there))) return `there is no folder for ${to}`;
   const place = (p) => there + p.slice(own.length), inThere = (p) => p === own || p.startsWith(`${own}/`);
-  for (const p of [...folders].filter(inThere)) if (rt.disk.has(place(p))) return `${place(p)}: file exists`; else { folders.add(place(p)); tell(rt, place(p)); }
+  for (const p of [...folders].filter(inThere)) if (rt.disk.has(place(p))) return `${named(place(p))}: file exists`; else { folders.add(place(p)); tell(rt, place(p)); }
   for (const [p, data] of [...rt.disk].filter(([p]) => inThere(p))) { const why = put(rt, place(p), data); if (why) return why; }
   return null;
 }
@@ -106,8 +111,8 @@ function rename(rt, [from, to], loc) {
   const [own, there] = [clean(from), clean(to)], isFolder = foldersOf(rt).has(own);
   if (!isFolder && !rt.disk.has(own)) return done(rt, `there is no file ${from}`, loc);
   if (own === there) return done(rt, null, loc);
-  if (isFolder && rt.disk.has(there)) return done(rt, `${to}: not a directory`, loc);
-  if (isFolder && foldersOf(rt).has(there)) { if (inside(rt, there).length) return done(rt, `${to}: directory not empty`, loc); rt.folders.delete(there); }
+  if (isFolder && rt.disk.has(there)) return done(rt, `${named(to)}: not a directory`, loc);
+  if (isFolder && foldersOf(rt).has(there)) { if (inside(rt, there).length) return done(rt, `${named(to)}: directory not empty`, loc); rt.folders.delete(there); }
   const why = copyTree(rt, from, to);
   if (!why) remove(rt, own);
   return done(rt, why, loc);
@@ -124,6 +129,9 @@ const temporary = (isFolder) => (rt) => {
 const noLinks = (rt, args, loc) => { throw new PLError('the disk of the simulator has no links', loc); };
 
 export const FILES = {
+  'files.is_missing': (rt, [error]) => isMissing(error),
+  // After what is missing stands a path, which can end in anything.
+  'files.is_denied': (rt, [error]) => !isMissing(error) && /: (permission denied|operation not permitted)$/.test(error),
   'files.delete_all': (rt, [path], loc) => {
     if (isLikelyAMistake(path)) return done(rt, `\`${path}\` is not deleted with everything in it, as this is more likely a mistake`, loc);
     foldersOf(rt);
@@ -141,12 +149,12 @@ export const FILES = {
   'files.link_info': info,
   'files.entries': (rt, [folder], loc) => {
     const own = clean(folder), is = foldersOf(rt).has(own);
-    if (!is) return variant('Err', rt.disk.has(own) ? `${folder} is no folder` : `there is no folder ${folder}`);
+    if (!is) return variant('Err', rt.disk.has(own) ? `${named(folder)} is no folder` : `there is no folder ${folder}`);
     return variant('Ok', inside(rt, own).map((name) => infoOf(rt, `${folder}${folder.endsWith('/') ? '' : '/'}${name}`, loc)));
   },
   'files.resolve': (rt, [path]) => { const own = clean(path), isThere = path && (rt.disk.has(own) || foldersOf(rt).has(own)); return isThere ? variant('Ok', own.startsWith('/') ? own : own === '.' ? '/' : `/${own}`) : variant('Err', `there is no file ${path}`); },
   'files.link': noLinks,
-  'files.link_target': (rt, [path]) => variant('Err', missing(rt, path) && !foldersOf(rt).has(clean(path)) ? `there is no file ${path}` : `${path} is no link`),
+  'files.link_target': (rt, [path]) => variant('Err', missing(rt, path) && !foldersOf(rt).has(clean(path)) ? `there is no file ${path}` : `${named(path)} is no link`),
   'files.set_mode': (rt, args, loc) => { throw new PLError('files in the simulator belong to nobody, so they have no permissions', loc); },
   'files.read': (rt, [path]) => readText(rt, path, (s) => s),
   'files.lines': (rt, [path]) => readText(rt, path, (s) => { const all = s.split('\n').map((l) => l.replace(/\r$/, '')); if (all.at(-1) === '') all.pop(); return all; }),
@@ -159,7 +167,7 @@ export const FILES = {
     const own = clean(path);
     if (rt.disk.delete(own)) { tell(rt, own); return done(rt, null, loc); }
     if (!foldersOf(rt).has(own)) return done(rt, `there is no file ${path}`, loc);
-    if (inside(rt, own).length || own === '.' || own === '/') return done(rt, `${path}: directory not empty`, loc);
+    if (inside(rt, own).length || own === '.' || own === '/') return done(rt, `${named(path)}: directory not empty`, loc);
     rt.folders.delete(own);
     tell(rt, own);
     return done(rt, null, loc);
@@ -173,9 +181,9 @@ export const FILES = {
   },
   'files.changed': (rt, [number]) => { const w = rt.watched[number - 1], all = [...w.news].sort(); w.news.clear(); return all; },
   'files.await': (rt, [number]) => { const w = rt.watched[number - 1]; w.waits = w.news.size === 0; if (!w.waits) rt.rouse(w.owner); },
-  'files.list': (rt, [path], loc) => { const own = clean(path), is = foldersOf(rt).has(own); return ok(rt, is ? null : rt.disk.has(own) ? `${path} is no folder` : `there is no folder ${path}`, is && inside(rt, own), loc); },
+  'files.list': (rt, [path], loc) => { const own = clean(path), is = foldersOf(rt).has(own); return ok(rt, is ? null : rt.disk.has(own) ? `${named(path)} is no folder` : `there is no folder ${path}`, is && inside(rt, own), loc); },
   'files.make_folder': (rt, [path], loc) => {
-    for (let p = clean(path); !foldersOf(rt).has(p); p = parentOf(p)) { if (rt.disk.has(p)) return done(rt, `${p} is no folder`, loc); rt.folders.add(p); tell(rt, p); }
+    for (let p = clean(path); !foldersOf(rt).has(p); p = parentOf(p)) { if (rt.disk.has(p)) return done(rt, `${named(p)} is no folder`, loc); rt.folders.add(p); tell(rt, p); }
     return done(rt, null, loc);
   },
   'files.attach': (rt, [path, access], loc) => {
@@ -193,7 +201,7 @@ export const FILES = {
     if (file.at >= all.length) return variant('Ok', NONE);
     const end = all.indexOf(10, file.at), line = all.slice(file.at, end === -1 ? undefined : end);
     const text = textOf(new Bytes(line));
-    if (text === null) return variant('Err', `${file.path} is no text in UTF-8`);
+    if (text === null) return variant('Err', `${named(file.path)} is no text in UTF-8`);
     file.at = end === -1 ? all.length : end + 1;
     return variant('Ok', variant('Some', text.replace(/\r$/, '')));
   },

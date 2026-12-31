@@ -1,6 +1,6 @@
-import { joinVersions, namedOnce, patternNames } from './patterns.js';
-import { sendsBehindArrow, sayActor, applies, asksWhetherTaken, namesNodes, callsMessages, saysMessages, checksMessages, repliesLater, genericMessages, hasNotes, hasPatterns, hasTraits, hasTypes, joinsInPatterns, packsBytes, wholeSign, loopsOverParts, takesTuples, saysVoid, LOOP_ITEM, hasCLibraries } from './schema.js';
-import { isServerLanguage, endsWithState, armSeparator, bytesValue, canUpdate, concatSign, constructStyle, elseIfWord, errorWords, hasDownHandler, hasMacros, hasRegistries, hasSupervisors, isChar, isTrivia, lambdaExample, marksFields, methodsInside, mutableKeyword, newWord, nullLiteral, numberValue, recordWord, setsNextState, stringValue, supervisorWords, templateParts, tokenize, traitWord, usesArrows, variantWord } from './lexer.js';
+import { eitherOf, joinVersions, namedOnce, patternNames } from './patterns.js';
+import { sendsBehindArrow, sayActor, applies, asksWhetherTaken, namesNodes, callsMessages, saysMessages, checksMessages, repliesLater, genericMessages, hasNotes, hasPatterns, hasTraits, hasTypes, joinsInPatterns, packsBytes, splitsPatterns, wholeSign, loopsOverParts, takesTuples, saysVoid, LOOP_ITEM, hasCLibraries } from './schema.js';
+import { isServerLanguage, endsWithState, armSeparator, bytesValue, callsRegistries, canUpdate, concatSign, constructStyle, elseIfWord, errorWords, hasDownHandler, hasMacros, hasRegistries, hasSupervisors, isChar, isTrivia, joinAddress, lambdaExample, marksFields, methodsInside, mutableKeyword, newWord, nullLiteral, numberValue, recordWord, setsNextState, stringValue, supervisorWords, templateParts, tokenize, traitWord, usesArrows, variantWord } from './lexer.js';
 import { PLError, foreignWordHint } from './errors.js';
 import { canonicalName, convertName } from './naming.js';
 import { parseSexpr } from './parser-sexpr.js';
@@ -298,7 +298,30 @@ class Parser {
       if (this.tok.type !== 'DEDENT') this.fail(`unexpected ${this.describe(this.tok)}`);
       return this.next();
     }
+    const lacks = blocks === 'keywords' && !this.atKeyword('end') && this.withoutEnd();
+    if (lacks) this.fail(`this ${lacks.type === 'keyword' ? `\`${lacks.value}\`` : 'block'} seems to have no \`end\`, as the lines after it stand further left`, lacks);
     return this.expect(blocks === 'braces' ? '}' : 'end', `to close the block opened on line ${opener.line}`);
+  }
+
+  /**
+   * If an `end` is missing somewhere, only how far in the lines are says where. This finds the first block whose
+   * `end` stands further left than its beginning, by the token its line begins with.
+   */
+  withoutEnd() {
+    const declares = new Set([this.cfg.fnKeyword, 'pub', 'public', 'private', 'type', 'import', 'trait', ...this.records]);
+    const open = [];
+    let first = null;
+    for (const [i, t] of this.toks.entries()) {
+      if (t.type === 'NEWLINE') continue;
+      const begins = first?.line !== t.line;
+      if (begins) first = t;
+      // Between declarations, the next one is enough.
+      if (begins && open.length && (t.col < open.at(-1).col || (t.col === 1 && t.type === 'keyword' && declares.has(t.value)))) return open.pop();
+      if (t.type !== 'keyword') continue;
+      if (t.value === 'end') open.pop();
+      if (t.value === 'do' && !(this.toks[i + 1] && this.is(this.toks[i + 1], ':'))) open.push(first);
+    }
+    return null;
   }
 
   block() {
@@ -355,7 +378,7 @@ class Parser {
   /** The parts of the state that change, after `reply value` or `next`. */
   stateChanges(after) {
     const t = this.tok;
-    if (!this.atKeyword('with')) this.fail(`expected \`with\` after \`${after}\`, as in \`${after} ${this.withExample('count')}\``);
+    if (!this.atKeyword('with')) this.fail(`expected \`with\` after \`${after}\`, as in \`${after} ${this.withExample('count')}\`${after === 'next' ? '. If nothing changes, write `return`' : ''}`);
     this.next();
     const [open, close] = this.cfg.blocks === 'braces' ? '{}' : '()';
     this.expect(open, 'before what changes');
@@ -588,13 +611,26 @@ class Parser {
     }
     // With `=` for both, the one of the binding comes first.
     const named = wholeSign(this.cfg) === 'as' && this.is(this.peek(end + 1), 'as') && this.is(this.peek(end + 3), this.cfg.assignOp);
-    if (!named && !this.is(this.peek(end + 1), this.cfg.assignOp)) return null;
+    // `Ok(n) or Err(n) = result`
+    const split = this.is(this.peek(end + 1), 'or', '||') && this.onThisLine(this.pos + end + 1, this.cfg.assignOp);
+    if (!named && !split && !this.is(this.peek(end + 1), this.cfg.assignOp)) return null;
     if (!hasPatterns(this.cfg)) this.fail(`${this.cfg.name} has no patterns. Read the fields one by one`, at);
-    const { line, col } = this.tok;
-    const pattern = named ? this.pattern() : { ...this.anyPattern(), loc: { line, col } };
+    const either = this.eitherPattern();
+    const pattern = this.at('as') ? this.whole(either) : either;
     this.once([pattern]);
-    this.next();
+    this.expect(this.cfg.assignOp, 'after the pattern');
     return this.node('Let', at, { names: patternNames(pattern), ...props, ann: null, pattern, value: this.expression() });
+  }
+
+  /** Whether this sign comes on the line of a token, outside of brackets. */
+  onThisLine(from, sign) {
+    let depth = 0;
+    for (const t of this.toks.slice(from)) {
+      if (['NEWLINE', 'INDENT', 'DEDENT', 'EOF'].includes(t.type) || (!depth && this.is(t, ';'))) return false;
+      depth += this.is(t, '(', '[', '{') ? 1 : this.is(t, ')', ']', '}') ? -1 : 0;
+      if (!depth && this.is(t, sign)) return true;
+    }
+    return false;
   }
 
   bindingTarget() {
@@ -765,6 +801,7 @@ class Parser {
       const t = this.next();
       const pattern = t.value === 'default' ? { type: 'PWild', loc: { line: t.line, col: t.col } } : this.pattern();
       const when = t.value === 'default' ? null : this.guard();
+      this.noBar(':');
       this.expect(':', 'after the case');
       let body;
       if (this.cfg.blocks === 'indent') { this.indentIn(); body = this.statements(); this.next(); } else body = this.statements();
@@ -777,17 +814,28 @@ class Parser {
 
   arms(inReceive = false) {
     const arms = [];
+    const arrow = armSeparator(this.cfg);
+    let goesOn = null; // where the branch above began, if one line is all that fits in it
     this.skipNewlines();
     while (!this.atBlockEnd()) {
+      const at = this.tok, from = this.pos;
       const waits = inReceive && this.eatWord('after');
-      const pattern = waits ? { type: 'PAfter', ms: this.binary(0) } : this.pattern();
-      const when = waits ? null : this.guard();
-      this.expect(armSeparator(this.cfg), 'after the pattern');
+      let pattern, when;
+      try {
+        pattern = waits ? { type: 'PAfter', ms: this.binary(0) } : this.pattern();
+        when = waits ? null : this.guard();
+        if (!waits) this.noBar(arrow);
+        this.expect(arrow, 'after the pattern');
+      } catch (e) {
+        if (!(e instanceof PLError) || !goesOn || at.col <= goesOn.col || this.onThisLine(from, arrow)) throw e;
+        this.fail(`a branch with several lines needs a block: ${this.cfg.blocks === 'keywords' ? `\`... ${arrow} do\`, and \`end\`` : `\`... ${arrow} {\`, and \`}\``} below its last line`, at);
+      }
       let body, isBlock = true;
       if (this.cfg.blocks === 'indent' && this.tok.type === 'NEWLINE') {
         this.indentIn(); body = this.statements(); this.next();
       } else if ((this.cfg.blocks === 'braces' && this.at('{')) || (this.cfg.blocks === 'keywords' && this.atKeyword('do'))) body = this.block();
       else { body = [this.statement()]; isBlock = this.prev.type === 'DEDENT'; }
+      goesOn = isBlock || this.cfg.blocks === 'indent' ? null : at;
       this.once([pattern]);
       arms.push({ pattern, ...(when && { when }), body });
       const separated = this.eat(',') || this.eat(';') || this.tok.type === 'NEWLINE';
@@ -797,11 +845,28 @@ class Parser {
     return arms;
   }
 
+  /** Many expect `|` between two patterns. */
+  noBar(arrow) { if (this.at('|') && splitsPatterns(this.cfg)) this.fail(`\`or\` stands between two patterns: \`1 or 2${arrow === ':' ? '' : ' '}${arrow} ...\``); }
+
   pattern() {
+    const pattern = this.eitherPattern();
+    return this.at('as', '=') ? this.whole(pattern) : pattern;
+  }
+
+  /** `"apple" or "pear"`: one of several patterns. */
+  eitherPattern() {
+    const first = this.onePattern();
+    if (!this.at('or', '||')) return first;
+    if (!splitsPatterns(this.cfg)) this.fail(`patterns in ${this.cfg.name} have no \`or\`: write a branch for each`);
+    const all = [first];
+    while (this.eat('or') || this.eat('||')) all.push(this.onePattern());
+    return { ...eitherOf(all, (message, at) => this.fail(message, { ...at })), loc: first.loc };
+  }
+
+  onePattern() {
     const { line, col } = this.tok;
     const first = { ...this.anyPattern(), loc: { line, col } };
-    const pattern = this.at(this.sign) ? { ...this.joinedPattern(first), loc: { line, col } } : first;
-    return this.at('as', '=') ? this.whole(pattern) : pattern;
+    return this.at(this.sign) ? { ...this.joinedPattern(first), loc: { line, col } } : first;
   }
 
   /** `Circle(r) as shape`: a name for the whole value, next to what is in it. */
@@ -1454,7 +1519,7 @@ class Parser {
     const loc = { line: at.line, col: at.col };
     const named = () => { const p = { ...this.annotated('a parameter name'), loc }; return defaults ? this.defaulted(p) : p; };
     if (!patterns) return named();
-    const isPattern = !this.isName(at) || this.isUpper(at) || (this.clauses && this.is(this.peek(), this.sign));
+    const isPattern = !this.isName(at) || this.isUpper(at) || (this.clauses && this.is(this.peek(), this.sign, 'or', '||'));
     if (!this.clauses) return isPattern && !(this.types && this.cfg.typeSyntax === 'prefix') ? this.fail(`parameters in ${this.cfg.name} have names. Look at their values inside the function`) : named();
     if (!isPattern) return named();
     const typed = this.types && this.cfg.typeSyntax === 'prefix' && this.attempt(() => { const p = named(); return p.ann ? p : null; });
@@ -1659,6 +1724,7 @@ class Parser {
       else if (this.actors && cfg.actorAddress === 'name' && this.eat('as')) props.as = this.nameToken('a name for the actor').value;
       if (props.address && this.eatWords(asksWhetherTaken(cfg), 'unless', 'taken')) props.unlessTaken = true;
       if (hasSupervisors(cfg) && this.eat('under')) props.under = this.unary();
+      if (props.under && !props.address && !props.as && this.at('as', 'unless')) this.fail(`the name comes before the supervisor: \`spawn Room() as ${!hasRegistries(cfg) ? 'lobby' : callsRegistries(cfg) ? 'rooms("lobby")' : JSON.stringify(joinAddress('lobby', 'rooms', cfg))} under pool\``);
       return this.node('Spawn', t, props);
     }
     if (this.at('<-') && cfg.concurrency === 'csp_channels') {

@@ -15,6 +15,9 @@ const orNull = (schema) => ({ anyOf: [schema, { type: 'null' }] });
 /** Other letters are not allowed in a name there. */
 const plainly = (text) => text.split(/[^\p{Alphabetic}\p{N}_]+/u).filter(Boolean).join('_').replace(/[^\0-\x7f]/gu, '_');
 
+/** What an Option is about, also one in another. */
+const within = (t) => (t?.name === 'Option' ? within(t.args[0]) : t);
+
 /** Only what is written out and short. */
 function literal(node) {
   if (node?.type === 'Unary' && node.op === '-') { const n = literal(node.value); return n === undefined ? n : -n; }
@@ -47,7 +50,7 @@ export function schemaOf(rt, type) {
     if (!decl && /^[IU]\d+$/.test(t?.name)) { const bits = Number(t.name.slice(1)); return { type: 'integer', ...(t.name[0] === 'U' ? { minimum: 0, maximum: 2 ** bits - 1 } : { minimum: -(2 ** (bits - 1)), maximum: 2 ** (bits - 1) - 1 }) }; }
     if (t?.name === 'List') return { type: 'array', items: write(a) };
     if (t?.name === 'Map') return { type: 'object', additionalProperties: write(b) };
-    if (t?.name === 'Option') return orNull(write(a));
+    if (t?.name === 'Option') return a?.name === 'Option' ? write(a) : orNull(write(a)); // one in another is null as well
     if (t?.name === 'Tuple') return { type: 'array', prefixItems: t.args.map(write), minItems: t.args.length, maxItems: t.args.length };
     if (!decl || t.name === 'json.Json' || (t.name === 'Json' && decl.inLibrary)) return {};
     const vars = new Map((decl.typeParams ?? []).map((p, i) => [p.name, t.args?.[i]]));
@@ -62,7 +65,7 @@ export function schemaOf(rt, type) {
       if (!isStruct && !s.fields.length) { words.push(shapeKey(s)); continue; }
       const properties = isStruct ? {} : { type: { const: shapeKey(s) } }, required = isStruct ? [] : ['type'];
       for (const f of s.fields) {
-        const whole = filled(f.ann, vars), isOption = whole?.name === 'Option', inner = isOption ? whole.args[0] : whole, key = fieldKey(f, rt.cfg), given = literal(f.default);
+        const whole = filled(f.ann, vars), isOption = whole?.name === 'Option', inner = within(whole), key = fieldKey(f, rt.cfg), given = literal(f.default);
         // Rules are about what is in the Option.
         const schema = { ...write(inner), ...rules(f, inner) };
         properties[key] = { ...(isOption ? orNull(schema) : schema), ...about(rt.docsOf(decl, f.name)), ...(given !== undefined && { default: given }) };

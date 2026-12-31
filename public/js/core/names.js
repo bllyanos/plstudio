@@ -15,7 +15,7 @@ class Block {
 }
 
 const BLOCKS = new Set(['body', 'then', 'else', 'handler']);
-const bindings = (p) => (p.type === 'PBind' ? [p] : p.type === 'PWhole' ? [...bindings(p.pattern), { name: p.name, loc: p.nameLoc ?? p.loc }] : [...(p.args ?? []), ...(p.fields ?? []).map((f) => f.pattern), ...(p.items ?? []), ...(p.rest ? [p.rest] : [])].flatMap(bindings));
+const bindings = (p) => (p.type === 'PBind' ? [p] : p.type === 'POr' ? bindings(p.items[0]) : p.type === 'PWhole' ? [...bindings(p.pattern), { name: p.name, loc: p.nameLoc ?? p.loc }] : [...(p.args ?? []), ...(p.fields ?? []).map((f) => f.pattern), ...(p.items ?? []), ...(p.rest ? [p.rest] : [])].flatMap(bindings));
 
 /** Whether a comment at the end of a line allows a name nobody uses, instead of `_` before the name. */
 export const ignoresByComment = (cfg) => cfg.unusedName === 'error' && cfg.unusedMark === 'comment';
