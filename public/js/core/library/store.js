@@ -79,6 +79,7 @@ const KNOWN = {
     return old ? change([old], { job: text, every: null, schedule, ...(old.schedule !== schedule && { planned: first, starts: first }) }) : addJob(data, { queue, name, schedule, job: text, planned: first, starts: first });
   },
   'delete from _jobs where queue = :queue and name = :name': (data, { queue, name }) => drop(data, 'jobs', (j) => j.queue === queue && j.name === name),
+  'select starts from _jobs where queue = :queue and has_failed = 0 order by starts limit 1': (data, { queue }) => data.jobs.filter((j) => j.queue === queue && !j.hasFailed).map((j) => j.starts).sort((a, b) => a - b).slice(0, 1),
   'select count(*) from _jobs where queue = :queue and has_failed = 0': (data, { queue }) => [data.jobs.filter((j) => j.queue === queue && !j.hasFailed).length],
   'select id, job, error from _jobs where queue = :queue and has_failed = 1 order by id desc limit 1000': (data, { queue }) => data.jobs.filter((j) => j.queue === queue && j.hasFailed).reverse().slice(0, 1000).map((j) => tuple([j.id, j.job, j.error])),
   'update _jobs set has_failed = 0, tries = 0, starts = :now where queue = :queue and id = :id and has_failed = 1': (data, { queue, id, now }) => change(job(data, id).filter((j) => j.queue === queue && j.hasFailed), { hasFailed: false, tries: 0, starts: now }),
@@ -182,6 +183,7 @@ export const storeNatives = (made) => {
     // What a constraint says of itself, and who had to wait for too long.
     'sqlite.is_conflict': (rt, [error]) => error.startsWith('UNIQUE constraint failed: '),
     'sqlite.is_busy': (rt, [error]) => ['the database is busy: ', 'database is locked: '].some((b) => error.startsWith(b)),
+    'jobs.is_paused': (rt) => Boolean(rt.isPaused),
     'sqlite.own': () => undefined,
     'sqlite.opener': (rt) => rt.current.ref ?? rt.current,
     'sqlite.line_up': (rt, [number]) => number,

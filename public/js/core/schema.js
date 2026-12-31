@@ -821,7 +821,7 @@ export const STEPS = [
       },
       {
         key: 'importStyle', label: 'Import style', options: [
-          opt('qualified', 'Qualified names', 'The import brings in the module, and every use names it. Go, Elixir.'),
+          opt('qualified', 'Qualified names', 'The import brings in the module, and every use of a function or a constant names it. Go, Elixir.'),
           opt('named', 'Selected names', 'The import lists what is used. JavaScript, Rust.'),
           opt('open', 'Wildcard', 'Everything is in scope. Shortest to use, hardest to trace. F#, Ruby.'),
         ],

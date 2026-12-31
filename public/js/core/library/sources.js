@@ -390,6 +390,38 @@ pub fn eventually(is_so: fn() Bool), do: eventually(is_so, 5_000)
 ## The same with another limit in milliseconds.
 pub fn eventually(is_so: fn() Bool, limit: Int), do: wait_for(is_so, limit, time.ticks())
 
+## Waits until \`get\` returns \`want\`, and otherwise fails like \`equal\`, with what it returned last. The limit is five seconds.
+##
+## \`\`\`eciton
+## #| import assert
+## #| actor Ear do
+## #|   state heard: List[String] = []
+## #|   on Say(word: String), do: next with (heard: heard + [word])
+## #|   on Heard List[String], do: heard
+## #| end
+## #| test "words arrive" do
+## #|   ear = spawn Ear()
+## #|   cast Say("hi") on ear
+## assert.eventually_equal(() -> call Heard on ear, ["hi"])
+## #| end
+## \`\`\`
+pub fn eventually_equal[A](get: fn() A, want: A), do: eventually_equal(get, want, 5_000)
+
+## The same with another limit in milliseconds.
+pub fn eventually_equal[A](get: fn() A, want: A, limit: Int), do: wait_for_equal(get, want, limit, time.ticks())
+
+fn wait_for_equal[A](get: fn() A, want: A, limit: Int, since: Int) do
+  is_late = time.ticks() - since >= limit
+  got = get()
+  if got != want do
+    if is_late do
+      equal(got, want)
+    end
+    rest(limit, since)
+    wait_for_equal(get, want, limit, since)
+  end
+end
+
 fn wait_for(is_so: fn() Bool, limit: Int, since: Int) do
   # In this order, so it is called once more after the last pause.
   is_late = time.ticks() - since >= limit
@@ -397,11 +429,15 @@ fn wait_for(is_so: fn() Bool, limit: Int, since: Int) do
     if is_late do
       panic("this was still not true after #{limit} ms")
     end
-    # Often enough to be fast, and at most about a thousand times.
-    pause = math.max(limit / 1000, 5)
-    time.sleep(math.min(pause, math.max(since + limit - time.ticks(), 1)))
+    rest(limit, since)
     wait_for(is_so, limit, since)
   end
+end
+
+# Often enough to be fast, and at most about a thousand times.
+fn rest(limit: Int, since: Int) do
+  pause = math.max(limit / 1000, 5)
+  time.sleep(math.min(pause, math.max(since + limit - time.ticks(), 1)))
 end
 `,
 
@@ -4393,6 +4429,7 @@ import results
 import strings
 import tasks
 import time
+import topics
 
 ## A database that can store jobs: one of \`sqlite\`, a pool of the package \`pg\`, and the transactions of
 ## both.
@@ -4525,6 +4562,7 @@ pub fn add_at[A](queue: Queue[A], job: A, moment: Int) Result[Void, String], do:
 
 fn add_when[A](queue: Queue[A], job: A, starts: String, moment: Int) Result[Void, String] do
   call Run("insert into _jobs (queue, job, planned, starts) values (:queue, :job, #{starts}, #{starts})", given({"queue": Text(queue.name), "job": Text(json.write(job)), "moment": Whole(moment)})) on queue.db?
+  tell_workers(queue)
   Ok()
 end
 
@@ -4543,6 +4581,7 @@ pub fn repeat[A](queue: Queue[A], name: String, every: Int, job: A) Result[Void,
       starts = case when _jobs.every = excluded.every then _jobs.starts else excluded.starts end,
       every = excluded.every, schedule = null, job = excluded.job
     """, given({"queue": Text(queue.name), "name": Text(name), "every": Whole(every), "job": Text(json.write(job))})) on queue.db?
+  tell_workers(queue)
   Ok()
 end
 
@@ -4568,6 +4607,7 @@ pub fn schedule[A](queue: Queue[A], name: String, schedule: Schedule, zone: Zone
       starts = case when _jobs.schedule = excluded.schedule then _jobs.starts else excluded.starts end,
       every = null, schedule = excluded.schedule, job = excluded.job
     """, {"queue": Text(queue.name), "name": Text(name), "schedule": Text(json.write(Timetable(schedule:, zone:))), "job": Text(json.write(job)), "first": Whole(first)}) on queue.db?
+  tell_workers(queue)
   Ok()
 end
 
@@ -4595,6 +4635,7 @@ end
 ## Retries a failed job, with all its attempts again.
 pub fn retry[A](queue: Queue[A], id: Int) Result[Void, String] do
   call Run("update _jobs set has_failed = 0, tries = 0, starts = #{now(queue.is_postgres)} where queue = :queue and id = :id and has_failed = 1", given({"queue": Text(queue.name), "id": Whole(id)})) on queue.db?
+  tell_workers(queue)
   Ok()
 end
 
@@ -4613,27 +4654,51 @@ pub fn work[A](queue: Queue[A], run: fn(A) Result[Void, String]) Work do
 end
 
 ## Runs the jobs of a queue, at most \`at_once\` concurrently and each in its own actor. Several
-## workers, also in other programs, can share a queue, and each job goes to one of them. A worker
-## polls for jobs four times a second. On a graceful shutdown it starts
+## workers, also in other programs, can share a queue, and each job goes to one of them. A job that this program adds
+## starts at once, and for those of others a worker polls four times a second. On a graceful shutdown it starts
 ## no more jobs and finishes the running ones.
 pub actor Worker(work: Work, at_once: Int) do
   state running: List[Taken] = []
   state is_closing: Bool = false
+  # Of the messages \`Look\` only the one with this number counts, as an earlier one can take the place of the next.
+  state turn: Int = 0
+  state is_called: Bool = false
 
-  on Start, do: cast Look on self
+  on Start do
+    listen(self, work.name)
+    cast Look(0) on self
+  end
 
-  on Look() do
+  # Many jobs at once are one reason to look.
+  on Added() do
+    if is_called do
+      return
+    end
+    pause = if is_paused() do 0 else 5 end
+    cast Look(turn + 1) on self after pause
+    next with (turn: turn + 1, is_called: true)
+  end
+
+  on Look(number: Int) do
+    if number != turn do
+      return
+    end
     hold(work, running)
     more = if is_closing do Some([]) else fill(self, work, at_once - lists.length(running)) end
-    pause = if more == None do LOOK_LATER else LOOK end
-    cast Look on self after pause
-    next with (running: running + options.unwrap_or(more, []))
+    all = running + options.unwrap_or(more, [])
+    pause = if more == None do LOOK_LATER else until_look(work, all, is_closing or lists.length(all) >= at_once) end
+    cast Look(turn + 1) on self after pause
+    next with (running: all, turn: turn + 1, is_called: false)
   end
 
   on Done(taken: Taken, found: Result[Void, String]) do
     report(work, taken, finish(work, taken, found))
     left = lists.filter(running, other -> other != taken)
     more = if is_closing do None else fill(self, work, at_once - lists.length(left)) end
+    # The job may have to run again before the time that is known.
+    if is_paused() do
+      cast Added on self
+    end
     next with (running: left + options.unwrap_or(more, []))
   end
 
@@ -4641,6 +4706,41 @@ pub actor Worker(work: Work, at_once: Int) do
   on Running Int, do: lists.length(running)
 
   on Shutdown Bool, do: delegate finished(self) with (is_closing: true)
+end
+
+# The names of the queues that got a job from this program.
+ADDED: Topic[String] = topics.topic("_jobs")
+
+fn listen(worker: Address[Worker], queue: String) do
+  topics.watch(ADDED, name -> if name == queue do cast Added on worker end)
+end
+
+# In a transaction this comes before others can see the job. But a worker that looks then has to wait until the
+# transaction is over, as it writes too.
+fn tell_workers[A](queue: Queue[A]), do: topics.publish(ADDED, queue.name)
+
+# Whether a test has paused the clock.
+extern fn is_paused() Bool
+
+# How long a worker has nothing to do. With a paused clock, looking four times a second would be very often in a week that
+# is over at once. So then it sleeps until the next job, but at most an hour, as another program may have added one.
+fn until_look(work: Work, running: List[Taken], is_full: Bool) Int do
+  if work.is_postgres or not is_paused() do
+    return LOOK
+  end
+  most = if lists.is_empty(running) do 3_600_000 else HOLD / 4 end
+  if is_full do
+    return most
+  end
+  found: Result[Option[Int], String] = call First("select starts from _jobs where queue = :queue and has_failed = 0 order by starts limit 1", {"queue": work.name}) on work.db within time.infinity
+  match found do
+    Ok(Some(starts)) -> do
+      wait = starts - time.now()
+      if wait > 0 do math.min(wait, most) else LOOK end
+    end
+    Ok(None) -> most
+    Err(_) -> LOOK_LATER
+  end
 end
 
 fn finished(worker: Address[Worker]) Bool do
@@ -10481,6 +10581,8 @@ pub fn read_secret(question: String) Result[String, String], do: read_hidden(que
 # Asks only when nothing is shown any more, as somebody may type at once.
 extern fn read_hidden(question: String) Result[String, String]
 extern fn take(full_screen: Bool, mouse: Bool) Result[(Int, Int), String]
+# Gives back what this actor took, and nothing if that was nothing.
+extern fn release()
 extern fn read(keys: Int) Option[Bytes]
 extern fn is_resized(bell: Int) Bool
 extern fn await(handle: Int)
@@ -10493,8 +10595,8 @@ pub fn run(start: fn(Address[Terminal]) Address[Receiver]) Result[Void, String],
 
 ## The same with settings: \`terminal.run(terminal.Settings(full_screen: true), start)\`.
 pub fn run(settings: Settings, start: fn(Address[Terminal]) Address[Receiver]) Result[Void, String] do
-  terminal = open(settings, start)?
-  call Wait on terminal within time.infinity
+  terminal = spawn Terminal(settings, start)
+  call Run on terminal within time.infinity
 end
 
 ## Takes the terminal, so every key arrives at once. \`start\` returns the actor of the program that receives them. If one
@@ -10518,31 +10620,26 @@ pub actor Terminal(settings: Settings, start: fn(Address[Terminal]) Address[Rece
   # The beginning of a key, whose end is still on its way.
   state rest: Bytes = b""
   state count: Int = 0
-  state waiting: List[Caller[Result[Void, String]]] = []
+  state waiting: Option[Caller[Result[Void, String]]] = None
 
-  on Wait Result[Void, String] from caller do
-    next with (waiting: lists.append(waiting, caller))
+  # One message for both, as the app can be gone before another one arrives.
+  on Run Result[Void, String] from caller do
+    match begin(self, settings, start) do
+      Ok((handles, app)) -> next with (handles: Some(handles), owner: Some(app), waiting: Some(caller))
+      Err(why) -> Err(why)
+    end
   end
 
   on Begin Result[Void, String] do
-    match take(settings.full_screen, settings.mouse) do
-      Ok((keys, bell)) -> do
-        app = start(self)
-        watch(app)
-        await(keys)
-        await(bell)
-        reply Ok() with (handles: Some((keys, bell)), owner: Some(app))
-      end
-      Err(why) -> do
-        cast Close on self
-        Err(why)
-      end
+    match begin(self, settings, start) do
+      Ok((handles, app)) -> reply Ok() with (handles: Some(handles), owner: Some(app))
+      Err(why) -> Err(why)
     end
   end
 
   ## Gives the terminal back, after all messages that were sent before.
   on Close() do
-    lists.for_each(waiting, caller -> actors.reply(caller, Ok()))
+    finish(waiting, Ok())
     stop
   end
 
@@ -10587,8 +10684,33 @@ pub actor Terminal(settings: Settings, start: fn(Address[Terminal]) Address[Rece
 
   on Down(_, reason) do
     answer = if reason == "normal" do Ok() else Err("the app crashed: #{reason}") end
-    lists.for_each(waiting, caller -> actors.reply(caller, answer))
+    finish(waiting, answer)
     stop
+  end
+end
+
+fn begin(terminal: Address[Terminal], settings: Settings, start: fn(Address[Terminal]) Address[Receiver]) Result[((Int, Int), Address[Receiver]), String] do
+  match take(settings.full_screen, settings.mouse) do
+    Ok((keys, bell)) -> do
+      app = start(terminal)
+      watch(app)
+      await(keys)
+      await(bell)
+      Ok(((keys, bell), app))
+    end
+    Err(why) -> do
+      cast Close on terminal
+      Err(why)
+    end
+  end
+end
+
+# The terminal is as before when somebody hears that the app has ended, so what they print stays there.
+fn finish(waiting: Option[Caller[Result[Void, String]]], answer: Result[Void, String]) do
+  release()
+  match waiting do
+    Some(caller) -> actors.reply(caller, answer)
+    None -> None
   end
 end
 

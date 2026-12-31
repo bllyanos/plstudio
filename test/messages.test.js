@@ -148,7 +148,7 @@ test('mistakes with registries as functions', () => {
   bad('print("to " + users("user:1"))', /cannot apply `\+` to String and Address<User>/);
   bad('fn greet(who: Address<User>) { who ! Rename("Ada") }\ngreet(mailers("main"))', /expects Address<User>, got Address<Mailer>/);
   bad('print(registered("users"))', /`registered` needs a registry, like users/);
-  bad('fn users() { print(1) }', /`users` is a registry and something else as well/);
+  bad('fn users() { print(1) }', /`users` is a registry, and also a function in \S+:\d+\. One of them needs another name/);
   bad('print(users("user:1").id)', /nothing but a `name`/);
   fails(calls(), `${FILED}print(users("user:9") !? Name())`, 'runtime', /nobody is registered as users\("user:9"\)/);
   fails(calls(), `${FILED}spawn User(2) as users("user:1")`, 'runtime', /already registered as users\("user:1"\)/);

@@ -199,12 +199,12 @@ class Parser {
   }
 
   expect(value, why = '') {
-    return this.eat(value) ?? this.fail(`expected \`${value}\`${why ? ` ${why}` : ''}, found ${this.describe(this.tok)}`);
+    return this.eat(value) ?? this.expected(`\`${value}\`${why ? ` ${why}` : ''}`);
   }
 
   nameToken(what) {
     if (this.isName(this.tok)) return this.next();
-    return this.fail(`expected ${what}, found ${this.describe(this.tok)}`);
+    return this.expected(what);
   }
 
   node(type, at, props) { return { type, ...props, loc: { line: at.line, col: at.col } }; }
@@ -235,7 +235,7 @@ class Parser {
   program() {
     const body = this.statements();
     if (this.tok.type === 'INDENT') this.fail('unexpected indentation');
-    if (this.tok.type !== 'EOF') this.fail(`unexpected ${this.describe(this.tok)}`);
+    if (this.tok.type !== 'EOF') this.unexpected();
     return { type: 'Program', body };
   }
 
@@ -275,7 +275,7 @@ class Parser {
       this.fail('expected `;` at the end of this statement', { ...p, type: 'punct', col: p.col + p.value.length });
     }
     if (this.eat(';') || this.tok.type === 'NEWLINE') { this.skipNewlines(); return; }
-    if (!this.atBlockEnd()) this.fail(`unexpected ${this.describe(this.tok)}`);
+    if (!this.atBlockEnd()) this.unexpected();
   }
 
   open() {
@@ -295,33 +295,113 @@ class Parser {
   close(opener) {
     const { blocks } = this.cfg;
     if (blocks === 'indent') {
-      if (this.tok.type !== 'DEDENT') this.fail(`unexpected ${this.describe(this.tok)}`);
+      if (this.tok.type !== 'DEDENT') this.unexpected();
       return this.next();
     }
-    const lacks = blocks === 'keywords' && !this.atKeyword('end') && this.withoutEnd();
-    if (lacks) this.fail(`this ${lacks.type === 'keyword' ? `\`${lacks.value}\`` : 'block'} seems to have no \`end\`, as the lines after it stand further left`, lacks);
+    if (blocks === 'keywords' && !this.atKeyword('end')) this.lacksEnd(this.withoutEnd());
     return this.expect(blocks === 'braces' ? '}' : 'end', `to close the block opened on line ${opener.line}`);
   }
 
-  /**
-   * If an `end` is missing somewhere, only how far in the lines are says where. This finds the first block whose
-   * `end` stands further left than its beginning, by the token its line begins with.
-   */
-  withoutEnd() {
-    const declares = new Set([this.cfg.fnKeyword, 'pub', 'public', 'private', 'type', 'import', 'trait', ...this.records]);
-    const open = [];
+  // ---- an `end` that is missing, or one too many. Only a program that is wrong is looked at for this, so how far in
+  // its lines are never matters for one that is right.
+
+  lacksEnd(found) {
+    if (found) this.fail(`this ${found.shown.type === 'keyword' ? `\`${found.shown.value}\`` : 'block'} seems to have no \`end\`, ${found.why}`, found.shown);
+  }
+
+  /** Whether a `do` has an `end` of its own. That of an `elsif` belongs to its `if`. */
+  opensBlock(i) {
+    const isWord = (t, word) => t?.type === 'keyword' && t.value === word;
+    if (!isWord(this.toks[i], 'do') || (this.toks[i + 1] && this.is(this.toks[i + 1], ':'))) return false;
+    for (let at = i - 1; at >= 0 && this.toks[at].type !== 'NEWLINE' && !isWord(this.toks[at], 'do') && !isWord(this.toks[at], 'end'); at--) {
+      if ((this.elseIf && isWord(this.toks[at], this.elseIf)) || (isWord(this.toks[at], 'if') && isWord(this.toks[at - 1], 'else'))) return false;
+    }
+    return true;
+  }
+
+  /** The tokens up to this place, each with whether a line begins with it and the first one of its line. */
+  *seen() {
     let first = null;
-    for (const [i, t] of this.toks.entries()) {
+    for (let i = 0; i <= this.pos; i++) {
+      const t = this.toks[i];
       if (t.type === 'NEWLINE') continue;
       const begins = first?.line !== t.line;
       if (begins) first = t;
-      // Between declarations, the next one is enough.
-      if (begins && open.length && (t.col < open.at(-1).col || (t.col === 1 && t.type === 'keyword' && declares.has(t.value)))) return open.pop();
-      if (t.type !== 'keyword') continue;
-      if (t.value === 'end') open.pop();
-      if (t.value === 'do' && !(this.toks[i + 1] && this.is(this.toks[i + 1], ':'))) open.push(first);
+      yield { t, i, begins, first };
+    }
+  }
+
+  /**
+   * If an `end` is missing somewhere, mostly only how far in the lines are says where. This finds the first block
+   * without one before this place, by the token its line begins with, and what shows that.
+   */
+  withoutEnd() {
+    const declares = new Set([this.cfg.fnKeyword, 'pub', 'public', 'private', 'type', 'import', 'trait', ...this.records]);
+    const open = []; // blocks and brackets, each with the first token of its line, and the one to show
+    for (const { t, i, begins, first } of this.seen()) {
+      const last = open.at(-1);
+      if (begins && last?.isBlock) {
+        const { from, shown } = last;
+        // Between declarations, the next one is enough.
+        const isNew = t.type === 'keyword' && ((t.col === 1 && declares.has(t.value)) || (t.value === 'on' && from.value === 'on' && t.col <= from.col));
+        if (isNew) return { shown, why: `as \`${t.value}\` on line ${t.line} begins something new` };
+        if (t.col < from.col && !this.hasOwnEnd(i, from)) return { shown, why: 'as the lines after it stand further left' };
+      }
+      if (t.type === 'keyword' && t.value === 'end') while (open.length && !open.pop().isBlock);
+      else if (this.is(t, '(', '[', '{')) open.push({ isBlock: false, from: first, shown: t });
+      else if (this.is(t, ')', ']', '}')) {
+        if (last?.isBlock && open.some((o) => !o.isBlock)) return { shown: last.shown, why: `as the \`${t.value}\` on line ${t.line} comes before it` };
+        if (last && !last.isBlock) open.pop();
+      // In a call the line can begin with much else, so that shows the `do`.
+      } else if (this.opensBlock(i)) open.push({ isBlock: true, from: first, shown: last && !last.isBlock ? t : first });
     }
     return null;
+  }
+
+  /** Whether an `end` stands right below the beginning of a block after all, so only the lines in it are oddly placed. */
+  hasOwnEnd(from, { col }) {
+    // Another one that begins there has its own.
+    const next = this.toks.find((t, i) => i >= from && t.type !== 'NEWLINE' && t.col === col && (i === 0 || this.toks[i - 1].type === 'NEWLINE') && !this.is(t, 'else', this.elseIf));
+    return next?.type === 'keyword' && next.value === 'end';
+  }
+
+  /** An `end` that is further in than the block it closes, so another one is left at last. */
+  endTooMany() {
+    const open = [];
+    for (const { t, i, begins, first } of this.seen()) {
+      if (t.type !== 'keyword') continue;
+      if (t.value === 'end') { const from = open.pop(); if (from && begins && t.col > from.col) return t; }
+      if (this.opensBlock(i)) open.push(first);
+    }
+    return null;
+  }
+
+  /** Something that cannot stand here. It can also be about an `end` further up. */
+  unexpected() {
+    const t = this.tok;
+    this.keywordAsName();
+    if (this.cfg.blocks === 'keywords') {
+      const isOn = t.type === 'keyword' && t.value === 'on';
+      if (isOn || this.is(t, ')', ']', '}')) this.lacksEnd(this.withoutEnd());
+      const tooMany = (isOn || (t.type === 'keyword' && t.value === 'end')) && this.endTooMany();
+      if (tooMany) this.fail('this `end` seems to be one too many, as no block begins above it in this column', tooMany);
+    }
+    return this.fail(`unexpected ${this.describe(t)}`);
+  }
+
+  expected(what) {
+    this.keywordAsName();
+    return this.fail(`expected ${what}, found ${this.describe(this.tok)}`);
+  }
+
+  /** A keyword where only a name makes sense. */
+  keywordAsName() {
+    const t = this.tok;
+    if (t.type !== 'keyword' || !this.is(this.peek(), ':', ',', ')', '=', '->')) return;
+    if (['end', 'do', 'else', this.elseIf, 'self', 'true', 'false', this.nil].includes(t.value)) return;
+    // There, a colon can also open a block.
+    if (this.cfg.blocks === 'indent' && this.is(this.peek(), ':') && this.peek(2).type === 'NEWLINE') return;
+    this.fail(`\`${t.value}\` is a keyword in ${this.cfg.name}, so nothing can have it as its name`);
   }
 
   block() {
@@ -676,7 +756,7 @@ class Parser {
     } else {
       const within = this.atModule() ? this.next().value : null;
       if (within) this.next();
-      if (!this.isUpper(this.tok)) this.fail(`expected a type, found ${this.describe(this.tok)}`);
+      if (!this.isUpper(this.tok)) this.expected('a type');
       if (saysVoid(this.cfg) && this.at('Unit')) this.fail(`${this.cfg.name} calls it \`Void\``);
       t = { name: saysVoid(this.cfg) && this.at('Void') ? 'Unit' : this.tok.value, args: [], ...(within && { within }) };
       this.next();
@@ -846,7 +926,7 @@ class Parser {
   }
 
   /** Many expect `|` between two patterns. */
-  noBar(arrow) { if (this.at('|') && splitsPatterns(this.cfg)) this.fail(`\`or\` stands between two patterns: \`1 or 2${arrow === ':' ? '' : ' '}${arrow} ...\``); }
+  noBar(arrow = armSeparator(this.cfg)) { if (this.at('|') && splitsPatterns(this.cfg)) this.fail(`\`or\` stands between two patterns: \`1 or 2${arrow === ':' ? '' : ' '}${arrow} ...\``); }
 
   pattern() {
     const pattern = this.eitherPattern();
@@ -877,7 +957,7 @@ class Parser {
     if (pattern.type === 'PWild' || pattern.type === 'PBind') this.fail('this stands for the whole value already, so one name is enough', { ...loc });
     this.next();
     const t = this.tok;
-    if (!this.isName(t) || this.isUpper(t) || t.value === '_') this.fail(`expected a name for the whole value, found ${this.describe(t)}`);
+    if (!this.isName(t) || this.isUpper(t) || t.value === '_') this.expected('a name for the whole value');
     this.next();
     return { type: 'PWhole', pattern, name: t.value, nameLoc: { line: t.line, col: t.col }, loc };
   }
@@ -936,7 +1016,7 @@ class Parser {
       this.skipNewlines();
     }
     whole(this.tok);
-    if (!this.at('>') || !this.is(this.peek(), '>')) this.fail(`expected \`>>\` to close the bytes opened on line ${opener.line}, found ${this.describe(this.tok)}`);
+    if (!this.at('>') || !this.is(this.peek(), '>')) this.expected(`\`>>\` to close the bytes opened on line ${opener.line}`);
     this.pos += 2;
     if (!items.length) this.fail(rest ? 'nothing is taken off here, so the name is enough' : 'no bytes at all are `b""`', opener);
     if (taking && rest && !['PBind', 'PWild'].includes(rest.type)) this.fail('the rest is a name or `_`', opener);
@@ -998,6 +1078,7 @@ class Parser {
     if (this.eat('(')) {
       const items = [this.pattern()];
       while (this.eat(',')) items.push(this.pattern());
+      this.noBar();
       this.expect(')', 'to close the pattern');
       return items.length === 1 ? items[0] : { type: 'PTuple', items };
     }
@@ -1012,7 +1093,7 @@ class Parser {
     if (this.at('true', 'false')) return { type: 'PLiteral', value: this.next().value === 'true' };
     if (this.at(this.nil)) { this.next(); return this.nil === 'None' ? { type: 'PCtor', name: 'None', args: [] } : { type: 'PLiteral', value: null }; }
     if (this.atKeyword('else')) { this.next(); return { type: 'PWild' }; }
-    if (!this.isName(t)) this.fail(`expected a pattern, found ${this.describe(t)}`);
+    if (!this.isName(t)) this.expected('a pattern');
     this.next();
     if (t.value === '_') return { type: 'PWild' };
     if (!this.isUpper(t) && this.at('.') && this.isName(this.peek())) {
@@ -1050,6 +1131,7 @@ class Parser {
       if (!more) break;
     }
     if (braces) this.skipNewlines();
+    this.noBar();
     this.expect(close, 'to close the pattern');
     return ctorPattern(name, parts, open, (message) => this.fail(message));
   }
@@ -1104,7 +1186,7 @@ class Parser {
     const kw = this.tok.type === 'keyword' ? this.tok.value : '';
     const binds = kw ? [this.cfg.varKeyword, this.mut].includes(kw) : this.cfg.varKeyword === 'none' && this.isName(this.tok) && this.is(this.peek(), this.cfg.assignOp, ':', ',');
     if (vis && !isAsync && !Object.keys(marks).length && binds) return { ...this.statement(), loc: { line: t.line, col: t.col }, vis };
-    if (isAsync || !this.records.includes(kw)) this.fail(`expected a declaration, found ${this.describe(this.tok)}`);
+    if (isAsync || !this.records.includes(kw)) this.expected('a declaration');
     this.next();
     const name = this.nameToken('a name').value;
     const generic = ['actor', 'server', 'supervisor', 'protocol', 'trait', 'interface', 'annotation'].includes(kw) ? {} : this.typeParams();
@@ -1186,7 +1268,7 @@ class Parser {
         if (this.at('do', '{', '=>', ',', this.cfg.assignOp)) this.fail('a function of C has its body in the library');
         functions.push({ ...f, symbol: f.symbol ?? f.name });
       } else this.fail(`a C library has \`${fnKeyword}\` and \`type\`, found ${this.describe(this.tok)}`);
-      if (!(this.eat(';') || (!this.required && (this.tok.type === 'NEWLINE' || this.atBlockEnd())))) this.fail(this.required ? 'expected `;` at the end of this declaration' : `unexpected ${this.describe(this.tok)}`);
+      if (!(this.eat(';') || (!this.required && (this.tok.type === 'NEWLINE' || this.atBlockEnd())))) this.required ? this.fail('expected `;` at the end of this declaration') : this.unexpected();
       this.skipNewlines();
     }
     this.close(opener);
@@ -1259,7 +1341,7 @@ class Parser {
       const notes = this.notes();
       const name = this.nameToken('a variant name').value;
       variants.push({ name, fields: this.at('(') ? this.fieldList() : [], ...(notes.length && { notes }) });
-      if (!(this.eat(',') || this.eat(';') || this.tok.type === 'NEWLINE' || this.atBlockEnd())) this.fail(`unexpected ${this.describe(this.tok)}`);
+      if (!(this.eat(',') || this.eat(';') || this.tok.type === 'NEWLINE' || this.atBlockEnd())) this.unexpected();
       this.skipNewlines();
     }
     this.close(opener);
@@ -1398,14 +1480,14 @@ class Parser {
   wordOf(options, what) {
     const word = canonicalName(this.tok.value);
     const found = Object.keys(options).find((k) => canonicalName(options[k]) === word);
-    if (!found) this.fail(`expected ${what} (${Object.values(options).map((o) => convertName(o, this.cfg.naming)).join(', ')}), found ${this.describe(this.tok)}`);
+    if (!found) this.expected(`${what} (${Object.values(options).map((o) => convertName(o, this.cfg.naming)).join(', ')})`);
     this.next();
     return found;
   }
 
   wholeNumber() {
     const value = this.tok.type === 'number' ? numberValue(this.tok) : NaN;
-    if (!Number.isInteger(value)) this.fail(`expected an integer, found ${this.describe(this.tok)}`);
+    if (!Number.isInteger(value)) this.expected('an integer');
     this.next();
     return value;
   }
@@ -1436,7 +1518,7 @@ class Parser {
         methods.push(this.fn({ vis, async: isAsync, at: t, signatureOnly: signaturesOnly }));
       } else { this.pos = start; fields.push(this.field('a field or function')); }
       if (!(this.eat(',') || this.eat(';') || this.tok.type === 'NEWLINE' || this.atBlockEnd() || ['DEDENT'].includes(this.prev.type) || this.is(this.prev, '}', 'end'))) {
-        this.fail(`unexpected ${this.describe(this.tok)}`);
+        this.unexpected();
       }
       this.skipNewlines();
     }
@@ -1519,7 +1601,7 @@ class Parser {
     const loc = { line: at.line, col: at.col };
     const named = () => { const p = { ...this.annotated('a parameter name'), loc }; return defaults ? this.defaulted(p) : p; };
     if (!patterns) return named();
-    const isPattern = !this.isName(at) || this.isUpper(at) || (this.clauses && this.is(this.peek(), this.sign, 'or', '||'));
+    const isPattern = !this.isName(at) || this.isUpper(at) || (this.clauses && this.is(this.peek(), this.sign, 'or', '||', 'as'));
     if (!this.clauses) return isPattern && !(this.types && this.cfg.typeSyntax === 'prefix') ? this.fail(`parameters in ${this.cfg.name} have names. Look at their values inside the function`) : named();
     if (!isPattern) return named();
     const typed = this.types && this.cfg.typeSyntax === 'prefix' && this.attempt(() => { const p = named(); return p.ann ? p : null; });
@@ -1857,7 +1939,7 @@ class Parser {
   }
 
   member(object, t, safe) {
-    if (!this.isName(this.tok) && this.tok.type !== 'keyword') this.fail(`expected a member name, found ${this.describe(this.tok)}`);
+    if (!this.isName(this.tok) && this.tok.type !== 'keyword') this.expected('a member name');
     const name = this.next().value;
     const extra = safe ? { safe: true } : {};
     if (name === 'await' && this.prev.type === 'keyword') {
@@ -2100,6 +2182,6 @@ class Parser {
       this.expect(')', 'to close the parenthesis');
       return items.length === 1 ? items[0] : this.node('Tuple', t, { items });
     }
-    return this.fail(`unexpected ${this.describe(t)}`);
+    return this.unexpected();
   }
 }
