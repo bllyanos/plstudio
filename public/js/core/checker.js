@@ -172,7 +172,9 @@ class Checker {
     for (const { c, ...node } of own) if (c) for (const [message, loc] of problemsOf({ ...node, c }, this.types, this.cfg, (t) => this.say(t))) this.report(message, loc);
     if (this.cfg.entryPoint === 'main' && !this.functions.has('main') && !this.functions.has('Main') && !tests.length) this.report('there is no `main` function to start with', null);
     this.mainReturns(this.functions.get('main') ?? this.functions.get('Main'));
-    if (this.calls) for (const n of all) if (n.type === 'RegistryDecl' && (this.functions.has(n.name) || this.ctors.has(n.name))) this.report(`\`${n.name}\` is a registry and something else as well`, n.loc);
+    // Whatever else is wrong then mostly comes from a call that takes the one for the other.
+    for (const n of all) if (n.type === 'RegistryDecl' && n.clash) this.report(`\`${n.name}\` is a registry, and also ${n.clash}. One of them needs another name`, n.loc);
+    if (this.errors.length && all.some((n) => n.clash)) return this.errors;
     for (const node of this.across) this.leavesNode(node);
     this.findNames([own, tests]);
     const top = new Scope(null, true);

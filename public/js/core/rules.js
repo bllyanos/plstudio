@@ -48,8 +48,8 @@ const RULES = [
     [(c) => c.fieldDefaults === 'on', 'A default value is evaluated again for every value that needs it. It can use constants and functions, but not the other fields.'],
     [(c) => constructStyle(c) !== 'order', 'Fields can be given in any order.'],
     [(c) => constructStyle(c) !== 'order' && c.fieldNames === 'shapes' && c.blocks !== 'sexpr', 'A variant can be constructed and destructured by position, without the names of its fields: `Rect(3, 4)`. A struct always needs them. Fields at the end that have a default can be omitted.'],
-    [(c) => c.matching === 'match' && c.typing === 'static' && inModules(c) && c.blocks !== 'sexpr', 'A pattern resolves the name of a variant in the type of its value. So two modules can have variants with the same name, and no pattern has to qualify it. It can, with the module in front: `Err(users.NotFound)`. Constructing such a value needs the module if the name alone is ambiguous.'],
-    [(c) => c.typing === 'static' && inModules(c) && c.blocks !== 'sexpr', 'A type can be qualified with its module, as in `row: users.Row`. It has to be where two imported modules have a type with this name.'],
+    [(c) => c.matching === 'match' && c.typing === 'static' && inModules(c) && c.blocks !== 'sexpr', 'A pattern resolves the name of a variant in the type of its value. So two modules can have variants with the same name, and no pattern has to qualify it. It can, with the module in front: `Err(users.NotFound)`.'],
+    [(c) => c.typing === 'static' && inModules(c) && c.blocks !== 'sexpr', (c) => `Types, their variants${c.concurrency === 'actors' ? ' and actors' : ''} need no module in front, also where a value is constructed. They have to be qualified, as in \`row: users.Row\`, where several imported modules have this name: the compiler asks which one is meant.`],
     [(c) => constructStyle(c) !== 'order' && c.concurrency === 'actors', 'The arguments of a message are positional, like those of a function.'],
     [hasPatterns, 'A binding can destructure a value if its type has one variant. Several variants need a match.'],
     [(c) => applies('copying', c) && c.copying === 'copy', 'Lists and maps are copied like everything else, and so are arguments and return values. A compiler may elide a copy that nobody can observe.'],
@@ -180,6 +180,7 @@ const RULES = [
   ['Tests', [
     [(c) => c.testing === 'functions', 'A test is a function without parameters whose name starts with `test`.'],
     [(c) => c.testing !== 'none', 'Every test runs isolated, in a program of its own. It fails if it crashes.'],
+    [(c) => c.testing === 'blocks' && c.errors === 'result', '`?` works in a test: an `Err` or a `None` fails it, with the error and its line.'],
     [(c) => c.testing !== 'none' && c.testPlace === 'beside', 'Tests can use private functions. They are not compiled into the program.'],
     [(c) => c.testing !== 'none' && c.testPlace !== 'beside' && !(c.testPlace === 'file' && c.moduleUnit === 'directory'), 'A file with tests is a module of its own. It imports what it tests and sees only the public API.'],
     [(c) => c.testing !== 'none' && c.testPlace === 'file' && c.moduleUnit === 'directory', 'A file with tests belongs to the module it stands in, so it can use private functions.'],

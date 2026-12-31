@@ -124,6 +124,14 @@ class Interpreter {
     this.reuse = applies('rebinding', cfg) ? cfg.rebinding : 'shadow';
   }
 
+  /** The body of a test. There is nobody to give an error to, so `?` fails the test with it. */
+  *tested(body) {
+    try { return yield* this.scoped(body, this.globals); } catch (e) {
+      if (!(e instanceof Signal && e.failed)) throw e;
+      throw new PLError(e.value.name === 'None' ? 'this was None' : `this failed: ${format(e.value.args[0], this.nil)}`, e.loc);
+    }
+  }
+
   // ---- scheduling
   run(body, test) {
     this.hoist(body);
@@ -133,7 +141,7 @@ class Interpreter {
     this.startMain = (node) => Object.assign(this.spawn(() => self.framed(self.globals, function* () {
       if (!node) yield* self.block(body, self.globals);
       if (test) {
-        const pending = yield* self.scoped(test.body, self.globals);
+        const pending = yield* self.tested(test.body);
         if (pending?.k === 'future') yield* self.await(pending, test.loc);
         return;
       }
@@ -819,7 +827,7 @@ class Interpreter {
   *invoke(f, env, loc) {
     let value = yield* this.inside(f, env, loc);
     const types = [f.ret];
-    while (value instanceof Tail) value = yield* this.call(value.f, value.args, value.loc, undefined, types);
+    while (value instanceof Tail) value = yield* this.call(value.f, value.args, value.loc ?? loc, undefined, types);
     return types.reduceRight((v, type) => this.asWritten(type, v, loc), value);
   }
 
@@ -1126,7 +1134,7 @@ class Interpreter {
         const v = yield* this.ev(node.value, env);
         if (v?.k !== 'variant' || !['Ok', 'Err', 'Some', 'None'].includes(v.name)) throw new PLError(`\`?\` needs a Result or Option, got ${typeName(v)}`, loc);
         if (v.name === 'Ok' || v.name === 'Some') return v.args[0];
-        throw new Signal('return', v, loc);
+        throw Object.assign(new Signal('return', v, loc), { failed: true });
       }
       case 'Await': return yield* this.await(yield* this.ev(node.value, env), loc);
       case 'Spawn': return yield* this.spawnNode(node, env);

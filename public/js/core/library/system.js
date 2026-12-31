@@ -29,6 +29,7 @@ export const SYSTEM = {
   'terminal.size': () => NONE,
   'terminal.read_hidden': (rt, [question]) => { rt.write(question); return variant('Err', 'nobody typed anything'); },
   'terminal.take': () => variant('Err', 'there is no terminal here'),
+  'terminal.release': () => undefined, // nobody took it
   ...all('terminal', 'read is_resized await watch', cannot('there is no terminal here')),
   'udp.exchange': () => variant('Err', noPackets),
   'dns.addresses': (rt, [host]) => (host.toLowerCase() === 'localhost' ? variant('Ok', ['127.0.0.1']) : variant('Err', 'the simulator has no network, so it only knows `localhost`')),

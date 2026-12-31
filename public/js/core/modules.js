@@ -5,7 +5,7 @@ import { PLError } from './errors.js';
 import { declarationsOf } from './c.js';
 import { builtin, homesOf, libraryModules, packageOf } from './builtins.js';
 import { PACKAGES } from './library.js';
-import { commentPrefix, listsTypes, tokenize } from './lexer.js';
+import { callsRegistries, commentPrefix, listsTypes, tokenize } from './lexer.js';
 import { holdsType } from './ast.js';
 import { checksMessages, hasFieldValues, hasServices, hasTraits, importsLibrary } from './schema.js';
 import { libraryFor, libraryHas, sourceModule } from './library/index.js';
@@ -179,6 +179,16 @@ export function link(sources, cfg) {
   for (const mod of provided) for (const file of mod.files) declareAll(mod, file, LIBRARY_DESIGN);
   order.unshift(...provided);
 
+  /** A function or a constant with the name of a registry, which is called like a function everywhere in its package. */
+  const clashOf = (mod, name) => {
+    if (!callsRegistries(cfg)) return null;
+    for (const m of order) for (const file of m.library || ownerOf(m.base).dir !== ownerOf(mod.base).dir ? [] : m.files) {
+      const node = file.body.find((n) => (n.type === 'Fn' && n.name === name) || (n.type === 'Let' && n.names.includes(name)));
+      if (node) return `${node.type === 'Fn' ? 'a function' : 'a constant'} in ${file.path}:${node.loc.line - (file.marked ? file.line : 0)}`;
+    }
+    return null;
+  };
+
   // Names stay as written unless two modules use the same one. The entry module goes first, and the library last.
   const taken = new Set();
   for (const mod of [main, ...order.filter((m) => m !== main && !m.library), ...provided]) {
@@ -223,7 +233,8 @@ export function link(sources, cfg) {
         const declares = /^(Fn|Let)$|Decl$/.test(node.type);
         if (!declares && cfg.entryPoint === 'main') fail('only declarations and constants stand outside functions. Statements go in `main`', node.loc);
         if (!declares && file !== entry) fail('only the file that is started runs statements. This one is imported', node.loc);
-        const linked = rewrite.top(node);
+        const clash = node.type === 'RegistryDecl' && !mod.library && clashOf(mod, node.name);
+        const linked = clash ? { ...rewrite.top(node), clash } : rewrite.top(node);
         if (mod.library) { for (const list of [all, body, library]) list.push(linked); continue; }
         all.push(linked);
         if (reachable.has(mod.base) && !isTestFile(file.path, cfg)) body.push(linked);
@@ -324,19 +335,29 @@ function rewriter(mod, file, order, cfg) {
   }
   for (const [name, unique] of mod.unique) names.set(name, unique);
 
+  /** Whether this file has imported the module, and this name of it if it takes only some. */
+  const isNear = (m, name) => mod.imports.some((i) => i.file === file && (i.target === m || (m.library && i.library === m.name)) && (!i.node.names || i.node.names.includes(name)));
+  /** Whether others can use this type, or the type that has this shape. */
+  const isOpen = (m, name) => (m.library ? libraryHas(m.name, name) || isShapeOf(m, name) : m.decls.get(name)?.public ?? m.files.some((f) => f.body.some((n) => n.type === 'TypeDecl' && m.decls.get(n.name).public && n.variants?.some((v) => v.name === name))));
+  /** The only one of these modules, as nobody can guess which one is meant. */
+  const oneOf = (all, name, loc) => (all.length > 1 ? fail(`more than one module has a \`${name}\`: write ${all.map((m) => `\`${m.name}.${name}\``).sort().join(' or ')}`, loc) : all[0]);
+
   /**
    * What a type or a shape is called in the whole program. One of this file comes first, then those of
-   * the modules it imports, then any other.
+   * the modules it imports, and then those of the library, so a program can have a type with the name of one there.
    */
   const typeOf = (name, loc) => {
     if (mod.types.has(name)) return mod.types.get(name);
-    const all = order.filter((m) => m.types.has(name) && (m.library ? libraryHas(m.name, name) || isShapeOf(m, name) : !mod.library));
-    if (!all.length) return name;
-    const seen = all.filter((m) => mod.imports.some((i) => i.file === file && (i.target === m || (m.library && i.library === m.name)) && (!i.node.names || i.node.names.includes(name))));
-    // A program can have a type with the name of one in the library.
-    const best = [seen.filter((m) => !m.library), seen, all.filter((m) => !m.library), all].find((list) => list.length);
-    if (best.length > 1 && best.every((m) => seen.includes(m))) fail(`\`${name}\` is in ${best.map((m) => `\`${m.name}\``).join(' and in ')}: say which one is meant, as in \`${best[0].name}.${name}\``, loc);
-    return (best.find((m) => m.types.get(name) === name) ?? best[0]).types.get(name);
+    const all = order.filter((m) => m.types.has(name) && (m.library || !mod.library));
+    const [own, library] = [all.filter((m) => !m.library), all.filter((m) => m.library && isOpen(m, name))];
+    const near = own.filter((m) => isNear(m, name));
+    const found = oneOf(near.filter((m) => isOpen(m, name)), name, loc);
+    if (found) return found.types.get(name);
+    if (near.length) fail(`\`${name}\` is private to module \`${near[0].name}\``, loc);
+    const best = oneOf(library.filter((m) => isNear(m, name)), name, loc) ?? library.find((m) => m.types.get(name) === name) ?? library[0];
+    if (best) return best.types.get(name);
+    if (own.length) fail(`\`${name}\` belongs to module \`${own[0].name}\`${isOpen(own[0], name) ? ' and is not imported here' : ', where it is private'}`, loc);
+    return name;
   };
   /** Types written down in there, by the names they have in the whole program. */
   const typed = (x, open = [], loc = null) => {
@@ -399,6 +420,7 @@ function rewriter(mod, file, order, cfg) {
 
   const lookup = (name, loc) => {
     if (names.has(name)) return names.get(name);
+    if (!mod.library && isUpper(name) && order.some((m) => m.types.has(name))) return typeOf(name, loc);
     const homes = homesOf(name, cfg);
     // There, a function of the same module can be one that the simulator has itself.
     if (mod.library) return isUpper(name) ? typeOf(name, loc) : sourceModule(mod.name).body.some((n) => n.name === name) ? `${mod.name}.${name}` : name;

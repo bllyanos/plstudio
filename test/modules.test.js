@@ -77,7 +77,7 @@ end`), 'no name taken code 7 wrong after 3', 'Row { name: "ada" } Failed(1)', 'R
 test('a type has its module in front where its name is not enough', () => {
   const main = (type) => project(`fn show(row: ${type}) String, do: row.name\nfn main() do\n  io.print(show(accounts.Row(name: "x")))\nend`);
   prints(eciton(), main('accounts.Row'), 'x');
-  fails(eciton(), main('Row'), 'link', /`Row` is in `accounts` and in `sessions`: say which one is meant, as in `accounts.Row`/);
+  fails(eciton(), main('Row'), 'link', /^more than one module has a `Row`: write `accounts\.Row` or `sessions\.Row`$/);
   fails(eciton(), main('sessions.Row'), 'check', /Row has no field `name`|expected|Row/);
   // One that is declared here comes first.
   prints(eciton(), project('struct Row do\n  size: Int\nend\nfn main() do\n  io.print(Row(size: 1), accounts.Row(name: "x"))\nend'), 'Row { size: 1 } Row { name: "x" }');

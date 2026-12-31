@@ -106,6 +106,6 @@ test('the pipeline sample gives the same result in every spelling', () => {
 });
 
 test('a block that is still open inside parentheses is a mistake, and not an endless loop', () => {
-  fails(words(), 'x = map([1], n => do n)', 'syntax', /unexpected `\)`/);
+  fails(words(), 'x = map([1], n => do n)', 'syntax', /^this `do` seems to have no `end`, as the `\)` on line 1 comes before it$/);
   fails(words(), 'print(do)', 'syntax', /unexpected `do`/);
 });
