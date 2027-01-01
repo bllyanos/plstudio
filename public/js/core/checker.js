@@ -1,4 +1,4 @@
-import { leadsTo } from './nodes.js';
+import { isFloatUnit, leadsTo } from './nodes.js';
 import { sayActor, LOOP_ITEM, hasServices, hasFieldValues, writesHtml, repliesLater, runsStart, givesTasks, sharesTables, applies, checksMessages, hasNotes, hasTraits, hasTypes, readsTypes, saysVoid } from './schema.js';
 import { canonicalName, convertName } from './naming.js';
 import { PLError, foreignWordHint } from './errors.js';
@@ -1042,6 +1042,7 @@ class Checker {
       case 'Packed': {
         node.items.forEach((x, i) => {
           const unit = node.units[i];
+          if (isFloatUnit(unit)) { this.expect(FLOAT, this.infer(x, scope), x.loc ?? loc, 'this part'); return; }
           // A number in the source has the type it is stored as, which can be larger than an Int.
           if (isLiteral(x) && unit && unit.name !== 'Bytes') { this.fitsUnit(x, unit); return; }
           const got = this.infer(x, scope);
@@ -2201,7 +2202,7 @@ class Checker {
         if (x.type === 'PLiteral') { if (unit) this.fitsUnit({ type: 'Num', value: x.value, loc: x.loc }, unit); return; }
         const sizes = (n) => { if (n.type === 'Binary') { sizes(n.left); sizes(n.right); } else if (n.type === 'Ident') { const t = this.infer(n, scope); if (t && !this.isWhole(t)) this.report(`a size is an integer, and \`${n.name}\` is ${this.say(t)}`, n.loc); } };
         if (unit?.size?.type) sizes(unit.size);
-        this.bind(x, !unit || unit.name === 'Bytes' ? own : this.numbers.has(unit.name) ? T(unit.name) : INT, scope);
+        this.bind(x, !unit || unit.name === 'Bytes' ? own : isFloatUnit(unit) ? FLOAT : this.numbers.has(unit.name) ? T(unit.name) : INT, scope);
       });
       if (p.rest) this.bind(p.rest, BYTES, scope);
       return;

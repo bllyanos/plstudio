@@ -1,3 +1,4 @@
+import { isFloatUnit } from './nodes.js';
 import { endsWithState, repliesAnytime, callsRegistries, concatSign, hasChars, joinAddress, marksFields, mutableKeyword, nullLiteral, setsNextState, sizedTypes, splitAddress } from './lexer.js';
 import { sayActor, LOOP_ITEM, applies, checksMessages, hasServices, hasTraits, runsStart, saysVoid } from './schema.js';
 import { canonicalName, convertName } from './naming.js';
@@ -1789,6 +1790,13 @@ class Interpreter {
         at += Number(size) * 8;
       } else {
         const width = unit.name === 'Bits' ? unit.size : Number(unit.name.slice(1));
+        if (isFloatUnit(unit)) {
+          if (at + width > data.length * 8) return false;
+          const view = new DataView(Uint8Array.from(data.slice(at / 8, (at + width) / 8)).buffer);
+          at += width;
+          if (!this.matches(item, new Float(width === 32 ? view.getFloat32(0, unit.little) : view.getFloat64(0, unit.little)), env)) return false;
+          continue;
+        }
         if (at + width > data.length * 8) return false;
         let n = 0n;
         if (unit.name === 'Bits') for (let b = at; b < at + width; b++) n = (n << 1n) | BigInt((data[b >> 3] >> (7 - (b % 8))) & 1);
@@ -1812,6 +1820,13 @@ class Interpreter {
       if (!unit || unit.name === 'Bytes') {
         if (!(v instanceof Bytes)) throw new PLError(`this part is stored as Bytes, and this is ${typeName(v)}`, where);
         bits += v.data.map((n) => n.toString(2).padStart(8, '0')).join('');
+        return;
+      }
+      if (isFloatUnit(unit)) {
+        if (!isNumeric(v)) throw new PLError(`this part is stored as ${unit.name}, and this is ${typeName(v)}`, where);
+        const view = new DataView(new ArrayBuffer(unit.name === 'F32' ? 4 : 8));
+        if (unit.name === 'F32') view.setFloat32(0, Number(plainNumber(v)), unit.little); else view.setFloat64(0, Number(plainNumber(v)), unit.little);
+        bits += [...new Uint8Array(view.buffer)].map((n) => n.toString(2).padStart(8, '0')).join('');
         return;
       }
       if (!isWhole(v)) throw new PLError(`this part is stored as ${unit.name}, and this is ${typeName(v)}`, where);
