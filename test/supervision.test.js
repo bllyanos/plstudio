@@ -216,3 +216,28 @@ test('every form of supervision survives printing and parsing in every language'
     assert.deepEqual(output, ['[Worker stopped. App restarted Worker, Worker, Worker]', 'first normal', 'second shutdown', 'true true false'], context());
   }
 });
+
+test('what an actor sends itself ends with a crash, also when it is delayed', () => {
+  const code = (crashes) => `server Clock() {
+  state ticks: Int = begin()
+  cast Tick() { self ! Tick() after 100\n  next ticks = ticks + 1 }
+  cast Crash() { self ! Tick()\n  panic("boom") }
+  call Ticks() -> Int { ticks }
+}
+fn begin() -> Int { 0 }
+supervisor App {
+  strategy one_for_one
+  intensity 9 per 5000
+  child Clock() as clock
+}
+let app = spawn App()
+sleep(1)
+${'app.clock ! Tick()\nsleep(10)\napp.clock ! Crash()\nsleep(1)\n'.repeat(crashes)}
+print("--")
+app.clock ! Tick()
+sleep(950)
+print(app.clock !? Ticks())
+`;
+  assert.deepEqual(after(code(0)), ['10']);
+  assert.deepEqual(after(code(3)), ['10']);
+});

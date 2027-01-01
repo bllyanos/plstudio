@@ -1160,8 +1160,13 @@ class Interpreter {
         if (delay === null) { yield* this.tell(address, value, loc); return node.gives ? address : undefined; }
         const rt = this;
         const due = this.timer(delay, undefined, !loc);
-        this.find(address, loc); // an address that makes no sense is noticed now
-        this.spawn(function* () { yield* rt.wait(() => due.done, loc); if (!(rt.find(address, loc)?.done ?? true)) yield* rt.tell(address, value, loc); }, 'a delayed message');
+        // An address that makes no sense is noticed now. What an actor sends itself is for this life, and not for the one after a crash.
+        const own = this.find(address, loc) === this.current ? this.current : null;
+        this.spawn(function* () {
+          yield* rt.wait(() => due.done, loc);
+          const target = rt.find(address, loc);
+          if (!(target?.done ?? true) && (!own || own === target)) yield* rt.tell(address, value, loc, Boolean(own));
+        }, 'a delayed message');
         return node.gives ? address : undefined;
       }
       case 'Ask': {
@@ -1259,7 +1264,7 @@ class Interpreter {
     return this.copies || this.copiesValues ? values.map(deepCopy) : values;
   }
 
-  *tell(address, value, loc) {
+  *tell(address, value, loc, own = false) {
     const target = this.find(address, loc);
     if (!target || target.done) {
       if (this.cfg.lostMessage === 'drop') return;
@@ -1268,7 +1273,7 @@ class Interpreter {
     this.receiver(address, loc);
     const receipt = this.current.receipt ? this.current : null;
     this.current.receipt = false;
-    yield* this.deliver(address, { value, asked: null, loc, receipt });
+    yield* this.deliver(address, { value, asked: null, loc, receipt, own: own || target === this.current });
   }
 
   /** Sends a message and waits for the reply. */
@@ -1410,8 +1415,8 @@ class Interpreter {
     task.ref = ref;
     task.node = last?.node ?? ref.parent?.task?.node ?? task.node;
     ref.task = task;
-    // A process id belongs to one life of an actor, so its waiting messages end with it.
-    if (last && this.cfg.actorAddress !== 'pid') for (const item of last.mailbox.splice(0)) { item.holder = task; task.mailbox.push(item); }
+    // A process id belongs to one life of an actor, so its waiting messages end with it. So do those that it sent itself.
+    if (last && this.cfg.actorAddress !== 'pid') for (const item of last.mailbox.splice(0).filter((i) => !i.own)) { item.holder = task; task.mailbox.push(item); }
     if (ref.children) {
       ref.recent = [];
       // Only the children in its declaration come back with a supervisor.
