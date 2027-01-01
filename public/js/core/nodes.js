@@ -55,7 +55,10 @@ export const pFields = (name, fields, open = false) => N('PCtor', { name, fields
 export const note = (name, ...args) => { const [last, module = null] = name.split('.').reverse(); return { module, name: last, args }; };
 /** Known text or bytes around one open part. */
 export const pJoin = (before, part, after = null) => N('PJoin', { before, after, items: [part] });
-/** How a part of some bytes is stored: `U16`, `Little(U16)`, `Bits(4)` or `Bytes(size)`. */
+/** Whether a part of some bytes is a Float, in 4 or 8 bytes. */
+export const isFloatUnit = (unit) => unit?.name === 'F32' || unit?.name === 'F64';
+
+/** How a part of some bytes is stored: `U16`, `Little(U16)`, `F32`, `Bits(4)` or `Bytes(size)`. */
 export const unit = (name, size = null, little = false) => ({ name, size, little });
 /** Parts of bytes, each as `[part, unit]`. */
 export const pBytes = (parts, rest = null) => N('PBytes', { items: parts.map(([p]) => p), units: parts.map(([, u]) => u), rest });

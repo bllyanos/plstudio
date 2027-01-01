@@ -3579,6 +3579,7 @@ extern fn end_pieces(handle: Int, maker: Address)
 extern fn listen_for_end(handle: Int, maker: Address) Bool
 extern fn hear(handle: Int, owner: Address) Option[String]
 extern fn send_text(handle: Int, text: String, owner: Address)
+extern fn send_bytes(handle: Int, data: Bytes, owner: Address)
 extern fn ping(handle: Int, owner: Address)
 extern fn close(handle: Int, code: Int, owner: Address)
 extern fn is_over(handle: Int) Bool
@@ -4125,6 +4126,9 @@ pub actor WebSocket(line: Line, start: fn(Address[WebSocket]) Address[Receiver])
 
   ## Sends a text message. If the other side reads more slowly, the sender has to wait (backpressure).
   on Send(text: String), do: send_text(line.number, text, owner)
+
+  ## Sends a binary message, like an image. In a browser it arrives as a \`Blob\` or an \`ArrayBuffer\`, as its \`binaryType\` says.
+  on SendBytes(data: Bytes), do: send_bytes(line.number, data, owner)
 
   ## Closes the connection, after all messages that were sent before.
   on Close(), do: close(line.number, 1000, owner)
@@ -10534,20 +10538,33 @@ pub type Key =
   | Delete
   ## \`Function(1)\` is F1.
   | Function(number: Int)
+  ## Only with \`releases: true\`: the key is not pressed any more. A character is the one without Shift, Ctrl or Alt.
+  | Released(key: Key)
 
 ## What happened with the mouse, and where. Rows and columns count from 0.
 pub struct Mouse do
   kind: MouseKind
   row: Int
   column: Int
+  ## The button of \`Press\` and \`Release\`. With \`Move\`, the one that is down, or \`NoButton\`.
+  button: MouseButton = NoButton
 end
 
-## Which button, or the wheel. \`Press\` and \`Release\` are about the left one.
+## A button of the mouse.
+pub type MouseButton =
+  | LeftButton
+  | MiddleButton
+  | RightButton
+  | NoButton
+
+## What the mouse did.
 pub type MouseKind =
   | Press
   | Release
   | ScrollUp
   | ScrollDown
+  ## Only with \`mouse_moves: true\`.
+  | Move
 
 ## The program has an actor for the terminal, which implements this protocol.
 pub protocol Receiver do
@@ -10565,6 +10582,11 @@ pub struct Settings do
   full_screen: Bool = false
   ## Whether clicks come to the app. Then nobody can select text with the mouse as usual.
   mouse: Bool = false
+  ## Whether the app also gets a \`Move\` for each character that the mouse passes. This includes \`mouse\`.
+  mouse_moves: Bool = false
+  ## Whether the app also gets \`Released(key)\`, as for a game. It needs a terminal with the keyboard protocol of kitty, like
+  ## kitty, foot, Ghostty and WezTerm. All others never send one.
+  releases: Bool = false
 end
 
 ## Returns whether somebody sits in front of this program: input and output are a terminal, and no file or pipe.
@@ -10580,7 +10602,7 @@ pub fn read_secret(question: String) Result[String, String], do: read_hidden(que
 
 # Asks only when nothing is shown any more, as somebody may type at once.
 extern fn read_hidden(question: String) Result[String, String]
-extern fn take(full_screen: Bool, mouse: Bool) Result[(Int, Int), String]
+extern fn take(full_screen: Bool, mouse: Int, releases: Bool) Result[(Int, Int), String]
 # Gives back what this actor took, and nothing if that was nothing.
 extern fn release()
 extern fn read(keys: Int) Option[Bytes]
@@ -10690,7 +10712,8 @@ pub actor Terminal(settings: Settings, start: fn(Address[Terminal]) Address[Rece
 end
 
 fn begin(terminal: Address[Terminal], settings: Settings, start: fn(Address[Terminal]) Address[Receiver]) Result[((Int, Int), Address[Receiver]), String] do
-  match take(settings.full_screen, settings.mouse) do
+  mouse = if settings.mouse_moves do 2 elsif settings.mouse do 1 else 0 end
+  match take(settings.full_screen, mouse, settings.releases) do
     Ok((keys, bell)) -> do
       app = start(terminal)
       watch(app)
@@ -10829,10 +10852,29 @@ fn special(data: Bytes) List[Event] do
     Ok(text) -> text
     Err(_) -> return []
   end
-  numbers = strings.trim_prefix(text, "<") |> strings.split(";") |> lists.filter_map(strings.parse_int)
-  match (bytes.at(data, last), numbers) do
+  parts = strings.trim_prefix(text, "<") |> strings.split(";") |> lists.map(part -> strings.split(part, ":") |> lists.filter_map(strings.parse_int))
+  numbers = lists.filter_map(parts, lists.first)
+  # The protocol of kitty says after the modifiers whether the key went up.
+  is_up = match parts do
+    [_, [_, 3] | _] -> true
+    _ -> false
+  end
+  found = key(parts, numbers, bytes.at(data, last))
+  if is_up and bytes.at(data, last) != Some(0x4d) and bytes.at(data, last) != Some(0x6d) do
+    lists.map(found, event -> match event do
+      Typed(key) -> Typed(Released(key))
+      _ -> event
+    end)
+  else
+    found
+  end
+end
+
+fn key(parts: List[List[Int]], numbers: List[Int], last: Option[Int]) List[Event] do
+  match (last, numbers) do
     (Some(0x4d), [button, column, row]) -> mouse(button, row, column, Press)
     (Some(0x6d), [button, column, row]) -> mouse(button, row, column, Release)
+    (Some(0x75), _) -> unicode(parts)
     (Some(0x5a), _) -> [Typed(BackTab)]
     (Some(0x7e), [number | _]) -> numbered(number)
     (Some(name), _) -> named(U8(name))
@@ -10844,8 +10886,54 @@ fn mouse(button: Int, row: Int, column: Int, kind: MouseKind) List[Event] do
   match button do
     64 -> [Moved(Mouse(kind: ScrollUp, row: row - 1, column: column - 1))]
     65 -> [Moved(Mouse(kind: ScrollDown, row: row - 1, column: column - 1))]
-    0 -> [Moved(Mouse(kind:, row: row - 1, column: column - 1))]
+    0 or 1 or 2 -> [Moved(Mouse(kind:, row: row - 1, column: column - 1, button: button_of(button)))]
+    32 or 33 or 34 or 35 -> [Moved(Mouse(kind: Move, row: row - 1, column: column - 1, button: button_of(button - 32)))]
     _ -> []
+  end
+end
+
+fn button_of(number: Int) MouseButton do
+  match number do
+    0 -> LeftButton
+    1 -> MiddleButton
+    2 -> RightButton
+    _ -> NoButton
+  end
+end
+
+# \`code ; modifiers : what happened ; text\`, as in the protocol of kitty.
+fn unicode(parts: List[List[Int]]) List[Event] do
+  code = match parts do
+    [[code | _] | _] -> code
+    _ -> return []
+  end
+  modifiers, is_up = match parts do
+    [_, [all, 3] | _] -> (all - 1, true)
+    [_, [all | _] | _] -> (all - 1, false)
+    _ -> (0, false)
+  end
+  has_shift = modifiers % 2 == 1
+  has_alt = modifiers / 2 % 2 == 1
+  has_ctrl = modifiers / 4 % 2 == 1
+  match code do
+    13 or 57414 -> [Typed(Enter)]
+    9 -> [Typed(if has_shift and not is_up do BackTab else Tab end)]
+    127 -> [Typed(Backspace)]
+    27 -> [Typed(Escape)]
+    _ -> do
+      # Shift and the like alone, and keys without a letter.
+      text = match parts do
+        [_, _, [_ | _] as codes | _] when not has_ctrl -> strings.from_code_points(codes)
+        _ when code >= 32 and (code < 57344 or code > 63743) -> strings.from_code_points([code])
+        _ -> None
+      end
+      match text do
+        Some(text) when has_ctrl and not is_up -> [Typed(Ctrl(text))]
+        Some(text) when has_alt and not is_up -> [Typed(Alt(text))]
+        Some(text) -> [Typed(Char(text))]
+        None -> []
+      end
+    end
   end
 end
 

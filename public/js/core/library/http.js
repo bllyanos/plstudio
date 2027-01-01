@@ -5,7 +5,7 @@ import { sha256 } from './crypto.js';
 import { lookAt } from './files.js';
 import { Unpacker, SHORT, isBroken, pack, packMore } from './gzip.js';
 import { both, close, connect, leave, lineOf, news, own, send, sayEnd, take } from './net.js';
-import { Frames, MOST_HEAD, Refusal, Requests, accept, acceptsGzip, canBePacked, chunk, closeFrame, encoded, extend, isHost, isToken, masked, mistake, phrase, pingFrame, plain, readable, shown, textFrame, utf8, visitorOf, wrongHeader } from './wire.js';
+import { Frames, MOST_HEAD, Refusal, Requests, accept, acceptsGzip, bytesFrame, canBePacked, chunk, closeFrame, encoded, extend, isHost, isToken, masked, mistake, phrase, pingFrame, plain, readable, shown, textFrame, utf8, visitorOf, wrongHeader } from './wire.js';
 
 /**
  * What `http` needs from outside. Everything goes as bytes over the connections of `net.js`, so a program
@@ -495,6 +495,7 @@ export const HTTP = {
   },
   'http.hear': hear,
   'http.send_text': (rt, [n, text, owner], loc) => say(rt, n, textFrame(text), owner, false, loc),
+  'http.send_bytes': (rt, [n, data, owner], loc) => say(rt, n, bytesFrame(data.data), owner, false, loc),
   'http.ping': (rt, [n, owner], loc) => say(rt, n, pingFrame(), owner, false, loc),
   'http.close': (rt, [n, code, owner], loc) => say(rt, n, closeFrame(Number(code)), owner, true, loc),
   'http.is_over': (rt, [n]) => lineOf(rt, n).socket.isOver,

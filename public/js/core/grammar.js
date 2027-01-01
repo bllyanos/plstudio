@@ -319,7 +319,7 @@ function surfaceGrammar(cfg) {
     if (joinsInPatterns(cfg)) statements.push(['joined', `known , ${q(concatSign(cfg))} , part , [ ${q(concatSign(cfg))} , known ]\n| part , ${q(concatSign(cfg))} , known`], ['known', cfg.bytesType === 'own' ? 'string | bytes' : 'string'], ['part', '"_" | identifier']);
     if (packsBytes(cfg)) {
       const more = cfg.listPattern === 'bar' ? '[ "|" , sum ]' : '[ "," , ".." , sum ]';
-      statements.push(['packed', `"<<" , stored , { "," , stored } , ${more} , ">>"   (* segments are sums in an expression, and names, "_" or numbers in a pattern *)`], ['stored', 'bytes | sum , ":" , unit'], ['unit', 'number_type | "Little" , "(" , number_type , ")" | "Bits" , "(" , number , ")" | "Bytes" , [ "(" , sum , ")" ]'], ['number_type', '( "U" | "I" ) , ( "8" | "16" | "32" | "64" )']);
+      statements.push(['packed', `"<<" , stored , { "," , stored } , ${more} , ">>"   (* segments are sums in an expression, and names, "_" or numbers in a pattern *)`], ['stored', 'bytes | sum , ":" , unit'], ['unit', 'number_type | "Little" , "(" , number_type , ")" | "Bits" , "(" , number , ")" | "Bytes" , [ "(" , sum , ")" ]'], ['number_type', '( "U" | "I" ) , ( "8" | "16" | "32" | "64" ) | "F32" | "F64"']);
     }
     if (condition) statements.push(['condition', `${q(cfg.armGuard)} , or`]);
   }

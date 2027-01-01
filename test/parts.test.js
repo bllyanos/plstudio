@@ -65,6 +65,18 @@ test('the same form makes them', () => {
   fails(cfg(), 'print(<<"a": Bytes>>)', 'check', /expects Bytes, got String/);
 });
 
+test('a line goes on behind the end of a long text', () => {
+  prints(cfg(), 'let b = "b"\nlet t = """\n  a\n  """ + b\nlet u = """\n  c\n  """\nprint(t)\nprint(u)', 'ab', 'c');
+});
+
+test('floats have four or eight bytes', () => {
+  prints(cfg(), 'let whole = 3\nprint(<<1.5: F32, 1.5: Little(F32), whole: F64>>)', 'b"?\\xc0\\x00\\x00\\x00\\x00\\xc0?@\\x08\\x00\\x00\\x00\\x00\\x00\\x00"');
+  prints(...took('<<a: F32, b: Little(F64) | rest>>', 'a, b, rest', '<<0.5: F32, -2.25: Little(F64), b"z">>'), '0.5 -2.25 b"z"');
+  prints(...took('<<a: F32>>', 'a', 'b"abc"'), 'no');
+  fails(cfg(), 'print(<<"a": F32>>)', 'check', /expects Float, got String/);
+  fails(cfg(), 'match b"a" {\n  <<1.5: F32>> -> print(1)\n  _ -> print(2)\n}', 'syntax', /taken out with a name/);
+});
+
 test('parts of bytes say what is wrong', () => {
   const wrong = (pattern, message, where = 'syntax') => fails(cfg(), `match b"a" {\n  ${pattern} -> print(1)\n  _ -> print(2)\n}`, where, message);
   wrong('<<_: Bits(3), _: U8>>', /these make 3|make 3, and a byte has 8/);

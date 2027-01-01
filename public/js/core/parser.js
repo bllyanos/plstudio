@@ -1,3 +1,4 @@
+import { isFloatUnit } from './nodes.js';
 import { eitherOf, joinVersions, namedOnce, patternNames } from './patterns.js';
 import { sendsBehindArrow, sayActor, applies, asksWhetherTaken, namesNodes, callsMessages, saysMessages, checksMessages, repliesLater, genericMessages, hasNotes, hasPatterns, hasTraits, hasTypes, joinsInPatterns, packsBytes, splitsPatterns, wholeSign, loopsOverParts, takesTuples, saysVoid, LOOP_ITEM, hasCLibraries } from './schema.js';
 import { isServerLanguage, endsWithState, armSeparator, bytesValue, callsRegistries, canUpdate, concatSign, constructStyle, elseIfWord, errorWords, hasDownHandler, hasMacros, hasRegistries, hasSupervisors, isChar, isTrivia, joinAddress, lambdaExample, marksFields, methodsInside, mutableKeyword, newWord, nullLiteral, numberValue, recordWord, setsNextState, stringValue, supervisorWords, templateParts, tokenize, traitWord, usesArrows, variantWord } from './lexer.js';
@@ -67,7 +68,8 @@ function layout(tokens, cfg) {
     const prev = tokens[i - 1];
     // Braces are blocks in one style only. In the others they hold a map.
     const inParens = typeof brackets.at(-1) === 'string' && (cfg.blocks === 'braces' ? '([' : '([{').includes(brackets.at(-1));
-    const breaks = prev && wantsNewlines && tok.line > prev.line;
+    // A text can end on another line than it begins.
+    const breaks = prev && wantsNewlines && tok.line > prev.line + prev.value.split('\n').length - 1;
     // A function without a name can bring a block into parentheses, and in there lines count again.
     const head = breaks && offside && isHead(i - 1);
     if (breaks && (!inParens || head)) {
@@ -1006,6 +1008,8 @@ class Parser {
       const known = item.type === 'Bytes' || item.value instanceof Bytes;
       const unit = known && !this.at(':') ? null : this.unit(taking, names);
       if (unit?.name === 'Bits') bits += unit.size; else whole(t);
+      // Rounded as they are, floats are seldom equal to a number that somebody writes.
+      if (taking && item.type === 'PLiteral' && !known && isFloatUnit(unit)) this.fail('a float is taken out with a name, and compared after that', t);
       if (taking && !['PBind', 'PWild'].includes(item.type) && !(item.type === 'PLiteral' && (known ? !unit : unit?.name !== 'Bytes' && isWhole(item.value)))) this.fail('a part of bytes is a name, `_`, an integer, or bytes as they are', t);
       if (item.type === 'PBind') names.add(item.name);
       items.push(item);
@@ -1027,7 +1031,7 @@ class Parser {
   unit(taking, names) {
     this.expect(':', 'and how this is stored, like `: U8`');
     const t = this.nameToken('how this is stored');
-    const number = (tok) => { if (!/^[UI](8|16|32|64)$/.test(tok.value)) this.fail(`\`${tok.value}\` does not say how many bytes this takes. There are U8 to U64, I8 to I64, Little(U16), Bits(4) and Bytes(4)`, tok); return tok.value; };
+    const number = (tok) => { if (!/^([UI](8|16|32|64)|F(32|64))$/.test(tok.value)) this.fail(`\`${tok.value}\` does not say how many bytes this takes. There are U8 to U64, I8 to I64, F32, F64, Little(U16), Bits(4) and Bytes(4)`, tok); return tok.value; };
     const inside = (get) => { this.expect('(', `after \`${t.value}\``); const value = get(); this.expect(')', `to close \`${t.value}\``); return value; };
     if (t.value === 'Little') {
       const name = inside(() => number(this.nameToken('a type')));

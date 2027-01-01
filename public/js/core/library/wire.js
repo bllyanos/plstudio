@@ -313,11 +313,12 @@ export const phrase = (status) => PHRASES[status] ?? '';
 
 // ---- WebSocket, RFC 6455
 
-const [TEXT, CLOSE, PING, PONG] = [1, 8, 9, 10];
+const [TEXT, BINARY, CLOSE, PING, PONG] = [1, 2, 8, 9, 10];
 const inBytes = (n, count) => Array.from({ length: count }, (_, i) => Math.floor(n / 2 ** (8 * (count - 1 - i))) % 256);
 const numberOf = (data) => data.reduce((n, b) => n * 256 + b, 0);
 const frame = (code, data) => extend([0x80 | code, ...(data.length < 126 ? [data.length] : data.length < 65536 ? [126, ...inBytes(data.length, 2)] : [127, ...inBytes(data.length, 8)])], data);
 export const textFrame = (s) => frame(TEXT, utf8(s));
+export const bytesFrame = (data) => frame(BINARY, data);
 export const pingFrame = () => frame(PING, []);
 export const closeFrame = (code, why = '') => frame(CLOSE, [...inBytes(code, 2), ...utf8(why)]);
 
@@ -359,7 +360,7 @@ export class Frames {
       const n = head === 2 ? short : numberOf(all.slice(2, head));
       if (code >= CLOSE && (!isLast || n > 125)) wrong('a control frame is short, and comes in one piece');
       if (code === 0 && !this.isOpen) wrong('nothing has begun that could go on');
-      if ((code === TEXT || code === 2) && this.isOpen) wrong('the last message is not complete');
+      if ((code === TEXT || code === BINARY) && this.isOpen) wrong('the last message is not complete');
       if (code === 2) wrong('only text messages are taken here', 1003);
       if (![0, TEXT, CLOSE, PING, PONG].includes(code)) wrong('nobody knows this kind of frame');
       if (code < CLOSE && n > MOST_TEXT - this.message.length) wrong('the message is too long', 1009);
