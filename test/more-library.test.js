@@ -46,15 +46,16 @@ test('texts are taken apart', () => says('io strings', [
 ]));
 
 test('CSV becomes structs and goes back', () => {
-  const order = 'type Kind =\n  | Food\n  | @csv.Name("hot drink") Drink\n\nstruct Order do\n  item: String\n  @csv.Name("unit price")\n  price: Decimal\n  kind: Kind = Food\n  is_paid: Bool\n  note: Option[String]\nend\n\nstruct Bad do\n  tags: List[String]\nend\n\nfn orders(text: String) Result[List[Order], String], do: csv.read(text)\n';
+  const order = 'type Kind =\n  | Food\n  | @csv.Name("hot drink") Drink\n\nstruct Order do\n  item: String\n  @csv.Name("unit price")\n  price: Decimal\n  kind: Kind = Food\n  is_paid: Bool\n  note: Option[String]\nend\n\nstruct Bad do\n  tags: List[String]\nend\n\nfn orders(text: String) Result[List[Order], String], do: csv.read(text)\n\nfn rows(text: String) List[(Int, Bool)] do\n  rows: List[(Int, Result[Order, String])] = results.unwrap(csv.read_each(text))\n  lists.map(rows, (line, row) -> (line, results.is_ok(row)))\nend\n';
   const text = '"is_paid,item, unit price ,kind,note\\r\\nTRUE,tea,2.50,hot drink,\\r\\nfalse,\\"jam, red\\",3,Food,x\\n"';
-  says('io csv', [
+  says('io csv lists results', [
     [`orders(${text})`, 'Ok([Order { item: "tea", price: 2.50, kind: Drink, is_paid: true, note: None }, Order { item: "jam, red", price: 3, kind: Food, is_paid: false, note: Some("x") }])'],
     ['orders("item,unit price,is_paid\\ntea,x,true")', 'Err("line 2, unit price: expected a number, got \\"x\\"")'],
     ['csv.write([Order(item: "a,b", price: Decimal(1), kind: Food, is_paid: true, note: None)]) == "item,unit price,kind,is_paid,note\\r\\n\\"a,b\\",1,Food,true,\\r\\n"', 'true'],
     ['csv.parse("a,b\\n1,\\"2\\n")', 'Err("line 2: this quote has no end")'],
+    ['rows("item,unit price,is_paid\\ntea,1,true\\njam,x,true\\nbun,2,false\\n")', '[(2, true), (3, false), (4, true)]'],
   ], order);
-  fails('io csv', 'csv.write([Bad(tags: ["a"])])', /`tags` in Bad is List\[String\], and a cell of CSV holds a single value/, order);
+  fails('io csv lists results', 'csv.write([Bad(tags: ["a"])])', /`tags` in Bad is List\[String\], and a cell of CSV holds a single value/, order);
 });
 
 test('addresses, sets, queues and UUIDs', () => {

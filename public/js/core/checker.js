@@ -492,8 +492,11 @@ class Checker {
       case 'Block': last(node.body); return;
       case 'Return': case 'Finish': this.expecting(node.value, want); return;
       case 'Propagate': this.expecting(node.value, T('Result', want, null)); return;
+      case 'Lambda': if (want.name === 'Function') this.expecting({ type: 'Block', body: node.body }, want.args.at(-1)); return;
+      case 'Tuple': if (want.name === 'Tuple') node.items.forEach((item, i) => this.expecting(item, want.args[i])); return;
       case 'Pipe': { const failing = failingStep(node); if (failing) this.expecting(failing, want); else this.expecting({ type: 'Call', callee: node.right.type === 'Call' ? node.right.callee : node.right, args: [node.left, ...(node.right.args ?? [])] }, want); return; }
-      case 'Call': if ((this.isReader(node.callee) || READERS.has(node.callee.name)) && want.name === 'Result' && want.args?.[0]) this.toRead.set(node.callee, want.args[0]); else this.passesOn(node, want); return;
+      case 'Call': if ({ Ok: 'Result', Some: 'Option' }[node.callee.name] === want.name && want.name) return this.expecting(node.args?.[0]?.value ?? node.args?.[0], want.args?.[0]);
+        if ((this.isReader(node.callee) || READERS.has(node.callee.name)) && want.name === 'Result' && want.args?.[0]) this.toRead.set(node.callee, want.args[0]); else this.passesOn(node, want); return;
       default:
     }
   }
@@ -503,7 +506,7 @@ class Checker {
     if (callee.type !== 'Ident' || !args) return;
     const fn = this.functionFor(callee.name, args.length), known = fn ? null : builtin(canonicalName(callee.name), this.cfg)?.t;
     const [takes, gives] = fn ? [inputs(fn).map((p) => p.ann), fn.ret] : known ?? [];
-    if (!gives || !(fn ? fn.typeParams?.length : ['Option', 'Result'].includes(takes[0]?.name))) return;
+    if (!gives || !(fn ? fn.typeParams?.length : ['Option', 'Result'].includes(takes[0]?.name) || args.some((a) => a?.type === 'Lambda'))) return;
     const vars = new Map((fn ? fn.typeParams.map((p) => p.name) : [...variablesIn(T('Tuple', ...takes, gives))]).map((n) => [n, null]));
     this.learn(gives, want, vars);
     // One that reads what its own caller wants has to know that when it runs.

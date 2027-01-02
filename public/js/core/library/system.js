@@ -12,6 +12,9 @@ const noPackets = 'the simulator has no network, so nobody can send or receive p
 const refused = (rt, [command]) => variant('Err', `cannot run ${command.fields.get('program')}: ${noPrograms}`);
 
 export const SYSTEM = {
+  // There is one output here, for what goes wrong too.
+  'io.print_error': (rt, [text]) => rt.write(`${text}\n`),
+  'args.program': () => '',
   'system.environment': (rt) => dict([], rt.how),
   'system.current_folder': () => '/',
   'system.host_name': () => 'simulator',
