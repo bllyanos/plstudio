@@ -173,17 +173,20 @@ pub fn parse[A](of: Type[A], words: List[String]) Result[A, Stop] do
   end
 end
 
-## Returns the options, or exits: with the help text and exit code 0, or with the error message and exit code 2.
+## Returns the options, or exits: with the help text and exit code 0, or with the error message on standard error and exit code 2.
 pub fn or_exit[A](read: Result[A, Stop]) A
 pub fn or_exit(Ok(options)), do: options
 pub fn or_exit(Err(Help(text))), do: leave(text, 0)
 pub fn or_exit(Err(Wrong(problem))), do: leave("#{problem}\\nTry --help", 2)
 
 ## Returns the text that \`--help\` shows.
-pub fn help[A](of: Type[A]) String do
+pub fn help[A](of: Type[A]) String, do: help(of, program())
+
+## Returns that text for a program that has another name, or for one of its subcommands: \`args.help(Add, "notes add")\`.
+pub fn help[A](of: Type[A], program: String) String do
   parts = lists.map(reflection.fields(of), part)
   placed = lists.filter(parts, p -> p.is_placed)
-  usage = lists.join(["Usage: [options]"] + lists.map(placed, usage_of), " ")
+  usage = lists.join(["Usage:"] + lists.filter([program], name -> name != "") + ["[options]"] + lists.map(placed, usage_of), " ")
   own = if takes_help(parts, "-h") do "-h, --help" else "    --help" end
   first = lists.map(placed, p -> (usage_of(p), about(p)))
   others = lists.map(lists.filter(parts, p -> not p.is_placed), p -> (named(p), about(p)))
@@ -196,9 +199,12 @@ pub fn help[A](of: Type[A]) String do
 end
 
 fn leave[A](text: String, code: Int) A do
-  io.print(text)
+  if code == 0 do io.print(text) else io.print_error(text) end
   system.exit(code)
 end
+
+# What this program is called, or "" if it has no name.
+extern fn program() String
 
 # ---- the option for a field
 
@@ -646,7 +652,7 @@ pub fn command[A](name: String, of: Type[A], run: fn(A) Result[Void, String]) Co
   Command(name:, about: strings.replace(reflection.docs(of), "\\n", " "), start: (program, words) -> do
     match args.parse(of, words) do
       Ok(options) -> run(options) |> results.map_err(reason -> Failed(reason))
-      Err(Help(text)) -> Err(Asked(strings.replace(text, "Usage:", "Usage: #{program} #{name}")))
+      Err(Help(_)) -> Err(Asked(args.help(of, "#{program} #{name}")))
       Err(Wrong(problem)) -> Err(Misused("#{problem}\\nTry #{program} #{name} --help"))
     end
   end)
@@ -702,7 +708,7 @@ fn pad(text: String, width: Int) String do
 end
 
 fn leave(text: String, code: Int) Option[Void] do
-  io.print(text)
+  if code == 0 do io.print(text) else io.print_error(text) end
   system.exit(code)
 end
 `,
@@ -1576,6 +1582,72 @@ pub fn read[A](text: String, separator: String) Result[List[A], String] do
   end
 end
 
+## Decodes every row on its own, so a broken one does not stop the others. Each comes with the number of the line where it begins. Only a
+## header that cannot be used is an \`Err\` for all of them.
+##
+## \`\`\`eciton
+## #| struct Order do
+## #|   item: String
+## #|   price: Decimal
+## #| end
+## orders: List[(Int, Result[Order, String])] = results.unwrap(csv.read_each("item,price\\ntea,2.50\\njam,cheap\\n"))
+## for (line, order) in orders do
+##   match order do
+##     Ok(order) -> io.print(order.item, order.price)   # => tea 2.50
+##     Err(why) -> io.print("line #{line}: #{why}")     # => line 3: price: expected a number, got "cheap"
+##   end
+## end
+## \`\`\`
+pub fn read_each[A](text: String) Result[List[(Int, Result[A, String])], String], do: read_each(text, ",")
+
+pub fn read_each[A](text: String, separator: String) Result[List[(Int, Result[A, String])], String] do
+  checked(separator)
+  all = strings.split(strings.trim_prefix(text, "\\u{feff}"), "\\n") |> lists.map(line -> strings.trim_suffix(line, "\\r"))
+  match rows_alone(all, 0, separator, []) do
+    [] -> Ok([])
+    [(line, first) | rest] -> do
+      header = header_of(line, results.map_err(first, why -> "line #{line}, #{why}")?)?
+      Ok(lists.map(rest, (line, cells) -> (line, results.then(cells, cells -> fitting(header, cells)))))
+    end
+  end
+end
+
+fn fitting[A](header: List[String], cells: List[String]) Result[A, String] do
+  if lists.length(cells) == lists.length(header) do build(header, cells) else Err(other_width(cells, header)) end
+end
+
+fn other_width(cells: List[String], header: List[String]) String do
+  "this row has #{lists.length(cells)} cells, and there are #{lists.length(header)} columns"
+end
+
+# All rows with their lines. After a broken one it goes on with the next line.
+fn rows_alone(all: List[String], i: Int, separator: String, done: List[(Int, Result[List[String], String])]) List[(Int, Result[List[String], String])] do
+  if i == lists.length(all) do
+    done
+  elsif all[i] == "" do
+    rows_alone(all, i + 1, separator, done)
+  else
+    match whole_row(all, i + 1, all[i], strings.count(all[i], "\\"")) do
+      None -> rows_alone(all, i + 1, separator, lists.append(done, (i + 1, Err("this quote has no end"))))
+      Some((row, next_line)) -> do
+        cells = unquoted(row, separator, 0) |> results.map_err(why -> strings.trim_prefix(why, "line 0, "))
+        rows_alone(all, if results.is_ok(cells) do next_line else i + 1 end, separator, lists.append(done, (i + 1, cells)))
+      end
+    end
+  end
+end
+
+# Adds lines to a row until its last quote is closed. Returns it with the index of the line behind it.
+fn whole_row(all: List[String], i: Int, row: String, quotes: Int) Option[(String, Int)] do
+  if quotes % 2 == 0 do
+    Some((row, i))
+  elsif i == lists.length(all) or strings.length(row) > MOST do
+    None
+  else
+    whole_row(all, i + 1, row + "\\n" + all[i], quotes + strings.count(all[i], "\\""))
+  end
+end
+
 fn built[A](rows: List[(Int, List[String])], header: List[String], i: Int, done: List[A]) Result[List[A], String] do
   if i == lists.length(rows) do
     return Ok(done)
@@ -1586,7 +1658,7 @@ end
 
 fn one[A](line: Int, header: List[String], cells: List[String]) Result[A, String] do
   if lists.length(cells) != lists.length(header) do
-    return Err("line #{line}: this row has #{lists.length(cells)} cells, and there are #{lists.length(header)} columns")
+    return Err("line #{line}: #{other_width(cells, header)}")
   end
   build(header, cells) |> results.map_err(why -> "line #{line}, #{why}")
 end
@@ -3142,6 +3214,15 @@ pub fn cookies(request: Request) Map[String, String] do
   end)
 end
 
+## Returns the value of a header in a response, whatever the case of its name, and the first one if there are several:
+## \`http.header(response, "location")\`. The headers of a request are a map with names in lower case: \`maps.get(request.headers, "host")\`.
+pub fn header(response: Response, name: String) Option[String] do
+  match lists.find(response.headers, (key, _) -> strings.lower(key) == strings.lower(name)) do
+    Some((_, value)) -> Some(value)
+    None -> None
+  end
+end
+
 ## Returns the response with a cookie to set: \`http.redirect("/") |> http.with_cookie(cookie)\`.
 pub fn with_cookie(response: Response, cookie: Cookie) Response do
   age = match cookie.lifetime do
@@ -4379,6 +4460,10 @@ pub extern fn print[A](values: A)
 
 ## Writes a string without a line break, for example for a prompt.
 pub extern fn write(text: String)
+
+## Writes a line to standard error, for messages that do not belong to the result of a program. So they are still seen when the output
+## goes into a file or another program. For the log of a server there is \`log\`.
+pub extern fn print_error(text: String)
 
 ## Reads the next line from standard input. Returns \`None\` at the end of the input.
 pub extern fn read_line() Option[String]
