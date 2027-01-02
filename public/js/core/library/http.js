@@ -455,6 +455,7 @@ export const HTTP = {
   'http.is_stale': (rt, [n]) => lineOf(rt, n).http.isStale(),
   'http.first_look': () => 30_000,
   'http.is_many': () => false, // that is HTTP/2, which nobody speaks without a secure connection
+  'http.answers': () => undefined, // hashes are done at once here, so nobody leaves meanwhile
   'http.look_again': () => undefined, // whoever looks here always sees what is there
   'http.drain': drain,
   'http.is_last': (rt, [n]) => { const { http } = lineOf(rt, n), was = http.isLast; http.isLast = true; return was; },

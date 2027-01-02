@@ -3676,7 +3676,8 @@ extern fn await_many(handle: Int)
 extern fn next_of_many(handle: Int) Option[(Int, Request)]
 extern fn works_on(handle: Int, request: Int, who: Address)
 extern fn hands_on(handle: Int, request: Int, who: Address)
-extern fn ended_one(handle: Int, who: Address)
+extern fn ended_one(handle: Int, who: Address, status: Int)
+extern fn answers(handle: Int)
 extern fn write_one(handle: Int, request: Int, response: Response)
 extern fn begin_one(handle: Int, request: Int, response: Response) Bool
 extern fn has_maker(handle: Int, request: Int, maker: Address)
@@ -3819,9 +3820,9 @@ actor HttpConnection(line: Line, route: fn(Request) Response, is_new: Bool) do
     next with (worker: go_on(line.number, route, self))
   end
 
-  on Down(who, _) do
+  on Down(who, reason) do
     if worker == Some(who) do
-      write(line.number, status(500))
+      write(line.number, status(without_answer(reason)))
       next with (worker: go_on(line.number, route, self))
     end
   end
@@ -4046,8 +4047,8 @@ actor Http2Connection(line: Line, route: fn(Request) Response) do
     next with (waiting: settle(line.number, waiting with (pieces: waiting.pieces + [(request, caller)])))
   end
 
-  on Down(who, _) do
-    ended_one(line.number, who)
+  on Down(who, reason) do
+    ended_one(line.number, who, without_answer(reason))
     next with (waiting: settle(line.number, waiting))
   end
 
@@ -4084,7 +4085,7 @@ end
 fn begin_requests(number: Int, route: fn(Request) Response, me: Address[Http2Connection]) Void do
   match next_of_many(number) do
     Some((stream, request)) -> do
-      worker = spawn Http2Request(route, me, stream)
+      worker = spawn Http2Request(route, me, number, stream)
       works_on(number, stream, worker)
       monitor worker
       cast Work(with_upload(request, me)) on worker
@@ -4121,8 +4122,9 @@ fn settle(number: Int, waiting: Waiting) Waiting do
   Waiting(pieces:, room:)
 end
 
-actor Http2Request(route: fn(Request) Response, to: Address[Http2Connection], number: Int) do
+actor Http2Request(route: fn(Request) Response, to: Address[Http2Connection], handle: Int, number: Int) do
   on Work(request: Request) do
+    answers(handle)
     actors.limit_time(60_000)
     response, is_packed = answer_to(request, route)
     cast Answer(number, response, is_packed) on to
@@ -4325,7 +4327,7 @@ end
 fn go_on(number: Int, route: fn(Request) Response, me: Address[HttpConnection]) Option[Address] do
   match read(number) do
     Some(request) -> do
-      worker = spawn HttpRequest(route, me)
+      worker = spawn HttpRequest(route, me, number)
       monitor worker
       cast Work(with_upload(request, me)) on worker
       Some(worker)
@@ -4360,9 +4362,16 @@ fn again(number: Int, route: fn(Request) Response, me: Address[HttpConnection]) 
   go_on(number, route, me)
 end
 
+# The status for a request whose actor ended without an answer. It only ends normally when the client is gone, and
+# 499 is what others log for that.
+fn without_answer(reason: String) Int
+fn without_answer("normal"), do: 499
+fn without_answer(_), do: 500
+
 # An actor and not a function, as a crash in a function would end the whole program.
-actor HttpRequest(route: fn(Request) Response, to: Address[HttpConnection]) do
+actor HttpRequest(route: fn(Request) Response, to: Address[HttpConnection], handle: Int) do
   on Work(request: Request) do
+    answers(handle)
     actors.limit_time(60_000)
     response, is_packed = answer_to(request, route)
     cast Answer(response, is_packed) on to
